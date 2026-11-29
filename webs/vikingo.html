@@ -241,6 +241,29 @@ body {
     text-align: center;
 }
 .est-campo:focus { outline: none; border-color: var(--acento); }
+/* El desplegable de nombres guardados, debajo del campo del nombre */
+.est-nombres {
+    display: block;
+    width: 100%;
+    margin: 6px 0 0;
+    padding: 10px 12px;
+    border: 2px solid var(--borde);
+    border-radius: 10px;
+    background: var(--c-0a0820, #0a0820);
+    color: var(--texto);
+    font: inherit;
+    font-size: 16px;    /* con menos, iOS amplía al tocarlo */
+    text-align: center;
+}
+.est-nombres:focus { outline: none; border-color: var(--acento); }
+/* En apaisado no sobra alto: con el desplegable debajo, GUARDAR se salía de
+   la capa de fin (Súper Pang en un iPhone 13 tumbado: 401 px de 310). Ahí van
+   campo y desplegable en la misma fila. !important porque cada juego da
+   estilo a su campo por id, y eso ganaría a esta regla */
+@media (max-height: 500px) and (min-width: 560px) {
+    input:has(+ select.est-nombres) { display: inline-block !important; width: calc(50% - 4px) !important; vertical-align: top; }
+    select.est-nombres { display: inline-block; width: calc(50% - 4px); margin-left: 8px; vertical-align: top; }
+}
 
 /* ---------- BARRA DE LA PARTIDA ---------- */
 .est-barra {
@@ -1142,9 +1165,102 @@ const EST = (() => {
     function textoPuesto(n) {
         return n === 1 ? '¡Entras en el puesto 1 del Top 10: el nuevo récord!' : '¡Entras en el puesto ' + n + ' del Top 10!';
     }
+    /* ---------- LOS NOMBRES GUARDADOS ----------
+       Junto al campo del nombre, un desplegable con los nombres que ya hay
+       en los récords de TODOS los juegos (comparten almacén: es la misma
+       web), del que más veces sale al que menos. Así el dueño del móvil no
+       escribe su nombre en cada récord. Se recuentan cada vez (si se borra
+       un Top 10, deja de contar). Se cuentan solo listas de récords: objetos
+       con un nombre y algún número; «portal.*» (rivales de Mis récords) no.
+       Mismo nombre con otras mayúsculas, tildes o espacios = el mismo; se
+       enseña la forma más escrita. */
+    const CAMPOS_NOMBRE = ['nombre', 'name'];
+    const CAMPOS_NUMERO = ['puntuacion', 'puntos', 'score', 'ms', 'estrellas', 'tiempo', 'movimientos'];
+    // a igualdad de veces, «Ana» antes que «ana»: el nombre se suele escribir con mayúscula
+    const mayuscula = (t) => /^\p{Lu}/u.test(t) ? 1 : 0;
+    const claveNombre = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '');
+    function nombresGuardados() {
+        const cuenta = new Map();
+        const ver = (e) => {
+            if (!e || typeof e !== 'object' || !CAMPOS_NUMERO.some(k => isFinite(Number(e[k])) && e[k] !== null && e[k] !== '')) return;
+            const campo = CAMPOS_NOMBRE.find(k => typeof e[k] === 'string');
+            if (!campo) return;
+            const forma = e[campo].trim().replace(/\s+/g, ' ');
+            const k = claveNombre(forma);
+            if (!k || forma.length > 24 || forma === '—') return;
+            const c = cuenta.get(k) || { veces: 0, formas: new Map() };
+            c.veces++;
+            c.formas.set(forma, (c.formas.get(forma) || 0) + 1);
+            cuenta.set(k, c);
+        };
+        const recorrer = (x, prof) => {
+            if (Array.isArray(x)) { if (x.length <= 100) x.forEach(ver); }
+            else if (x && typeof x === 'object' && prof < 2) Object.values(x).forEach(v => recorrer(v, prof + 1));
+        };
+        const vistas = new Set();
+        if (almacenOK) {
+            try {
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (!k || k.startsWith('portal.')) continue;
+                    vistas.add(k);
+                    let v; try { v = JSON.parse(localStorage.getItem(k)); } catch (e) { continue; }
+                    recorrer(v, 0);
+                }
+            } catch (e) {}
+        }
+        // sin almacén (navegación privada), lo guardado en esta visita
+        for (const k of Object.keys(memoria)) if (!vistas.has(k) && !k.startsWith('portal.')) recorrer(memoria[k], 0);
+        return [...cuenta.values()]
+            .map(c => ({ nombre: [...c.formas.entries()].sort((a, b) => b[1] - a[1] || mayuscula(b[0]) - mayuscula(a[0]) || a[0].localeCompare(b[0], 'es'))[0][0], veces: c.veces }))
+            .sort((a, b) => b.veces - a.veces || a.nombre.localeCompare(b.nombre, 'es'))
+            .slice(0, 15);
+    }
+    /* Pone (o rehace) el desplegable debajo del campo. Elegir un nombre lo
+       escribe en el campo; el campo sigue igual para escribir otro */
+    function ofrecerNombres(campo) {
+        if (!campo || !campo.parentNode) return null;
+        let sel = campo.nextElementSibling;
+        if (!sel || !sel.classList || !sel.classList.contains('est-nombres')) sel = null;
+        const lista = nombresGuardados();
+        if (!lista.length) { if (sel) sel.remove(); return null; }
+        if (!sel) {
+            sel = document.createElement('select');
+            sel.className = 'est-nombres';
+            sel.setAttribute('aria-label', 'Elegir un nombre guardado');
+            sel.addEventListener('change', () => {
+                if (!sel.value) return;
+                campo.value = sel.value.slice(0, Number(campo.getAttribute('maxlength')) || 24);
+                campo.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            campo.parentNode.insertBefore(sel, campo.nextSibling);
+        }
+        sel.textContent = '';
+        const primera = document.createElement('option');
+        primera.value = ''; primera.textContent = '👤 o elige un nombre guardado';
+        sel.appendChild(primera);
+        for (const x of lista) {
+            const o = document.createElement('option');
+            o.value = x.nombre; o.textContent = x.nombre;   // textContent: lo escribió una persona
+            sel.appendChild(o);
+        }
+        sel.value = '';
+        return sel;
+    }
+    /* El campo del nombre de un récord: en la misma caja que el «¡Entras en
+       el Top 10!» (o en la de encima) */
+    function campoJunto(p) {
+        for (let caja = p.parentElement, i = 0; caja && i < 2; caja = caja.parentElement, i++) {
+            const c = caja.querySelector('input[type="text"], input:not([type])');
+            if (c) return c;
+        }
+        return null;
+    }
+
     function anunciar(clave, p, n, rk) {
         const ps = parrafosPuesto();
         if (n > 0) ps.forEach(el => { el.textContent = textoPuesto(n); });
+        if (n > 0) ps.forEach(el => { try { ofrecerNombres(campoJunto(el)); } catch (e) {} });
         /* la línea del otro móvil */
         ps.forEach(el => {
             const caja = el.parentElement;
@@ -1287,7 +1403,7 @@ const EST = (() => {
     return {
         iniciar, audio, contexto, voz, efecto, ruido, musica, aplicarVolumenes, pintarBotonesSonido,
         mostrar, abrir, cerrar, hayCapa, avisar, grupo, elegir, ranking, escapar, leer, guardar, almacenOK,
-        misRecords, recordsDelOtro, olvidarOtro
+        misRecords, recordsDelOtro, olvidarOtro, nombresGuardados, ofrecerNombres
     };
 })();
 /* ==== FIN ESTÁNDAR JS ==== */

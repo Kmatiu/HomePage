@@ -238,6 +238,23 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
     }
 
     input:focus { outline: none; border-color: var(--acento); }
+    /* El desplegable de nombres guardados, debajo del campo del nombre */
+    .est-nombres {
+        display: block; width: 100%; margin: 6px 0 0; padding: 10px 12px;
+        border: 2px solid var(--borde); border-radius: 10px;
+        background: var(--c-0a0820, #0a0820); color: var(--texto);
+        font: inherit; font-size: 16px; text-align: center;
+    }
+    .est-nombres:focus { outline: none; border-color: var(--acento); }
+    /* En apaisado no sobra alto: con el desplegable debajo, GUARDAR se salía de
+       la capa de fin (Súper Pang en un iPhone 13 tumbado: 401 px de 310). Ahí van
+       campo y desplegable en la misma fila. !important porque cada juego da
+       estilo a su campo por id, y eso ganaría a esta regla */
+    @media (max-height: 500px) and (min-width: 560px) {
+        input:has(+ select.est-nombres) { display: inline-block !important; width: calc(50% - 4px) !important; vertical-align: top; }
+        select.est-nombres { display: inline-block; width: calc(50% - 4px); margin-left: 8px; vertical-align: top; }
+    }
+
 
     /* ---------- PARTIDA ---------- */
     /* Antes de la media query de apaisado: después, con la misma
@@ -2584,9 +2601,79 @@ function puestoEnTop(puntos) {
     if (r.length >= 10 && !(puntos > r[r.length - 1].puntos)) return 0;
     return r.filter(x => x.puntos >= puntos).length + 1;
 }
+/* Los nombres ya guardados en los récords de TODOS los juegos, en un
+   desplegable debajo del campo del nombre (del más repetido al que menos).
+   Es una copia de nombresGuardados/ofrecerNombres de menu-estandar/estandar.js:
+   este juego no lleva el menú estándar. Si se cambia allí, aquí también. */
+const NombresGuardados = (function () {
+    const CAMPOS_NOMBRE = ['nombre', 'name'];
+    const CAMPOS_NUMERO = ['puntuacion', 'puntos', 'score', 'ms', 'estrellas', 'tiempo', 'movimientos'];
+    // a igualdad de veces, «Ana» antes que «ana»: el nombre se suele escribir con mayúscula
+    const mayuscula = (t) => /^\p{Lu}/u.test(t) ? 1 : 0;
+    const claveNombre = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '');
+    function lista() {
+        const cuenta = new Map();
+        const ver = (e) => {
+            if (!e || typeof e !== 'object' || !CAMPOS_NUMERO.some(k => isFinite(Number(e[k])) && e[k] !== null && e[k] !== '')) return;
+            const campo = CAMPOS_NOMBRE.find(k => typeof e[k] === 'string');
+            if (!campo) return;
+            const forma = e[campo].trim().replace(/\s+/g, ' ');
+            const k = claveNombre(forma);
+            if (!k || forma.length > 24 || forma === '—') return;
+            const c = cuenta.get(k) || { veces: 0, formas: new Map() };
+            c.veces++;
+            c.formas.set(forma, (c.formas.get(forma) || 0) + 1);
+            cuenta.set(k, c);
+        };
+        const recorrer = (x, prof) => {
+            if (Array.isArray(x)) { if (x.length <= 100) x.forEach(ver); }
+            else if (x && typeof x === 'object' && prof < 2) Object.values(x).forEach(v => recorrer(v, prof + 1));
+        };
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (!k || k.startsWith('portal.')) continue;
+                let v; try { v = JSON.parse(localStorage.getItem(k)); } catch (e) { continue; }
+                recorrer(v, 0);
+            }
+        } catch (e) {}   // sin almacén (navegación privada): sin nombres
+        return [...cuenta.values()]
+            .map(c => ({ nombre: [...c.formas.entries()].sort((a, b) => b[1] - a[1] || mayuscula(b[0]) - mayuscula(a[0]) || a[0].localeCompare(b[0], 'es'))[0][0], veces: c.veces }))
+            .sort((a, b) => b.veces - a.veces || a.nombre.localeCompare(b.nombre, 'es'))
+            .slice(0, 15);
+    }
+    function ofrecer(campo) {
+        if (!campo || !campo.parentNode) return null;
+        let sel = campo.nextElementSibling;
+        if (!sel || !sel.classList || !sel.classList.contains('est-nombres')) sel = null;
+        const l = lista();
+        if (!l.length) { if (sel) sel.remove(); return null; }
+        if (!sel) {
+            sel = document.createElement('select');
+            sel.className = 'est-nombres';
+            sel.setAttribute('aria-label', 'Elegir un nombre guardado');
+            sel.addEventListener('change', () => {
+                if (!sel.value) return;
+                campo.value = sel.value.slice(0, Number(campo.getAttribute('maxlength')) || 24);
+                campo.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            campo.parentNode.insertBefore(sel, campo.nextSibling);
+        }
+        sel.textContent = '';
+        const primera = document.createElement('option');
+        primera.value = ''; primera.textContent = '👤 o elige un nombre guardado';
+        sel.appendChild(primera);
+        for (const x of l) { const o = document.createElement('option'); o.value = x.nombre; o.textContent = x.nombre; sel.appendChild(o); }
+        sel.value = '';
+        return sel;
+    }
+    return { lista, ofrecer };
+})();
+
 function entraEnTop(puntos) {
     const n = puestoEnTop(puntos);
     if (n) $('textoPuesto').textContent = n === 1 ? '¡Entras en el puesto 1 del Top 10: el nuevo récord!' : '¡Entras en el puesto ' + n + ' del Top 10!';
+    if (n) { try { NombresGuardados.ofrecer($('inpNombre')); } catch (e) {} }
     return n > 0;
 }
 
