@@ -375,6 +375,10 @@ body {
             user-select: none; -webkit-user-select: none;
         }
         .casilla.llena { border-color: rgba(255, 255, 255, 0.55); animation: pulso 0.1s; }
+        /* La casilla donde va la próxima letra (se elige tocándola): borde de
+           color y una raya abajo, que se ve aunque la casilla ya tenga letra */
+        .casilla.cursor { border-color: var(--acento, #00ffc8); box-shadow: inset 0 -4px 0 var(--acento, #00ffc8); }
+        .fila .casilla { touch-action: manipulation; }
         @keyframes pulso { 50% { transform: scale(1.08); } }
         .casilla.v, .casilla.a, .casilla.g { border-color: transparent; }
         .casilla.v { background: var(--c-v); }
@@ -807,7 +811,8 @@ body {
                 <li>Como intento vale cualquier palabra (plurales, verbos conjugados…); la solución es siempre una palabra corriente: nombres, adjetivos y verbos sin conjugar.</li>
                 <li>Si una letra sale dos veces en tu intento y la palabra solo la tiene una vez, solo una se colorea.</li>
                 <li>El teclado se va pintando con lo que sabes.</li>
-                <li>Con teclado: escribe, Intro para enviar, retroceso para borrar.</li>
+                <li><b>Toca una casilla</b> para escribir en ella: puedes poner primero la última letra, o cambiar una sin borrar las demás. Solo se envía con todas las letras puestas.</li>
+                <li>Con teclado: escribe, Intro para enviar, retroceso para borrar y las flechas para cambiar de casilla.</li>
             </ul>
             <h3>MODOS</h3>
             <ul>
@@ -3125,7 +3130,9 @@ const reducido = () => !!(window.matchMedia && matchMedia('(prefers-reduced-moti
 
 let gameState = 'menu';          // menu | playing | paused | fin
 let P = null;                    // partida del motor (Cinco.crear) + { modo, numero, idPartida }
-let escrito = [];                // letras de la fila que se está escribiendo
+let escrito = [];                // letras de la fila que se escribe, por casilla ('' = vacía)
+let cursor = 0;                  // casilla de esa fila donde va la próxima letra
+let elegida = false;             // el cursor lo ha puesto el jugador tocando o con las flechas
 let animando = false;            // mientras se descubre una fila no se escribe
 let generacion = 0;              // sube al salir: los temporizadores viejos no tocan nada
 let red = null;                  // duelo: { papel, rival:{colores,fin}, yoOtra, elOtra, t0, fin }
@@ -3231,6 +3238,15 @@ $('teclado').addEventListener('click', (ev) => {
     pulsar(b.dataset.k);
 });
 
+/* Tocar una casilla de la fila que se escribe la elige: la letra siguiente
+   va ahí (pedido del usuario, 10-12: poder poner solo la última). Con
+   pointerdown, como el teclado, para que no se pierda entre toques rápidos */
+$('tablero').addEventListener('pointerdown', (ev) => {
+    const c = ev.target.closest('.casilla');
+    if (!c || !P || c.parentNode !== filaEl(P.filas.length)) return;
+    ev.preventDefault();
+    moverCursor([...c.parentNode.children].indexOf(c));
+});
 function crearTablero() {
     const t = $('tablero');
     t.innerHTML = '';
@@ -3254,7 +3270,9 @@ function pintarCasilla(c, letra, color) {
     c.textContent = letra || '';
     c.classList.toggle('llena', !!letra && !color);
     c.classList.remove('v', 'a', 'g');
-    if (color) c.classList.add(color);
+    /* Una casilla ya enviada deja de ser la elegida: si no, el marco del
+       cursor se quedaba en la fila de antes al descubrirla */
+    if (color) c.classList.add(color), c.classList.remove('cursor');
     c.setAttribute('aria-label', letra ? letra + (color ? ', ' + NOMBRE_COLOR[color] : '') : 'vacía');
 }
 /* La fila que se escribe */
@@ -3262,10 +3280,14 @@ function pintarEscrito() {
     const r = P.filas.length;
     if (r >= P.intentos) return;
     const f = filaEl(r);
+    const conCursor = P.estado === 'jugando';
     for (let i = 0; i < P.n; i++) {
         const c = f.children[i];
         const antes = c.textContent;
         pintarCasilla(c, escrito[i], null);
+        const aqui = conCursor && i === cursor;
+        c.classList.toggle('cursor', aqui);
+        if (aqui) c.setAttribute('aria-label', (escrito[i] || 'vacía') + ', aquí se escribe');
         if (escrito[i] && !antes && !reducido()) { c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
     }
 }
@@ -3354,13 +3376,43 @@ function medir() {
 function pulsar(k) {
     if (gameState !== 'playing' || EST.hayCapa() || !P || P.estado !== 'jugando' || animando) return;
     if (k === 'Enter') { enviar(); return; }
-    if (k === 'Backspace') { if (escrito.length) { escrito.pop(); pintarEscrito(); } return; }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { moverCursor(cursor + (k === 'ArrowLeft' ? -1 : 1)); return; }
+    if (k === 'Backspace') {
+        /* Borra la de la casilla elegida; si está vacía, la de su izquierda.
+           Escribiendo de corrido hace lo de siempre: borrar la última */
+        if (!escrito[cursor] && cursor > 0) cursor--;
+        if (escrito[cursor]) escrito[cursor] = '';
+        /* Borrada la fila entera, se vuelve a empezar por la primera casilla */
+        if (!escrito.some(Boolean)) { cursor = 0; elegida = false; }
+        pintarEscrito();
+        return;
+    }
     const l = Cinco.normalizar(k);
-    if (!/^[A-ZÑ]$/.test(l) || escrito.length >= P.n) return;
-    escrito.push(l);
+    if (!/^[A-ZÑ]$/.test(l)) return;
+    /* Con la fila llena, una letra de más no pisa la última (como antes);
+       solo se cambia una letra si se ha elegido su casilla */
+    if (!elegida && escrito.filter(Boolean).length >= P.n) return;
+    elegida = false;
+    escrito[cursor] = l;
+    cursor = siguienteHueco(cursor);
     sonido.tecla();
     pintarEscrito();
 }
+/* Tras escribir, a la primera casilla vacía a la derecha; si no queda
+   ninguna, a la primera vacía desde el principio (se puede empezar por la
+   última letra y seguir por la primera); llena del todo, a la de al lado */
+function siguienteHueco(i) {
+    for (let k = i + 1; k < P.n; k++) if (!escrito[k]) return k;
+    for (let k = 0; k < i; k++) if (!escrito[k]) return k;
+    return Math.min(i + 1, P.n - 1);
+}
+function moverCursor(i) {
+    if (gameState !== 'playing' || EST.hayCapa() || !P || P.estado !== 'jugando' || animando) return;
+    cursor = Math.max(0, Math.min(P.n - 1, i));
+    elegida = true;
+    pintarEscrito();
+}
+function vaciarEscrito() { escrito = []; cursor = 0; elegida = false; }
 function sacudir(texto) {
     const f = filaEl(P.filas.length);
     f.classList.remove('mal'); void f.offsetWidth; f.classList.add('mal');
@@ -3370,6 +3422,7 @@ function sacudir(texto) {
     anunciar(texto);
 }
 function enviar() {
+    /* Con huecos el join sale corto y el motor dice 'corta' */
     const palabra = escrito.join('');
     const r = Cinco.intentar(P, palabra);
     if (!r.ok) {
@@ -3377,7 +3430,7 @@ function enviar() {
         else if (r.motivo === 'noExiste') sacudir('«' + palabra + '» no está en la lista');
         return;
     }
-    escrito = [];
+    vaciarEscrito();
     if (P.modo === 'dia') { dia.palabras.push(r.fila.palabra); dia.estado = P.estado; guardarDia(); }
     if (P.modo === 'red') mandarEstadoRed();
     descubrir(P.filas.length - 1, r.fila);
@@ -3454,7 +3507,7 @@ function rachaDia() { const f = est.dia; return (f.ultima === hoy() || f.ultima 
    ========================================================== */
 function prepararPantalla() {
     generacion++;
-    escrito = [];
+    vaciarEscrito();
     animando = false;
     gameState = 'playing';
     ['capaFin', 'capaPausa', 'capaAyuda', 'capaEstadisticas'].forEach(EST.cerrar);
@@ -3777,7 +3830,7 @@ document.addEventListener('keydown', (ev) => {
         return;
     }
     if (!$('pJuego').classList.contains('activa') || EST.hayCapa() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (ev.key === 'Enter' || ev.key === 'Backspace') { ev.preventDefault(); pulsar(ev.key); return; }
+    if (ev.key === 'Enter' || ev.key === 'Backspace' || ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); pulsar(ev.key); return; }
     if (ev.key && [...ev.key].length === 1) {
         const l = Cinco.normalizar(ev.key);
         if (/^[A-ZÑ]$/.test(l)) { ev.preventDefault(); pulsar(l); }
@@ -3804,7 +3857,7 @@ try { if (new URLSearchParams(location.search).get('reto') === 'dia' && !codigoI
 /* Para las pruebas */
 window.__cinco = {
     P: () => P, estado: () => gameState, red: () => red, est: () => est, dia: () => dia, ajustes: () => ajustes,
-    animando: () => animando, escrito: () => escrito.join(''), hoy, resultadoDuelo, textoCompartir,
+    animando: () => animando, escrito: () => escrito.join(''), casillas: () => P ? Array.from({ length: P.n }, (_, i) => escrito[i] || '') : [], cursor: () => cursor, hoy, resultadoDuelo, textoCompartir,
     caja: (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }
 };
 
