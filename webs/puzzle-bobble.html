@@ -793,8 +793,8 @@ body {
             <ul>
                 <li><b>Arcade:</b> 100 niveles en cinco mundos, cada vez con más colores y menos sitio. Los puntos se suman nivel tras nivel hasta que pierdes; se guarda el nivel al que llegas.</li>
                 <li><b>Nivel del día:</b> el mismo para todos. El lunes, el más fácil; el domingo, el más difícil.</li>
-                <li><b>Infinito:</b> no se acaba. Cada 3 tiros entra una fila nueva por arriba, explotes o no.</li>
-                <li><b>Contrarreloj:</b> 2 minutos. Cada 5 segundos entra una fila. Haz todos los puntos que puedas.</li>
+                <li><b>Infinito:</b> no se acaba. Al principio entra una fila nueva por arriba cada 8 tiros, explotes o no; cuanto más aguantas, más a menudo (hasta cada 3) y con más colores. Los puntitos de abajo dicen cuántos tiros faltan.</li>
+                <li><b>Contrarreloj:</b> 2 minutos. Cada 7 segundos entra una fila. Haz todos los puntos que puedas.</li>
                 <li><b>Desafíos:</b> las burbujas ya están decididas y los tiros, contados.</li>
                 <li><b>Duelo:</b> con otro móvil, el mismo tablero. Lo que haces caer o explotar de más le llega al otro por abajo. Pierde quien llegue antes a la raya.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea el duelo pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo.</li>
@@ -4656,18 +4656,23 @@ function empezarDesafio(i, guardada) {
     prepararPantalla();
     decir('Desafío ' + (i + 1) + ': límpialo con ' + d.t + ' tiros.');
 }
-/* Infinito: empieza con 6 filas de 4 colores y entra una fila cada 3 tiros,
-   exploten o no; con las filas que entran suben los colores (5 a las 20,
-   6 a las 45). Medido con el jugador normal de la máquina: cada 3 tiros
-   pierde a los 13-56 tiros; contando solo los fallos (6, 5, 4) no perdía
-   en 5 de 6 partidas de 300 tiros */
-const INF_CADA = 3;
-/* Contrarreloj: una fila cada 5 s. Medido a un tiro cada 2 s: el jugador
-   normal se llena a los 16-40 s (con 10 s, 3 de 8 aguantaban los 2 min); el
-   fuerte aguanta 7 de 8. Llenarse también da récord, así que puntúa igual */
-const CONTRA_FILA = 5;
+/* Infinito: empieza con 6 filas de 4 colores y entra una fila cada 8 tiros,
+   exploten o no; cada 50 tiros, una menos, hasta cada 3 (desde el tiro
+   250). Con las filas que entran suben los colores (5 a las 20, 6 a las
+   45). Medido con 8 partidas de la máquina: el jugador normal (3° de error,
+   sin cambiar) aguanta 40-221 tiros, mediana 156; el fuerte, 273-303.
+   Cada 3 tiros desde el principio era demasiado (el normal perdía a los
+   13-56); contando solo los fallos, el normal casi nunca perdía */
+const INF_CADA_INICIO = 8, INF_CADA_MIN = 3, INF_TIROS_PASO = 50;
+const cadaInfinito = (e) => Math.max(INF_CADA_MIN, INF_CADA_INICIO - Math.floor(e.tiros / INF_TIROS_PASO));
+/* Contrarreloj: una fila cada 7 s. Con 10 s era lento y con 5 s, demasiado
+   (el jugador fuerte de la máquina, a un tiro cada 3 s, solo aguantaba los
+   2 min en 2 de 8). Con 7 s el fuerte los aguanta en 8 de 8 a un tiro cada
+   2 s y en 7 de 8 a uno cada 3 s; el normal, en 2 de 8. Llenarse también
+   da récord */
+const CONTRA_FILA = 7;
 function empezarInfinito(guardada) {
-    const e = guardada || B.crear({ modo: 'infinito', colores: 4, cada: INF_CADA, semilla: (Math.random() * 4294967296) >>> 0, inicio: 6 });
+    const e = guardada || B.crear({ modo: 'infinito', colores: 4, cada: INF_CADA_INICIO, semilla: (Math.random() * 4294967296) >>> 0, inicio: 6 });
     partida = { tipo: 'infinito', base: 0, e, mundo: 'cueva', premios: 0 };
     prepararPantalla();
 }
@@ -4675,8 +4680,8 @@ function ajustarInfinito(e) {
     const f = e.filasMetidas;
     const col = f >= 45 ? 6 : f >= 20 ? 5 : 4;
     if (e.colores.length < col) e.colores = Array.from({ length: col }, (_, i) => i);
-    // también corrige las partidas guardadas con la regla de antes (cada 6)
-    e.cada = INF_CADA;
+    // también corrige las partidas guardadas con las reglas de antes
+    e.cada = cadaInfinito(e);
 }
 function empezarContra() {
     const e = B.crear({ modo: 'contra', colores: 4, semilla: (Math.random() * 4294967296) >>> 0, inicio: 6 });
