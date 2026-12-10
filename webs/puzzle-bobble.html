@@ -4033,8 +4033,9 @@ function pintarRana(c, j, t) {
     elipse(c, 4, -8, 9, 6); c.fill();
     const p = j.tPose > 0 ? Math.sin((1 - j.tPose / 0.22) * Math.PI) : 0;
     if (p > 0.02) { elipse(c, 11, -8, 4 + p * 6, 3 + p * 5); c.fillStyle = 'rgba(255,240,220,0.9)'; c.fill(); }
-    c.fillStyle = col.oscuro;
-    elipse(c, 8, -2, 4, 2.4); c.fill();
+    // la mano: en la panza, o en la manivela de la polea si la lleva
+    const mano = j.mano ? aLocal(j, j.mano, sx, sy) : null;
+    if (!mano) { c.fillStyle = col.oscuro; elipse(c, 8, -2, 4, 2.4); c.fill(); }
     for (const [ex, r] of [[-3, 5.5], [8, 6]]) {
         c.fillStyle = col.cuerpo; elipse(c, ex, -22, r + 1.5, r + 1.5); c.fill();
         c.fillStyle = '#fff'; elipse(c, ex, -23, r, r); c.fill();
@@ -4053,7 +4054,95 @@ function pintarRana(c, j, t) {
     if (j.estado === 'triste') c.arc(6, -7, 5, Math.PI + 0.4, Math.PI * 2 - 0.4); else c.arc(6, -13, 6, 0.25, 1.3);
     c.stroke();
     c.fillStyle = col.mejilla; c.globalAlpha *= 0.7; elipse(c, 0, -13, 2.6, 1.8); c.fill();
+    c.globalAlpha = 1;
+    if (mano) pintarBrazo(c, col, mano);
     c.restore();
+}
+// Pasa un punto del tablero al dibujo de la rana. Hay que deshacer las mismas
+// escalas que pintarRana (1.15, el espejo y el respirar), o la mano no cae
+// encima de la manivela.
+function aLocal(j, p, sx, sy) {
+    return { x: (p.x - j.x) / (1.15 * j.mira * sx), y: (p.y - j.y) / (1.15 * sy) };
+}
+// Brazo de dos tramos que alcanza la manivela (cinemática inversa de dos
+// huesos). El codo se dobla hacia arriba: hacia abajo, con la manivela en
+// lo más bajo de la vuelta, se salía por debajo del suelo.
+const HOMBRO = { x: 10, y: -10 }, TRAMO = 13;
+function pintarBrazo(c, col, m) {
+    let dx = m.x - HOMBRO.x, dy = m.y - HOMBRO.y;
+    let d = Math.hypot(dx, dy);
+    const g = Math.atan2(dy, dx);
+    // si la manivela queda fuera de alcance se estira del todo hacia ella
+    d = Math.max(4, Math.min(d, TRAMO * 2 - 0.01));
+    const ab = Math.acos(d / (2 * TRAMO));
+    const codo = { x: HOMBRO.x + Math.cos(g - ab) * TRAMO, y: HOMBRO.y + Math.sin(g - ab) * TRAMO };
+    const mano = { x: HOMBRO.x + Math.cos(g) * d, y: HOMBRO.y + Math.sin(g) * d };
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const [ancho, color] of [[6.2, col.oscuro], [4, col.cuerpo]]) {
+        c.strokeStyle = color; c.lineWidth = ancho;
+        c.beginPath(); c.moveTo(HOMBRO.x, HOMBRO.y); c.lineTo(codo.x, codo.y); c.lineTo(mano.x, mano.y); c.stroke();
+    }
+    c.fillStyle = col.oscuro; elipse(c, mano.x, mano.y, 3.4, 3); c.fill();
+    c.fillStyle = col.cuerpo; elipse(c, mano.x - 0.6, mano.y - 0.6, 2.2, 1.9); c.fill();
+}
+
+/* ==========================================================
+   LA POLEA de la rana naranja: una rueda con manivela unida por una cuerda
+   al eje del lanzador. El eje del lanzador es 3 veces más grande que la
+   garganta de la rueda, así que la rueda da 3 vueltas por cada vuelta de la
+   flecha: con los ±82° de puntería la manivela gira casi una vuelta a cada
+   lado, que es lo que hace falta para que se vea a la rana darle.
+   ========================================================== */
+const POLEA = { x: 189, y: B.Y_LANZADOR + 23, r: 10, garganta: 3, manivela: 7.5, eje: 9 };
+function giroPolea() {
+    const eje = Math.PI / 2 - angulo;              // lo mismo que gira la flecha
+    const rueda = eje * POLEA.eje / POLEA.garganta;
+    const a = rueda - Math.PI / 2;                 // apuntando recto, la manivela arriba
+    return { eje, rueda, mango: { x: POLEA.x + Math.cos(a) * POLEA.manivela, y: POLEA.y + Math.sin(a) * POLEA.manivela } };
+}
+// Tangentes exteriores de dos círculos: los dos tramos de la cuerda
+function tangentes(x1, y1, r1, x2, y2, r2) {
+    const al = Math.atan2(y2 - y1, x2 - x1), d = Math.hypot(x2 - x1, y2 - y1);
+    const be = Math.acos((r1 - r2) / d);
+    return { al, be };
+}
+// en unidades del tablero (el llamador ya ha hecho translate+scale)
+function pintarPolea(c) {
+    const g = giroPolea();
+    const P = POLEA, L = { x: B.ANCHO / 2, y: B.Y_LANZADOR + 4 };
+    const suelo = ALTO_V - 3;
+    // caballete
+    c.lineCap = 'round';
+    c.strokeStyle = '#6b4320'; c.lineWidth = 3.2;
+    c.beginPath(); c.moveTo(P.x - 7, suelo); c.lineTo(P.x, P.y); c.lineTo(P.x + 7, suelo); c.stroke();
+    // cuerda: un lazo cerrado que da la vuelta a los dos ejes. Las marcas
+    // corren con el giro (lineDashOffset), y así se ve que tira de la rueda
+    const { al, be } = tangentes(L.x, L.y, P.eje, P.x, P.y, P.garganta);
+    c.beginPath();
+    c.arc(L.x, L.y, P.eje, al + be, al - be + Math.PI * 2, false);
+    c.arc(P.x, P.y, P.garganta, al - be, al + be, false);
+    c.closePath();
+    c.strokeStyle = '#d9b77e'; c.lineWidth = 1.8; c.setLineDash([]); c.stroke();
+    c.strokeStyle = '#8a6a3a'; c.lineWidth = 1.8; c.setLineDash([2, 3]);
+    c.lineDashOffset = -g.eje * P.eje; c.stroke();
+    c.setLineDash([]); c.lineDashOffset = 0;
+    // rueda: aro, radios que giran y buje
+    c.fillStyle = '#a8703a'; c.strokeStyle = '#5a3514'; c.lineWidth = 1.4;
+    c.beginPath(); c.arc(P.x, P.y, P.r, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#c98f52';
+    c.beginPath(); c.arc(P.x, P.y, P.r - 2.6, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#5a3514'; c.lineWidth = 1.3;
+    for (let k = 0; k < 4; k++) {
+        const a = g.rueda + k * Math.PI / 2;
+        c.beginPath(); c.moveTo(P.x, P.y); c.lineTo(P.x + Math.cos(a) * (P.r - 2.6), P.y + Math.sin(a) * (P.r - 2.6)); c.stroke();
+    }
+    // manivela y mango
+    c.strokeStyle = '#3d3d4a'; c.lineWidth = 2.2;
+    c.beginPath(); c.moveTo(P.x, P.y); c.lineTo(g.mango.x, g.mango.y); c.stroke();
+    c.fillStyle = '#ffd45c'; c.beginPath(); c.arc(P.x, P.y, 1.8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e2473f'; c.strokeStyle = '#7a1e18'; c.lineWidth = 1;
+    c.beginPath(); c.arc(g.mango.x, g.mango.y, 2.4, 0, Math.PI * 2); c.fill(); c.stroke();
+    return g;
 }
 function crearRanas() {
     ranas = [
@@ -4212,6 +4301,14 @@ function dibujar() {
     }
     // línea de puntería
     if (fase === 'listo' && e.estado === 'jugando' && gameState === 'playing' && opciones.guia !== 'sin') pintarGuia(e);
+    // la polea, por debajo de la flecha y de la burbuja cargada: así la
+    // cuerda parece salir del eje del lanzador
+    ctx.save(); ctx.translate(ox, oy); ctx.scale(esc, esc);
+    const polea = pintarPolea(ctx);
+    ctx.restore();
+    // la rana naranja lleva la manivela, salvo cuando salta o ha perdido
+    const rn = ranas[1];
+    if (rn) rn.mano = rn.suelo && rn.estado !== 'triste' ? polea.mango : null;
     // lanzador: flecha y burbuja cargada
     const L = aPantalla(B.ANCHO / 2, B.Y_LANZADOR);
     ctx.save();
