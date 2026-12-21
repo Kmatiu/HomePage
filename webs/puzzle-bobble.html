@@ -792,7 +792,7 @@ body {
             <h3>MODOS</h3>
             <ul>
                 <li><b>Arcade:</b> 100 niveles en cinco mundos, cada vez con más colores y menos sitio. Los puntos se suman nivel tras nivel hasta que pierdes; se guarda el nivel al que llegas.</li>
-                <li><b>Nivel del día:</b> el mismo para todos. El lunes, el más fácil; el domingo, el más difícil.</li>
+                <li><b>Nivel del día:</b> el mismo para todos, y difícil: el techo baja cada pocos tiros, aciertes o no (los puntitos de arriba cuentan los que quedan), con tableros grandes de 5 o 6 colores y piedras. El lunes, el más llevadero; el sábado y el domingo, los más duros. Las estrellas, por los tiros que gastes.</li>
                 <li><b>Infinito:</b> no se acaba. Al principio entra una fila nueva por arriba cada 8 tiros, explotes o no; cuanto más aguantas, más a menudo (hasta cada 3) y con más colores. Los puntitos de abajo dicen cuántos tiros faltan.</li>
                 <li><b>Contrarreloj:</b> 2 minutos. Cada 7 segundos entra una fila. Haz todos los puntos que puedas.</li>
                 <li><b>Desafíos:</b> las burbujas ya están decididas y los tiros, contados.</li>
@@ -3118,7 +3118,11 @@ function crear(op) {
         rng: azar(op.semilla == null ? 1 : op.semilla),
         semilla: op.semilla == null ? 1 : op.semilla >>> 0,
         cada: op.cada || 0,                  // 0 = el techo no baja
-        fallos: 0,                           // tiros seguidos sin explotar nada (en Infinito, todos los tiros)
+        /* todos: el techo baja cada «cada» tiros, exploten o no (nivel del
+           día desde el 21-12). Sin él, solo cuentan los tiros seguidos que
+           fallan, y quien acierta casi nunca ve bajar el techo */
+        todos: !!op.todos,
+        fallos: 0,                           // tiros seguidos sin explotar nada (con «todos» y en Infinito, todos los tiros)
         tiros: 0, tope: op.tiros || 0,
         cola: op.cola ? op.cola.slice() : null,
         puntos: 0, racha: 0, mejorCaida: 0, explotadas: 0, caidas: 0,
@@ -3240,7 +3244,7 @@ function disparar(e, ang) {
            fallos, quien acierta casi no veía entrar filas y la pantalla se
            quedaba limpia (medido: el jugador normal de la máquina no perdía
            en 5 de 6 partidas de 300 tiros) */
-        e.fallos = e.modo === 'infinito' ? e.fallos + 1 : 0;
+        e.fallos = e.modo === 'infinito' || e.todos ? e.fallos + 1 : 0;
         const k = res.caen.length;
         const base = 10 * res.explotan.length + (k ? 20 * Math.pow(2, Math.min(k, CAIDA_TOPE) - 1) : 0);
         /* Racha: tiros seguidos que explotan algo; ×1,5 el segundo, ×2 el
@@ -3409,7 +3413,7 @@ function jugarSolo(op, cfg) {
 /* ---------- Guardar y leer una partida ---------- */
 function guardar(e) {
     return { v: 1, modo: e.modo, desfase: e.desfase, techo: e.techo, filas: aFilas(e), colores: e.colores.length,
-        rng: e.rng.estado(), semilla: e.semilla, cada: e.cada, fallos: e.fallos, tiros: e.tiros, tope: e.tope,
+        rng: e.rng.estado(), semilla: e.semilla, cada: e.cada, todos: e.todos, fallos: e.fallos, tiros: e.tiros, tope: e.tope,
         cola: e.cola, puntos: e.puntos, racha: e.racha, mejorCaida: e.mejorCaida, explotadas: e.explotadas, caidas: e.caidas,
         filasMetidas: e.filasMetidas, ultimos: e.ultimos, actual: e.actual, siguiente: e.siguiente };
 }
@@ -3428,7 +3432,7 @@ function restaurar(g) {
             for (let c = 0; c < t.length; c++) if (t[c] !== '.') poner(e, r, c, t[c] === 'P' ? PIEDRA : LETRAS.indexOf(t[c]));
         });
     } catch (x) { return null; }
-    const s = crear({ modo: g.modo, colores: g.colores, semilla: g.semilla, cada: g.cada, tiros: g.tope, cola: g.cola || undefined });
+    const s = crear({ modo: g.modo, colores: g.colores, semilla: g.semilla, cada: g.cada, todos: g.todos === true, tiros: g.tope, cola: g.cola || undefined });
     Object.assign(s, { desfase: g.desfase, techo: g.techo, rejilla: e.rejilla, fallos: g.fallos, tiros: g.tiros, puntos: g.puntos,
         racha: g.racha, mejorCaida: g.mejorCaida, explotadas: g.explotadas, caidas: g.caidas, filasMetidas: g.filasMetidas,
         ultimos: g.ultimos.slice(), actual: g.actual, siguiente: g.siguiente, cola: g.cola ? g.cola.slice() : null });
@@ -3673,21 +3677,64 @@ function especNivel(n) {
     return { n, mundo: MUNDOS[w].id, colores, filas, formas: formasPorMundo[w], estilos, cada, piedras, pico };
 }
 
-/* Nivel del día: lunes, como el principio del bosque; domingo, como el final
-   del cielo. El día de la semana se saca de la fecha, no del reloj */
+/* Nivel del día (más difícil desde el 21-12). Antes salía de especNivel
+   (del 22 al 96) y el techo solo bajaba con fallos seguidos: la máquina
+   con 3° de error lo ganaba el 86 % de los días y la de 6°, el 57 %; quien
+   juega bien casi no veía bajar el techo. Ahora:
+   · el techo baja cada 9 tiros el lunes … 7 el sábado (8 el domingo, que
+     tiene 6 colores), EXPLOTEN O NO (todos: true en el motor);
+   · tableros más altos (de 6-8 filas el lunes a 8-10 el fin de semana),
+     de formas que cuelgan de todo el techo (las de un solo enganche caían
+     enteras de un tiro: la máquina limpiaba 10 filas en 6 tiros), con
+     colores al azar o en manchas sueltas y piedras desde el miércoles;
+   · de los tableros que la máquina sin error gana, el que más tiros le
+     cuesta de los dos primeros.
+   Medido con medir-dia.js (medida-dia.txt). */
+const DIA = {
+    colores: [5, 5, 5, 5, 5, 5, 6],
+    filas: [[6, 8], [6, 8], [7, 9], [7, 9], [8, 9], [8, 10], [8, 10]],
+    piedras: [0, 0, 1, 1, 1, 2, 2],
+    cada: [9, 9, 8, 8, 7, 7, 8],
+    formas: ['lleno', 'huecos', 'columnas', 'escalera', 'uve', 'rombo'],
+    estilos: ['azar', 'manchas-libres']
+};
+/* El día de la semana se saca de la fecha, no del reloj */
 function especDia(fecha) {
     const [a, m, d] = fecha.split('-').map(Number);
     const dias = Math.floor(Date.UTC(a, m - 1, d) / 86400000);
     const sem = (dias + 3) % 7;                                   // 0 = lunes
-    const base = [22, 34, 46, 58, 70, 84, 96][sem];
-    const e = especNivel(base);
-    e.mundo = MUNDOS[dias % MUNDOS.length].id;
-    e.diaSemana = sem;
-    e.semilla = (dias * 2654435761) >>> 0;
-    return e;
+    return { mundo: MUNDOS[dias % MUNDOS.length].id, diaSemana: sem, semilla: (dias * 2654435761) >>> 0,
+        colores: DIA.colores[sem], filas: DIA.filas[sem], piedras: DIA.piedras[sem], cada: DIA.cada[sem],
+        formas: DIA.formas, estilos: DIA.estilos };
+}
+/* El nivel de una fecha: siempre el mismo para todos. Devuelve también las
+   jugadas con las que la máquina lo gana (el verificador las repite con
+   sus propias reglas). En el ordenador, de 50 a 300 ms */
+function nivelDia(fecha) {
+    const sp = especDia(fecha);
+    let mejor = null, ganan = 0;
+    for (let k = 0; k < 24 && ganan < 2; k++) {
+        const t = tablero(sp, (sp.semilla + k * 7919) >>> 0);
+        if (t.usados !== sp.colores) continue;
+        const op = { modo: 'dia', filas: t.filas, colores: sp.colores, cada: sp.cada, todos: true, semilla: sp.semilla };
+        const r = B.jugarSolo(op, { paso: 4 });
+        if (!r.gana) continue;
+        ganan++;
+        if (!mejor || r.tiros > mejor.r.tiros) mejor = { op, r };
+    }
+    // ningún tablero con salida (no ha pasado en un año de días): más margen de techo
+    for (let extra = 2; !mejor && extra <= 20; extra += 2) {
+        const t = tablero(sp, sp.semilla);
+        const op = { modo: 'dia', filas: t.filas, colores: sp.colores, cada: sp.cada + extra, todos: true, semilla: sp.semilla };
+        const r = B.jugarSolo(op, { paso: 4 });
+        if (r.gana) mejor = { op, r };
+    }
+    const { op, r } = mejor;
+    return { filas: op.filas, colores: op.colores, cada: op.cada, todos: true, semilla: op.semilla,
+        par: Math.max(3, Math.ceil(r.tiros * 1.6) + 1), mundo: sp.mundo, dia: sp.diaSemana, jugadas: r.jugadas, tirosMaquina: r.tiros };
 }
 
-const Formas = { FORMAS, MUNDOS, NIVELES_TOTAL, mundoDe, especNivel, especDia, tablero, podar };
+const Formas = { FORMAS, MUNDOS, NIVELES_TOTAL, mundoDe, especNivel, especDia, nivelDia, tablero, podar };
 raiz.Formas = Formas;
 if (typeof module !== 'undefined' && module.exports) module.exports = Formas;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -4615,35 +4662,17 @@ function empezarArcade(n, base, guardada) {
     prepararPantalla();
     decir('Nivel ' + n + ', ' + MUNDO_TEMA[nv.m].nombre + '.');
 }
-/* Nivel del día: se hace con la fecha como semilla. Se prueban hasta 5
-   tableros con la máquina (sin error de puntería, de 4 en 4 grados) y se
-   queda el que gana con los tiros más cerca de lo que toca ese día de la
-   semana: del lunes (6) al domingo (20). Con 8 tableros de grado en grado,
-   en el ordenador tardaba 0,5 s de media y 1 s el peor día: en un móvil
-   serían varios segundos */
+/* Nivel del día: lo hace Formas.nivelDia con la fecha (ver formas.js). La
+   máquina lo juega antes para saber que tiene salida y para el par: en un
+   móvil puede tardar un segundo, así que se guarda en memoria */
 const cacheDia = {};
-const TIROS_DIA = [6, 8, 10, 12, 14, 17, 20];
 function nivelDelDia(f) {
-    if (cacheDia[f]) return cacheDia[f];
-    const sp = Formas.especDia(f);
-    const objetivo = TIROS_DIA[sp.diaSemana];
-    let elegido = null, mejor = Infinity;
-    for (let k = 0, probados = 0; k < 12 && probados < 5; k++) {
-        const t = Formas.tablero(sp, (sp.semilla + k * 7919) >>> 0);
-        if (t.usados !== sp.colores) continue;
-        probados++;
-        const r = B.jugarSolo({ filas: t.filas, colores: sp.colores, cada: sp.cada, semilla: sp.semilla }, { paso: 4 });
-        if (!r.gana) continue;
-        const d = Math.abs(r.tiros - objetivo);
-        if (d < mejor) { mejor = d; elegido = { filas: t.filas, colores: sp.colores, cada: sp.cada, semilla: sp.semilla, par: Math.max(3, Math.ceil(r.tiros * 1.6) + 1), mundo: sp.mundo, dia: sp.diaSemana }; }
-    }
-    if (!elegido) { const t = Formas.tablero(sp, sp.semilla); elegido = { filas: t.filas, colores: sp.colores, cada: sp.cada + 2, semilla: sp.semilla, par: 20, mundo: sp.mundo, dia: sp.diaSemana }; }
-    cacheDia[f] = elegido;
-    return elegido;
+    if (!cacheDia[f]) cacheDia[f] = Formas.nivelDia(f);
+    return cacheDia[f];
 }
 function empezarDia(f, guardada) {
     const d = nivelDelDia(f);
-    const e = guardada || B.crear({ modo: 'dia', filas: d.filas, colores: d.colores, cada: d.cada, semilla: d.semilla });
+    const e = guardada || B.crear({ modo: 'dia', filas: d.filas, colores: d.colores, cada: d.cada, todos: true, semilla: d.semilla });
     partida = { tipo: 'dia', fecha: f, base: 0, par: d.par, e, mundo: d.mundo, premios: 0 };
     prepararPantalla();
     decir('Nivel del día.');
@@ -4704,6 +4733,8 @@ function leerPartida() {
     if (g.tipo === 'arcade' && !(Number.isInteger(g.n) && g.n >= 1 && g.n <= NIVELES.length)) return null;
     if (g.tipo === 'desafio' && !(Number.isInteger(g.i) && g.i >= 0 && g.i < DESAFIOS.length)) return null;
     if (g.tipo === 'dia' && !(typeof g.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.fecha))) return null;
+    // una del día a medias de antes del 21-12 es de otro tablero: no se sigue
+    if (g.tipo === 'dia' && !e.todos) return null;
     const base = Number.isInteger(g.base) && g.base >= 0 && g.base < 1e9 ? g.base : 0;
     const premios = Number.isInteger(g.premios) && g.premios >= 0 && g.premios < 1e9 ? g.premios : 0;
     return { tipo: g.tipo, n: g.n, fecha: g.fecha, i: g.i, base, premios, e };
@@ -4769,7 +4800,7 @@ function finPartida() {
             EST.guardar(CLAVE.dias, dias);
             $('finTitulo').textContent = '🗓️ ¡NIVEL DEL DÍA HECHO!';
             $('finEstrellas').textContent = '★'.repeat(est) + '☆'.repeat(3 - est);
-            $('finDetalle').textContent = e.tiros + ' tiros. Mañana, otro.';
+            $('finDetalle').textContent = e.tiros + ' tiros (con ' + partida.par + ' o menos, ★★★). Mañana, otro.';
         } else {
             $('finTitulo').textContent = '💦 ¡CASI!';
             $('finDetalle').textContent = 'Puedes intentarlo otra vez: el tablero es el mismo.';
