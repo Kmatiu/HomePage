@@ -734,6 +734,7 @@ body {
     <div class="est-barra">
         <div class="dato"><b id="bModo">🗓️ Nº 1</b><span id="bModoTxt">PALABRA DEL DÍA</span></div>
         <div class="dato"><b id="bIntento">1/6</b><span>INTENTO</span></div>
+        <div class="dato" id="datoTiempo" style="display:none" aria-live="off"><b id="bTiempo">0:00</b><span>TIEMPO</span></div>
         <div class="hueco"></div>
         <button id="pauseTouchBtn" class="est-icono" type="button" aria-label="Pausa y menú">⏸</button>
     </div>
@@ -747,7 +748,7 @@ body {
             </div>
         </div>
         <div id="derecha">
-            <div id="infoT" aria-hidden="true"><span id="tModo"></span><span id="tIntento"></span><button id="pausaT" class="est-icono" type="button" aria-label="Pausa y menú" tabindex="-1">⏸</button></div>
+            <div id="infoT" aria-hidden="true"><span id="tModo"></span><span id="tIntento"></span><span id="tTiempo"></span><button id="pausaT" class="est-icono" type="button" aria-label="Pausa y menú" tabindex="-1">⏸</button></div>
             <div id="teclado" aria-label="Teclado"></div>
         </div>
     </div>
@@ -816,7 +817,7 @@ body {
             </ul>
             <h3>MODOS</h3>
             <ul>
-                <li><b>Palabra del día</b>: la misma para todos; al acabar puedes compartir tus cuadritos (sin la palabra).</li>
+                <li><b>Palabra del día</b>: la misma para todos. Con la primera palabra que envías arranca un reloj, que se para al acertar (y sigue contando si cierras a medias). Al acabar puedes compartir tus cuadritos (sin la palabra), los intentos y el tiempo, para compararlos con quien quieras.</li>
                 <li><b>Práctica</b>: todas las que quieras, de 4, 5, 6 o 7 letras.</li>
                 <li><b>Duelo con otro móvil</b>: la misma palabra a la vez. Gana quien la saque en menos intentos; si empatáis, el más rápido. Ves los colores del otro, no sus letras.</li>
                 <li><b>Alto contraste</b>: naranja con ✓ y azul con ↔, para quien no distingue bien el verde del amarillo.</li>
@@ -3164,7 +3165,7 @@ function leerEst() {
 let est = leerEst();
 const guardarEst = () => EST.guardar('cincoletras.estadisticas', est);
 
-/* La palabra del día en curso: { fecha, numero, palabras:[…], estado }.
+/* La palabra del día en curso: { fecha, numero, palabras:[…], estado, t0, ms }.
    Se guarda tras cada intento: si se cierra la página a medias, al volver
    sigue donde estaba (y no se puede volver a empezar para tener otros seis
    intentos). La portada mira «fecha» y «estado» para el ✓ de Retos diarios */
@@ -3174,11 +3175,42 @@ function leerDia() {
         fecha: typeof x.fecha === 'string' && /^\d{4}-\d\d-\d\d$/.test(x.fecha) ? x.fecha : '',
         numero: x.numero | 0,
         palabras: Array.isArray(x.palabras) ? x.palabras.filter(p => typeof p === 'string').slice(0, 6) : [],
-        estado: ['jugando', 'ganada', 'perdida'].includes(x.estado) ? x.estado : 'jugando'
+        estado: ['jugando', 'ganada', 'perdida'].includes(x.estado) ? x.estado : 'jugando',
+        // reloj: t0, hora (Date.now) de la primera palabra enviada; ms, lo que tardó al acabar
+        t0: Number.isFinite(+x.t0) && +x.t0 > 0 ? +x.t0 : 0,
+        ms: Number.isFinite(+x.ms) && +x.ms >= 0 && x.ms !== null ? Math.round(+x.ms) : null
     };
 }
 let dia = leerDia();
 const guardarDia = () => EST.guardar('cincoletras.dia', dia);
+/* ---------- El reloj de la palabra del día ----------
+   Arranca con la primera palabra enviada (valga o no) y se para al acertar
+   o al gastar los 6 intentos. Es tiempo de reloj de pared: si se cierra la
+   página a medias, sigue contando. Si no, bastaría con cerrarla para pensar
+   sin reloj, y el tiempo no serviría para comparar con un amigo. */
+function textoTiempo(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = String(s % 60).padStart(2, '0');
+    return h ? h + ':' + String(m).padStart(2, '0') + ':' + ss : m + ':' + ss;
+}
+let relojDia = 0;
+function msDia() { return dia.ms != null ? dia.ms : dia.t0 ? Math.max(0, Date.now() - dia.t0) : 0; }
+function pintarTiempo() {
+    const ver = !!P && P.modo === 'dia';
+    $('datoTiempo').style.display = ver ? '' : 'none';
+    if (!ver) { $('tTiempo').textContent = ''; return; }
+    // una partida del día empezada antes de que hubiera reloj no tiene tiempo
+    const sin = !dia.t0 && dia.palabras.length > 0;
+    const t = sin ? '—' : textoTiempo(msDia());
+    $('bTiempo').textContent = t;
+    $('tTiempo').textContent = sin ? '' : '⏱ ' + t;
+}
+/* Un intervalo, no un requestAnimationFrame: basta con un repintado por
+   segundo y así no hay bucle de animación corriendo mientras se piensa */
+function vigilarReloj() {
+    clearInterval(relojDia); relojDia = 0;
+    pintarTiempo();
+    if (P && P.modo === 'dia' && dia.t0 && dia.ms == null && P.estado === 'jugando') relojDia = setInterval(pintarTiempo, 500);
+}
 /* La fecha de hoy en la hora del móvil (la misma cuenta que usa la portada) */
 function hoy(d) {
     d = d || new Date();
@@ -3424,6 +3456,10 @@ function sacudir(texto) {
 function enviar() {
     /* Con huecos el join sale corto y el motor dice 'corta' */
     const palabra = escrito.join('');
+    // el reloj del día arranca con la primera palabra enviada, aunque no valga
+    if (P.modo === 'dia' && !dia.t0 && !dia.palabras.length && palabra.length === P.n && P.estado === 'jugando') {
+        dia.t0 = Date.now(); dia.ms = null; guardarDia(); vigilarReloj();
+    }
     const r = Cinco.intentar(P, palabra);
     if (!r.ok) {
         if (r.motivo === 'corta') sacudir('Faltan letras: tienen que ser ' + P.n);
@@ -3431,7 +3467,12 @@ function enviar() {
         return;
     }
     vaciarEscrito();
-    if (P.modo === 'dia') { dia.palabras.push(r.fila.palabra); dia.estado = P.estado; guardarDia(); }
+    if (P.modo === 'dia') {
+        dia.palabras.push(r.fila.palabra); dia.estado = P.estado;
+        if (P.estado !== 'jugando' && dia.t0 && dia.ms == null) dia.ms = Math.max(0, Date.now() - dia.t0);
+        guardarDia();
+        vigilarReloj();
+    }
     if (P.modo === 'red') mandarEstadoRed();
     descubrir(P.filas.length - 1, r.fila);
 }
@@ -3522,12 +3563,13 @@ function prepararPantalla() {
     if (P.modo === 'red') pintarRival();
     medir();
     pintarTodo();
+    vigilarReloj();
 }
 function empezarDia() {
     const f = hoy(), d = Cinco.delDia(f);
     red = null;
     P = Object.assign(Cinco.crear({ n: 5, solucion: d.solucion[0], categoria: d.solucion[1] }), { modo: 'dia', numero: d.numero, fecha: f });
-    if (dia.fecha !== f) dia = { fecha: f, numero: d.numero, palabras: [], estado: 'jugando' };
+    if (dia.fecha !== f) dia = { fecha: f, numero: d.numero, palabras: [], estado: 'jugando', t0: 0, ms: null };
     // se vuelven a jugar los intentos guardados: el motor rehace colores y teclado
     for (const w of dia.palabras) Cinco.intentar(P, w);
     dia.palabras = P.filas.map(x => x.palabra);
@@ -3551,7 +3593,8 @@ function mostrarFin() {
     const gano = P.estado === 'ganada';
     $('finTitulo').textContent = P.modo === 'red' ? (gano ? '✅ ¡LA SACASTE!' : '❌ NO LA SACASTE') : (gano ? '🎉 ¡ACERTASTE!' : '😕 ESTA VEZ NO');
     $('finPalabra').textContent = P.mostrar;
-    $('finDetalle').textContent = (gano ? 'En ' + P.filas.length + (P.filas.length === 1 ? ' intento' : ' intentos') : 'Era esta palabra') + (P.categoria ? ' · ' + P.categoria : '');
+    $('finDetalle').textContent = (gano ? 'En ' + P.filas.length + (P.filas.length === 1 ? ' intento' : ' intentos') : 'Era esta palabra')
+        + (P.modo === 'dia' && dia.ms != null ? ' · ⏱️ ' + textoTiempo(dia.ms) : '') + (P.categoria ? ' · ' + P.categoria : '');
     const clave = P.modo === 'dia' ? 'dia' : 'p' + P.n;
     if (P.modo === 'red') {
         $('finCifras').innerHTML = '';
@@ -3580,7 +3623,11 @@ function pintarDist(el, f, esta) {
 }
 function textoCompartir() {
     const t = P.modo === 'dia' ? 'Cinco Letras Nº ' + P.numero : 'Cinco Letras · práctica de ' + P.n;
-    return Cinco.compartir(P, t, ajustes.contraste);
+    const txt = Cinco.compartir(P, t, ajustes.contraste);
+    // la del día lleva también el tiempo, en la primera línea: «Nº 412 3/6 · ⏱️ 1:42»
+    if (P.modo !== 'dia' || dia.ms == null) return txt;
+    const i = txt.indexOf('\n');
+    return txt.slice(0, i) + ' · ⏱️ ' + textoTiempo(dia.ms) + txt.slice(i);
 }
 /* Compartir: la hoja del sistema en el móvil; si no hay, al portapapeles;
    y si tampoco (http sin permiso), se enseña el texto seleccionado para
@@ -3730,7 +3777,7 @@ function revancha() {
 function pausar() {
     if (gameState !== 'playing') return;
     gameState = 'paused';
-    $('pausaDetalle').textContent = P && P.modo === 'red' ? 'En el duelo el reloj no se para.' : (P && P.modo === 'dia' ? 'La palabra del día se guarda: puedes volver luego.' : '');
+    $('pausaDetalle').textContent = P && P.modo === 'red' ? 'En el duelo el reloj no se para.' : (P && P.modo === 'dia' ? 'La palabra del día se guarda: puedes volver luego.' + (dia.t0 && dia.ms == null ? ' El reloj sigue contando.' : '') : '');
     EST.abrir('capaPausa');
 }
 function seguir() {
@@ -3746,6 +3793,7 @@ function volverAlMenu() {
     gameState = 'menu';
     ['capaFin', 'capaPausa'].forEach(EST.cerrar);
     P = null;
+    vigilarReloj();
     EST.mostrar('pMenu');
     pintarMenu();
 }
@@ -3764,7 +3812,7 @@ function pintarMenu() {
     const aMedias = dia.fecha === f && dia.estado === 'jugando' && dia.palabras.length;
     $('subDia').textContent = 'Nº ' + d.numero + ' · ' + (hecho ? 'ya está hecha: ver el resultado' : aMedias ? 'a medias: ' + dia.palabras.length + ' de 6 intentos' : 'la misma para todos hoy');
     const r = rachaDia();
-    $('notaDia').textContent = hecho ? '✓ Hoy: ' + (dia.estado === 'ganada' ? 'acertada en ' + dia.palabras.length : 'no salió') + (r > 1 ? ' · racha de ' + r + ' días' : '') : (r > 1 ? 'Llevas ' + r + ' días seguidos' : '');
+    $('notaDia').textContent = hecho ? '✓ Hoy: ' + (dia.estado === 'ganada' ? 'acertada en ' + dia.palabras.length : 'no salió') + (dia.ms != null ? ' · ⏱️ ' + textoTiempo(dia.ms) : '') + (r > 1 ? ' · racha de ' + r + ' días' : '') : (r > 1 ? 'Llevas ' + r + ' días seguidos' : '');
 }
 function pintarMenuJugadores(v) {
     const enRed = v === 'red';
