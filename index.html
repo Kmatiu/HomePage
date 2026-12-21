@@ -549,7 +549,7 @@
 
 <footer>
     Añade esta página a tu pantalla de inicio para jugar a pantalla completa.
-    <div style="margin-top:6px; opacity:0.6;">portada v35</div>
+    <div style="margin-top:6px; opacity:0.6;">portada v36</div>
 </footer>
 
 <script>
@@ -846,10 +846,6 @@
        ------------------------------------------------------------------ */
     var contenedor = document.getElementById('secciones');
 
-    /* Las secciones salen en el orden en que aparecen por primera vez en
-       JUEGOS, no por orden alfabético ni por una lista aparte: así el
-       catálogo sigue siendo una sola fuente y no hay dos sitios que puedan
-       acabar diciendo cosas distintas. */
     /* Secciones por cómo se juega (20-11). «abierta»: como sale la primera
        vez en un móvil; luego manda lo que dejó cada uno. «Con otro móvil» no
        es un grupo del catálogo: reúne los que llevan red: true, que salen
@@ -1245,8 +1241,22 @@
        juego del catálogo (si un juego sale del catálogo, sale de aquí) */
     var retos = crearSeccion(RETOS_DEF);
     var tarjetasReto = [];
-    RETOS.forEach(function (r) {
-        var j = JUEGOS.filter(function (x) { return x.archivo === r.archivo; })[0];
+    /* Dentro de cada sección (y en Retos y Con otro móvil), por orden
+       alfabético del nombre. Se ordena al pintar y no en el catálogo: así
+       un juego nuevo se sigue añadiendo al final de JUEGOS y sale en su
+       sitio sin tener que colocarlo a mano. Favoritos no: va en el orden
+       en que se marcan. */
+    function porNombre(a, b) {
+        return a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }) ||
+               String(a.grupo).localeCompare(String(b.grupo), 'es');
+    }
+    var JUEGOS_AZ = JUEGOS.slice().sort(porNombre);
+    function juegoDe(archivo) { return JUEGOS.filter(function (x) { return x.archivo === archivo; })[0]; }
+    RETOS.slice().sort(function (a, b) {
+        var ja = juegoDe(a.archivo), jb = juegoDe(b.archivo);
+        return ja && jb ? porNombre(ja, jb) : 0;
+    }).forEach(function (r) {
+        var j = juegoDe(r.archivo);
         if (!j) return;
         var t = tarjeta(Object.assign({}, j, { retoDe: r }));
         retos.rejilla.appendChild(t); retos.n++;
@@ -1269,13 +1279,13 @@
     window.addEventListener('pageshow', pintarRetos);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) pintarRetos(); });
     SECCIONES.forEach(crearSeccion);
-    JUEGOS.forEach(function (j) {
+    JUEGOS_AZ.forEach(function (j) {
         var s = seccionDe(j.grupo || 'Juegos');
         s.rejilla.appendChild(tarjeta(j)); s.n++;
     });
     // Después de los grupos del catálogo, para que un grupo nuevo no quede detrás
     var conRed = crearSeccion(CON_RED);
-    JUEGOS.forEach(function (j) { if (j.red) { conRed.rejilla.appendChild(tarjeta(j)); conRed.n++; } });
+    JUEGOS_AZ.forEach(function (j) { if (j.red) { conRed.rejilla.appendChild(tarjeta(j)); conRed.n++; } });
     Object.keys(secciones).forEach(function (g) {
         var s = secciones[g];
         s.cuantos.textContent = '· ' + s.n;
@@ -1303,10 +1313,7 @@
         try { t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { }
         return t;
     }
-    var ordenAlfabetico = JUEGOS.slice().sort(function (a, b) {
-        return a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }) ||
-               String(a.grupo).localeCompare(String(b.grupo), 'es');
-    });
+    var ordenAlfabetico = JUEGOS_AZ;
     var encontrados = [];
     function buscar() {
         var q = sinTildes(busca.value.trim());
