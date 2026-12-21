@@ -818,7 +818,7 @@ body {
             <h3>MODOS</h3>
             <ul>
                 <li><b>Palabra del día</b>: la misma para todos. Con la primera palabra que envías arranca un reloj, que se para al acertar (y sigue contando si cierras a medias). Al acabar puedes compartir tus cuadritos (sin la palabra), los intentos y el tiempo, para compararlos con quien quieras.</li>
-                <li><b>Práctica</b>: todas las que quieras, de 4, 5, 6 o 7 letras.</li>
+                <li><b>Práctica</b>: todas las que quieras, de 4, 5, 6 o 7 letras, también con reloj desde la primera palabra que envías.</li>
                 <li><b>Duelo con otro móvil</b>: la misma palabra a la vez. Gana quien la saque en menos intentos; si empatáis, el más rápido. Ves los colores del otro, no sus letras.</li>
                 <li><b>Alto contraste</b>: naranja con ✓ y azul con ↔, para quien no distingue bien el verde del amarillo.</li>
             </ul>
@@ -3193,14 +3193,18 @@ function textoTiempo(ms) {
     return h ? h + ':' + String(m).padStart(2, '0') + ':' + ss : m + ':' + ss;
 }
 let relojDia = 0;
-function msDia() { return dia.ms != null ? dia.ms : dia.t0 ? Math.max(0, Date.now() - dia.t0) : 0; }
+/* De quién es el reloj: del día (se guarda en cincoletras.dia) o de la
+   práctica (desde el 21-12, sugerencia de un amigo; vive en P, en memoria,
+   como la práctica). En el duelo no hay: ya tiene el suyo. */
+function crono() { return !P ? null : P.modo === 'dia' ? dia : P.modo === 'practica' ? P : null; }
+function msDe(c) { return c.ms != null ? c.ms : c.t0 ? Math.max(0, Date.now() - c.t0) : 0; }
 function pintarTiempo() {
-    const ver = !!P && P.modo === 'dia';
-    $('datoTiempo').style.display = ver ? '' : 'none';
-    if (!ver) { $('tTiempo').textContent = ''; return; }
+    const c = crono();
+    $('datoTiempo').style.display = c ? '' : 'none';
+    if (!c) { $('tTiempo').textContent = ''; return; }
     // una partida del día empezada antes de que hubiera reloj no tiene tiempo
-    const sin = !dia.t0 && dia.palabras.length > 0;
-    const t = sin ? '—' : textoTiempo(msDia());
+    const sin = P.modo === 'dia' && !dia.t0 && dia.palabras.length > 0;
+    const t = sin ? '—' : textoTiempo(msDe(c));
     $('bTiempo').textContent = t;
     $('tTiempo').textContent = sin ? '' : '⏱ ' + t;
 }
@@ -3209,7 +3213,8 @@ function pintarTiempo() {
 function vigilarReloj() {
     clearInterval(relojDia); relojDia = 0;
     pintarTiempo();
-    if (P && P.modo === 'dia' && dia.t0 && dia.ms == null && P.estado === 'jugando') relojDia = setInterval(pintarTiempo, 500);
+    const c = crono();
+    if (c && c.t0 && c.ms == null && P.estado === 'jugando') relojDia = setInterval(pintarTiempo, 500);
 }
 /* La fecha de hoy en la hora del móvil (la misma cuenta que usa la portada) */
 function hoy(d) {
@@ -3456,9 +3461,12 @@ function sacudir(texto) {
 function enviar() {
     /* Con huecos el join sale corto y el motor dice 'corta' */
     const palabra = escrito.join('');
-    // el reloj del día arranca con la primera palabra enviada, aunque no valga
-    if (P.modo === 'dia' && !dia.t0 && !dia.palabras.length && palabra.length === P.n && P.estado === 'jugando') {
-        dia.t0 = Date.now(); dia.ms = null; guardarDia(); vigilarReloj();
+    // el reloj arranca con la primera palabra enviada, aunque no valga
+    const c = crono();
+    if (c && !c.t0 && !P.filas.length && palabra.length === P.n && P.estado === 'jugando') {
+        c.t0 = Date.now(); c.ms = null;
+        if (P.modo === 'dia') guardarDia();
+        vigilarReloj();
     }
     const r = Cinco.intentar(P, palabra);
     if (!r.ok) {
@@ -3473,6 +3481,7 @@ function enviar() {
         guardarDia();
         vigilarReloj();
     }
+    if (P.modo === 'practica' && P.estado !== 'jugando' && P.t0 && P.ms == null) { P.ms = Math.max(0, Date.now() - P.t0); vigilarReloj(); }
     if (P.modo === 'red') mandarEstadoRed();
     descubrir(P.filas.length - 1, r.fila);
 }
@@ -3594,7 +3603,7 @@ function mostrarFin() {
     $('finTitulo').textContent = P.modo === 'red' ? (gano ? '✅ ¡LA SACASTE!' : '❌ NO LA SACASTE') : (gano ? '🎉 ¡ACERTASTE!' : '😕 ESTA VEZ NO');
     $('finPalabra').textContent = P.mostrar;
     $('finDetalle').textContent = (gano ? 'En ' + P.filas.length + (P.filas.length === 1 ? ' intento' : ' intentos') : 'Era esta palabra')
-        + (P.modo === 'dia' && dia.ms != null ? ' · ⏱️ ' + textoTiempo(dia.ms) : '') + (P.categoria ? ' · ' + P.categoria : '');
+        + (crono() && crono().ms != null ? ' · ⏱️ ' + textoTiempo(crono().ms) : '') + (P.categoria ? ' · ' + P.categoria : '');
     const clave = P.modo === 'dia' ? 'dia' : 'p' + P.n;
     if (P.modo === 'red') {
         $('finCifras').innerHTML = '';
@@ -3624,10 +3633,11 @@ function pintarDist(el, f, esta) {
 function textoCompartir() {
     const t = P.modo === 'dia' ? 'Cinco Letras Nº ' + P.numero : 'Cinco Letras · práctica de ' + P.n;
     const txt = Cinco.compartir(P, t, ajustes.contraste);
-    // la del día lleva también el tiempo, en la primera línea: «Nº 412 3/6 · ⏱️ 1:42»
-    if (P.modo !== 'dia' || dia.ms == null) return txt;
+    // con el tiempo en la primera línea: «Nº 412 3/6 · ⏱️ 1:42» (también la práctica)
+    const c = crono();
+    if (!c || c.ms == null) return txt;
     const i = txt.indexOf('\n');
-    return txt.slice(0, i) + ' · ⏱️ ' + textoTiempo(dia.ms) + txt.slice(i);
+    return txt.slice(0, i) + ' · ⏱️ ' + textoTiempo(c.ms) + txt.slice(i);
 }
 /* Compartir: la hoja del sistema en el móvil; si no hay, al portapapeles;
    y si tampoco (http sin permiso), se enseña el texto seleccionado para
@@ -3777,7 +3787,7 @@ function revancha() {
 function pausar() {
     if (gameState !== 'playing') return;
     gameState = 'paused';
-    $('pausaDetalle').textContent = P && P.modo === 'red' ? 'En el duelo el reloj no se para.' : (P && P.modo === 'dia' ? 'La palabra del día se guarda: puedes volver luego.' + (dia.t0 && dia.ms == null ? ' El reloj sigue contando.' : '') : '');
+    $('pausaDetalle').textContent = P && P.modo === 'red' ? 'En el duelo el reloj no se para.' : (P && P.modo === 'dia' ? 'La palabra del día se guarda: puedes volver luego.' + (dia.t0 && dia.ms == null ? ' El reloj sigue contando.' : '') : P && P.modo === 'practica' && P.t0 && P.ms == null ? 'El reloj sigue contando.' : '');
     EST.abrir('capaPausa');
 }
 function seguir() {
