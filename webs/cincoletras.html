@@ -400,6 +400,8 @@ body {
         #infoT { display: none; width: 100%; max-width: 460px; align-items: center; gap: 14px; font-weight: 800; color: var(--acento); font-size: 0.9rem; }
         #infoT #tIntento { color: var(--apagado); }
         #infoT .est-icono { margin-left: auto; }
+        #infoT .est-icono + .est-icono { margin-left: 0; }
+        #pistaTexto { margin: 0 0 6px; text-align: center; font-weight: 800; color: var(--acento); font-size: 0.95rem; }
         .fila-teclas { display: flex; gap: 5px; justify-content: center; }
         .tecla {
             flex: 1 1 0; min-width: 0; height: var(--alto-tecla, 52px); border: 0; border-radius: 6px;
@@ -736,6 +738,7 @@ body {
         <div class="dato"><b id="bIntento">1/6</b><span>INTENTO</span></div>
         <div class="dato" id="datoTiempo" style="display:none" aria-live="off"><b id="bTiempo">0:00</b><span>TIEMPO</span></div>
         <div class="hueco"></div>
+        <button id="btnPista" class="est-icono" type="button" aria-label="Pista: de qué trata la palabra" style="display:none">💡</button>
         <button id="pauseTouchBtn" class="est-icono" type="button" aria-label="Pausa y menú">⏸</button>
     </div>
     <div id="zona">
@@ -748,7 +751,8 @@ body {
             </div>
         </div>
         <div id="derecha">
-            <div id="infoT" aria-hidden="true"><span id="tModo"></span><span id="tIntento"></span><span id="tTiempo"></span><button id="pausaT" class="est-icono" type="button" aria-label="Pausa y menú" tabindex="-1">⏸</button></div>
+            <div id="infoT" aria-hidden="true"><span id="tModo"></span><span id="tIntento"></span><span id="tTiempo"></span><button id="pistaT" class="est-icono" type="button" aria-label="Pista: de qué trata la palabra" tabindex="-1" style="display:none">💡</button><button id="pausaT" class="est-icono" type="button" aria-label="Pausa y menú" tabindex="-1">⏸</button></div>
+            <p id="pistaTexto" hidden aria-live="polite"></p>
             <div id="teclado" aria-label="Teclado"></div>
         </div>
     </div>
@@ -769,6 +773,16 @@ body {
     </div>
 </div>
 
+<div class="capa" id="capaPista">
+    <div class="caja">
+        <h2>💡 ¿VER LA PISTA?</h2>
+        <p>Te digo de qué trata la palabra (un animal, algo de comer…).</p>
+        <p><b>Si la ves, esta partida no contará</b>: ni en tus estadísticas ni en la racha, y no podrás compartir el resultado.</p>
+        <button class="principal" id="btnPistaSi" type="button">VER LA PISTA</button>
+        <button class="secundario" id="btnPistaNo" type="button" style="width:100%">MEJOR NO</button>
+    </div>
+</div>
+
 <div class="capa" id="capaFin">
     <div class="caja">
         <h2 id="finTitulo">🎉 ¡ACERTASTE!</h2>
@@ -777,6 +791,7 @@ body {
         <p id="finRed" style="display:none;font-weight:700"></p>
         <div class="cifras" id="finCifras"></div>
         <div class="dist" id="finDist"></div>
+        <p id="finPista" hidden style="font-size:0.85rem">💡 Con pista: esta partida no cuenta en tus estadísticas ni en la racha, y no se comparte.</p>
         <button class="principal" id="btnCompartir" type="button">📤 COMPARTIR</button>
         <textarea id="compartido" hidden readonly aria-label="Resultado para copiar"></textarea>
         <div class="fila-btns">
@@ -818,6 +833,7 @@ body {
             <h3>MODOS</h3>
             <ul>
                 <li><b>Palabra del día</b>: la misma para todos. Con la primera palabra que envías arranca un reloj, que se para al acertar (y sigue contando si cierras a medias). Al acabar puedes compartir tus cuadritos (sin la palabra), los intentos y el tiempo, para compararlos con quien quieras.</li>
+                <li><b>Pista</b> 💡 (en la del día y en la práctica): te dice de qué trata la palabra, para acabarla sin salirte. Pero esa partida ya no cuenta en tus estadísticas ni en la racha, y no se puede compartir.</li>
                 <li><b>Práctica</b>: todas las que quieras, de 4, 5, 6 o 7 letras, también con reloj desde la primera palabra que envías.</li>
                 <li><b>Duelo con otro móvil</b>: la misma palabra a la vez. Gana quien la saque en menos intentos; si empatáis, el más rápido. Ves los colores del otro, no sus letras.</li>
                 <li><b>Alto contraste</b>: naranja con ✓ y azul con ↔, para quien no distingue bien el verde del amarillo.</li>
@@ -3178,11 +3194,44 @@ function leerDia() {
         estado: ['jugando', 'ganada', 'perdida'].includes(x.estado) ? x.estado : 'jugando',
         // reloj: t0, hora (Date.now) de la primera palabra enviada; ms, lo que tardó al acabar
         t0: Number.isFinite(+x.t0) && +x.t0 > 0 ? +x.t0 : 0,
-        ms: Number.isFinite(+x.ms) && +x.ms >= 0 && x.ms !== null ? Math.round(+x.ms) : null
+        ms: Number.isFinite(+x.ms) && +x.ms >= 0 && x.ms !== null ? Math.round(+x.ms) : null,
+        pista: x.pista === true                // vio de qué trata: no cuenta ni se comparte
     };
 }
 let dia = leerDia();
 const guardarDia = () => EST.guardar('cincoletras.dia', dia);
+/* ---------- La pista: de qué trata la palabra (21-12) ----------
+   Para acabar la partida sin salirse cuando uno se atasca. El precio:
+   esa partida no cuenta en nada (contar() no la apunta) y no se puede
+   compartir, porque el resultado ya no es comparable con el de un amigo.
+   En la del día se guarda (dia.pista) para que recargar no la borre. En
+   el duelo no hay pista. */
+function conPista() { return !!P && (P.modo === 'dia' ? !!dia.pista : P.modo === 'practica' && !!P.pista); }
+function pintarPista() {
+    const hay = !!P && (P.modo === 'dia' || P.modo === 'practica');
+    const puede = hay && P.estado === 'jugando' && !conPista() && !!P.categoria;
+    $('btnPista').style.display = puede ? '' : 'none';
+    $('pistaT').style.display = puede ? '' : 'none';
+    const txt = $('pistaTexto'), antes = !txt.hidden;
+    txt.hidden = !(hay && conPista() && P.estado === 'jugando');
+    txt.textContent = txt.hidden ? '' : '💡 De qué trata: ' + P.categoria;
+    // la línea de la pista quita sitio: se vuelven a medir tablero y teclado
+    if (antes !== !txt.hidden) medir();
+}
+function pedirPista() {
+    if (gameState !== 'playing' || EST.hayCapa() || !P || P.estado !== 'jugando' || conPista()) return;
+    if (P.modo !== 'dia' && P.modo !== 'practica') return;
+    EST.abrir('capaPista');
+}
+function verPista() {
+    EST.cerrar('capaPista');
+    if (!P || P.estado !== 'jugando') return;
+    if (P.modo === 'dia') { dia.pista = true; guardarDia(); }
+    else if (P.modo === 'practica') P.pista = true;
+    else return;
+    pintarPista();
+    anunciar('Pista: de qué trata: ' + P.categoria);
+}
 /* ---------- El reloj de la palabra del día ----------
    Arranca con la primera palabra enviada (valga o no) y se para al acertar
    o al gastar los 6 intentos. Es tiempo de reloj de pared: si se cierra la
@@ -3533,6 +3582,13 @@ function terminar() {
 function contar() {
     const clave = P.modo === 'dia' ? 'dia' : 'p' + P.n;
     const f = est[clave];
+    /* Con la pista vista no cuenta de ninguna manera: ni jugada, ni
+       acertada, ni racha. La del día queda marcada como vista para que
+       tampoco cuente al volver a entrar */
+    if (conPista()) {
+        if (P.modo === 'dia' && f.contadaDia !== P.fecha) { f.contadaDia = P.fecha; guardarEst(); }
+        return;
+    }
     if (P.modo === 'dia') {
         if (f.contadaDia === P.fecha) return;
         f.contadaDia = P.fecha;
@@ -3560,8 +3616,9 @@ function prepararPantalla() {
     vaciarEscrito();
     animando = false;
     gameState = 'playing';
-    ['capaFin', 'capaPausa', 'capaAyuda', 'capaEstadisticas'].forEach(EST.cerrar);
+    ['capaFin', 'capaPausa', 'capaAyuda', 'capaEstadisticas', 'capaPista'].forEach(EST.cerrar);
     $('compartido').hidden = true;
+    pintarPista();
     /* el aviso de la partida anterior («¡Bien hecho!») dura 1,6 s: si se
        empieza otra enseguida, se quedaba encima del tablero nuevo */
     const aviso = document.getElementById('estAviso');
@@ -3578,7 +3635,7 @@ function empezarDia() {
     const f = hoy(), d = Cinco.delDia(f);
     red = null;
     P = Object.assign(Cinco.crear({ n: 5, solucion: d.solucion[0], categoria: d.solucion[1] }), { modo: 'dia', numero: d.numero, fecha: f });
-    if (dia.fecha !== f) dia = { fecha: f, numero: d.numero, palabras: [], estado: 'jugando', t0: 0, ms: null };
+    if (dia.fecha !== f) dia = { fecha: f, numero: d.numero, palabras: [], estado: 'jugando', t0: 0, ms: null, pista: false };
     // se vuelven a jugar los intentos guardados: el motor rehace colores y teclado
     for (const w of dia.palabras) Cinco.intentar(P, w);
     dia.palabras = P.filas.map(x => x.palabra);
@@ -3617,7 +3674,9 @@ function mostrarFin() {
     }
     $('btnRestart').textContent = P.modo === 'dia' ? '🎯 PRACTICAR' : P.modo === 'red' ? '⚔️ REVANCHA' : 'OTRA PALABRA';
     $('compartido').hidden = true;
-    $('btnCompartir').style.display = P.modo === 'red' ? 'none' : '';
+    $('btnCompartir').style.display = P.modo === 'red' || conPista() ? 'none' : '';
+    $('finPista').hidden = !conPista();
+    pintarPista();
     EST.abrir('capaFin');
 }
 function pintarCifras(el, clave) {
@@ -3643,6 +3702,7 @@ function textoCompartir() {
    y si tampoco (http sin permiso), se enseña el texto seleccionado para
    copiarlo a mano. Nunca lleva letras de la partida */
 async function compartir() {
+    if (conPista()) return;                    // con pista no se comparte
     const txt = textoCompartir();
     if (navigator.share && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
         try { await navigator.share({ text: txt }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -3822,7 +3882,7 @@ function pintarMenu() {
     const aMedias = dia.fecha === f && dia.estado === 'jugando' && dia.palabras.length;
     $('subDia').textContent = 'Nº ' + d.numero + ' · ' + (hecho ? 'ya está hecha: ver el resultado' : aMedias ? 'a medias: ' + dia.palabras.length + ' de 6 intentos' : 'la misma para todos hoy');
     const r = rachaDia();
-    $('notaDia').textContent = hecho ? '✓ Hoy: ' + (dia.estado === 'ganada' ? 'acertada en ' + dia.palabras.length : 'no salió') + (dia.ms != null ? ' · ⏱️ ' + textoTiempo(dia.ms) : '') + (r > 1 ? ' · racha de ' + r + ' días' : '') : (r > 1 ? 'Llevas ' + r + ' días seguidos' : '');
+    $('notaDia').textContent = hecho ? '✓ Hoy: ' + (dia.estado === 'ganada' ? 'acertada en ' + dia.palabras.length : 'no salió') + (dia.ms != null ? ' · ⏱️ ' + textoTiempo(dia.ms) : '') + (dia.pista ? ' · con pista, no cuenta' : '') + (r > 1 ? ' · racha de ' + r + ' días' : '') : (r > 1 ? 'Llevas ' + r + ' días seguidos' : '');
 }
 function pintarMenuJugadores(v) {
     const enRed = v === 'red';
@@ -3873,6 +3933,10 @@ btn('btnInstructions', () => EST.abrir('capaAyuda'));
 btn('btnPauseAyuda', () => EST.abrir('capaAyuda'));
 btn('closeInstructions', () => EST.cerrar('capaAyuda'));
 btn('btnCompartir', compartir);
+btn('btnPista', pedirPista);
+btn('pistaT', pedirPista);
+btn('btnPistaSi', verPista);
+btn('btnPistaNo', () => EST.cerrar('capaPista'));
 btn('btnRestart', otraPartida);
 btn('btnMenu', volverAlMenu);
 btn('btnResume', seguir);
@@ -3883,7 +3947,7 @@ btn('pausaT', botonPausa);
 
 document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
-        if (EST.hayCapa() && !$('capaPausa').classList.contains('activa') && !$('capaFin').classList.contains('activa')) { ['capaAyuda', 'capaEstadisticas'].forEach(EST.cerrar); return; }
+        if (EST.hayCapa() && !$('capaPausa').classList.contains('activa') && !$('capaFin').classList.contains('activa')) { ['capaAyuda', 'capaEstadisticas', 'capaPista'].forEach(EST.cerrar); return; }
         if ($('pJuego').classList.contains('activa')) { if (gameState === 'paused') seguir(); else if (gameState === 'playing') pausar(); }
         return;
     }
@@ -3915,7 +3979,7 @@ try { if (new URLSearchParams(location.search).get('reto') === 'dia' && !codigoI
 /* Para las pruebas */
 window.__cinco = {
     P: () => P, estado: () => gameState, red: () => red, est: () => est, dia: () => dia, ajustes: () => ajustes,
-    animando: () => animando, escrito: () => escrito.join(''), casillas: () => P ? Array.from({ length: P.n }, (_, i) => escrito[i] || '') : [], cursor: () => cursor, hoy, resultadoDuelo, textoCompartir,
+    animando: () => animando, escrito: () => escrito.join(''), casillas: () => P ? Array.from({ length: P.n }, (_, i) => escrito[i] || '') : [], cursor: () => cursor, hoy, resultadoDuelo, textoCompartir, conPista,
     caja: (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }
 };
 
