@@ -636,6 +636,29 @@ body {
 </section>
 
 <!-- ===================== CAPAS ===================== -->
+<div class="capa" id="capaReto">
+    <div class="caja">
+        <h2>🗓️ RETO DEL DÍA</h2>
+        <p id="retoTexto"></p>
+        <button class="principal" id="btnRetoEmpezar" type="button">EMPEZAR</button>
+        <div class="fila-btns">
+            <button class="secundario" id="btnRetoMenu" type="button">← MENÚ</button>
+        </div>
+    </div>
+</div>
+
+<div class="capa" id="capaPermiso">
+    <div class="caja">
+        <h2>📱 FALTA EL PERMISO</h2>
+        <p>Para jugar inclinando, el iPhone tiene que dar permiso de <b>movimiento y orientación</b>, y ha dicho que no.</p>
+        <button class="principal" id="btnPermisoOtra" type="button">VOLVER A PEDIRLO</button>
+        <p class="est-nota">Si no vuelve a preguntar, es que recuerda el «no»: cierra Safari del todo, ábrelo otra vez y pulsa <b>Permitir</b>.</p>
+        <div class="fila-btns">
+            <button class="secundario" id="btnPermisoTocar" type="button">JUGAR TOCANDO LOS LADOS</button>
+        </div>
+    </div>
+</div>
+
 <div class="capa" id="capaPausa">
     <div class="caja">
         <h2>⏸ PAUSA</h2>
@@ -3319,7 +3342,9 @@ function escucharSensor() { if (sensor.escuchando) return; sensor.escuchando = t
 function pedirPermiso() {
     const D = window.DeviceOrientationEvent;
     if (!D || typeof D.requestPermission !== 'function') return Promise.resolve(!!D);
-    return D.requestPermission().then((r) => r === 'granted').catch(() => false);
+    /* solo es un no la negativa expresa (o el error de pedirlo sin toque):
+       Chromium contesta 'prompt' y manda los datos igual */
+    return D.requestPermission().then((r) => r !== 'denied').catch(() => false);
 }
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 const punto = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -3878,11 +3903,25 @@ function entrarDia() {
     empezar({ tipo: 'dia', fecha: f, meta: metaDelDia(f), semilla: semillaDe('salta-dia-' + f), metaHecha: !!(dias[f] && dias[f].hecho) });
 }
 /* Antes de empezar: el permiso del iPhone, que solo se puede pedir dentro
-   del toque del botón */
+   de un toque. TODAS las entradas pasan por aquí (22-12: al reto del día
+   desde la portada se entraba solo, sin toque, y nunca se pedía). Si dice
+   que no, se explica y se puede volver a pedir */
+/* iPhone y iPad (que se hace pasar por Mac). En Chrome la función también
+   existe, pero contesta que no y manda los datos igual: ahí no se espera */
+const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let trasPermiso = null;
 function conPermiso(f) {
     if (opciones.control !== 'inclinar') return f();
     escucharSensor();
-    pedirPermiso().then(() => f());
+    const D = window.DeviceOrientationEvent;
+    if (sensor.recibido || !D || typeof D.requestPermission !== 'function') return f();
+    if (!esIOS) { pedirPermiso().then(() => f()); return; }
+    trasPermiso = f;
+    pedirPermiso().then((si) => {
+        if (trasPermiso !== f) return;
+        if (si || sensor.recibido) { trasPermiso = null; EST.cerrar('capaPermiso'); f(); return; }
+        EST.abrir('capaPermiso');
+    });
 }
 
 function pausar() {
@@ -4053,11 +4092,15 @@ const duelo = (() => {
 const btn = (id, f) => $(id).addEventListener('click', f);
 btn('btnJugar', () => conPermiso(nuevaNormal));
 btn('btnDia', () => conPermiso(entrarDia));
+btn('btnPermisoOtra', () => { const f = trasPermiso; if (f) conPermiso(f); });
+btn('btnPermisoTocar', () => { const f = trasPermiso; trasPermiso = null; EST.cerrar('capaPermiso'); if (f) f(); });
+btn('btnRetoEmpezar', () => { EST.cerrar('capaReto'); conPermiso(entrarDia); });
+btn('btnRetoMenu', () => EST.cerrar('capaReto'));
 btn('btnPausa', pausar);
 btn('btnSeguir', seguir);
 btn('btnAbandonar', irMenu);
-btn('btnReiniciar', () => { if (!partida) return; const p = partida; EST.cerrar('capaPausa'); if (p.tipo === 'dia') entrarDia(); else nuevaNormal(); });
-btn('btnOtra', () => { if (!partida) return; const p = partida; EST.cerrar('capaFin'); if (p.tipo === 'dia') entrarDia(); else nuevaNormal(); });
+btn('btnReiniciar', () => { if (!partida) return; const p = partida; EST.cerrar('capaPausa'); conPermiso(p.tipo === 'dia' ? entrarDia : nuevaNormal); });
+btn('btnOtra', () => { if (!partida) return; const p = partida; EST.cerrar('capaFin'); conPermiso(p.tipo === 'dia' ? entrarDia : nuevaNormal); });
 btn('btnMenuFin', irMenu);
 btn('btnSaveName', guardarNombre);
 btn('btnSiguiente', () => duelo.revancha());
@@ -4075,10 +4118,17 @@ EST.iniciar({ claveAudio: CLAVE.audio, alCambiarMusica: (on) => { if (on && (gam
 
 let codigoInvitacion = Enlace.codigoEnURL();
 if (codigoInvitacion) $('invitacion').style.display = '';
-// Retos diarios: la portada abre «?reto=dia» (sin toque no se puede pedir
-// el permiso del iPhone: si hace falta, se juega tocando)
-try { if (new URLSearchParams(location.search).get('reto') === 'dia' && !codigoInvitacion) { escucharSensor(); entrarDia(); } } catch (x) {}
 pintarMenu();
+// Retos diarios: la portada abre «?reto=dia». No empieza solo: el permiso
+// de la inclinación (iPhone) solo se concede dentro de un toque, y ese
+// toque es el del botón EMPEZAR de esta capa
+try {
+    if (new URLSearchParams(location.search).get('reto') === 'dia' && !codigoInvitacion) {
+        const f = hoy(), d = dias[f];
+        $('retoTexto').textContent = 'Hoy hay que subir ' + fmt(metaDelDia(f)) + ' m.' + (d && d.mejor ? ' Tu mejor de hoy: ' + fmt(d.mejor) + ' m' + (d.hecho ? ' ✓' : '') + '.' : '');
+        EST.abrir('capaReto');
+    }
+} catch (x) {}
 
 /* Solo para las pruebas */
 window.__salta = {
