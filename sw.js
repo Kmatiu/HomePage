@@ -11,6 +11,10 @@
 var VERSION = 'v6';
 var CACHE = 'juegos-' + VERSION;
 
+/* Cuánto se espera a la red antes de abrir la copia guardada (ms). No hace
+   falta subir VERSION al tocar esto: subirla borra los juegos descargados. */
+var ESPERA_RED = 4000;
+
 /* Lo mínimo para que la portada abra sin conexión. Se cachea solo al instalar,
    que es rápido y no gasta datos del usuario sin avisar. Los juegos se
    descargan con el botón "Descargar sin conexión". */
@@ -115,8 +119,23 @@ function redPrimero(req) {
     peticion = req;
   }
 
-  return fetch(peticion)
-    .then(function (r) { return guardar(req, r); })
+  var red = fetch(peticion).then(function (r) { return guardar(req, r); });
+
+  /* La red puede existir y no contestar (22-12: con 5G la portada no cargaba
+     y al quitarlo sí). fetch no falla en ese caso, se queda esperando, así que
+     lo de abajo no llegaba nunca. Si en ESPERA_RED no ha contestado y hay
+     copia guardada, se abre la copia; la petición sigue y, si llega, deja lo
+     nuevo guardado para la próxima vez. Sin copia se sigue esperando: no hay
+     nada mejor que enseñar. */
+  var tarda = new Promise(function (listo) {
+    setTimeout(function () {
+      caches.match(req).then(function (m) {
+        return m || caches.match(req, { ignoreSearch: true });
+      }).then(function (m) { if (m) listo(m); }).catch(function () {});
+    }, ESPERA_RED);
+  });
+
+  return Promise.race([red, tarda])
     .catch(function () {
       /* Sin red, una dirección con «?…» (los Retos diarios abren
          «juego.html?reto=dia»; las invitaciones, «?enlace=…») no coincide
