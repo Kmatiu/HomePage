@@ -1131,10 +1131,20 @@ const Escenas = (() => {
     const siguiente_ = {};   // sin almacén (modo privado), al menos rota con la página abierta
     /* data-vista="menus": en claro solo va el menú; la partida sigue oscura */
     const esClaro = () => document.documentElement.dataset.tema === 'claro' && document.documentElement.dataset.vista !== 'menus';
+    /* Ahí el alto de la página se queda corto justo en lo que mide la barra de la hora:
+       el dibujo se estira hasta el final de la pantalla */
+    const alto = () => (navigator.standalone && innerHeight > innerWidth ? Math.max(innerHeight, screen.height || 0) : innerHeight);
     function pintar() {
-        if (!lienzo || !nombre) return; const w = innerWidth, h = innerHeight, d = Math.min(1.5, devicePixelRatio || 1); lienzo.width = Math.round(w * d); lienzo.height = Math.round(h * d); const g = lienzo.getContext('2d'); g.scale(d, d); g.lineJoin = 'round'; PINTA[nombre](g, w, h, dado(nombre.length * 7 + 3), Math.min(w, h) / 390);
+        if (!lienzo || !nombre) return; const w = innerWidth, h = alto(), d = Math.min(1.5, devicePixelRatio || 1); lienzo.width = Math.round(w * d); lienzo.height = Math.round(h * d); lienzo.style.height = h + 'px'; const g = lienzo.getContext('2d'); g.scale(d, d); g.lineJoin = 'round'; PINTA[nombre](g, w, h, dado(nombre.length * 7 + 3), Math.min(w, h) / 390);
         /* el velo, más tupido arriba y abajo, donde hay letra */
-        const c = esClaro() ? '238,241,246' : '15,12,45', a = esClaro() ? 0.66 : 0.58; const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, 'rgba(' + c + ',' + (a + 0.22) + ')'); q.addColorStop(0.2, 'rgba(' + c + ',' + a + ')'); q.addColorStop(0.78, 'rgba(' + c + ',' + a + ')'); q.addColorStop(1, 'rgba(' + c + ',' + (a + 0.16) + ')'); g.fillStyle = q; g.fillRect(0, 0, w, h);
+        const c = esClaro() ? '238,241,246' : '15,12,45', a = esClaro() ? 0.66 : 0.58; const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, 'rgba(' + c + ',' + (a + 0.22) + ')'); q.addColorStop(0.2, 'rgba(' + c + ',' + a + ')'); q.addColorStop(0.78, 'rgba(' + c + ',' + a + ')'); q.addColorStop(1, 'rgba(' + c + ',' + (a + 0.16) + ')'); g.fillStyle = q; g.fillRect(0, 0, w, h); pintarPagina();
+    }
+    /* La página, del color en que acaba el paisaje. Sin esto quedaba sin color propio
+       (blanca) y en un iPhone, con el portal en la pantalla de inicio, asomaba una
+       banda blanca abajo y un velo blanquecino tras la hora (visto el 23-12) */
+    function pintarPagina() {
+        let c = esClaro() ? '#eef1f6' : '#0f0c2d'; try { const p = lienzo.getContext('2d').getImageData(lienzo.width >> 1, lienzo.height - 2, 1, 1).data; c = 'rgb(' + p[0] + ',' + p[1] + ',' + p[2] + ')'; } catch (e) {}
+        document.documentElement.style.setProperty('background', c, 'important');
     }
     const otraVez = () => { cancelAnimationFrame(espera); espera = requestAnimationFrame(pintar); };
     return {
@@ -1145,7 +1155,7 @@ const Escenas = (() => {
                 addEventListener('resize', otraVez); ojo = new MutationObserver(otraVez); ojo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] }); }
             document.body.classList.add('con-escena'); pintar();
         },
-        quitar() { nombre = null; if (!lienzo) return; removeEventListener('resize', otraVez); ojo.disconnect(); lienzo.width = lienzo.height = 0; lienzo.remove(); lienzo = null; document.body.classList.remove('con-escena'); },
+        quitar() { nombre = null; if (!lienzo) return; removeEventListener('resize', otraVez); ojo.disconnect(); lienzo.width = lienzo.height = 0; lienzo.remove(); lienzo = null; document.documentElement.style.removeProperty('background'); document.body.classList.remove('con-escena'); },
         siguiente(clave, lista) { const l = lista || Object.keys(PINTA), k = 'escena.' + clave; let n = -1; try { const v = parseInt(localStorage.getItem(k), 10); if (v >= 0) n = v; } catch (e) {} if (n < 0) n = siguiente_[k] === undefined ? -1 : siguiente_[k]; n = (n + 1) % l.length; siguiente_[k] = n; try { localStorage.setItem(k, String(n)); } catch (e) {} return l[n]; }
     };
 })();
