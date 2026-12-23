@@ -3165,14 +3165,264 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Serpiente;
 
 </script>
 <script>
+/* COMPOSITOR COMÚN: de un estilo y una semilla sale una canción (una lista de
+   notas), siempre la misma para la misma semilla. No suena ni sabe de
+   navegador: la toca comun/orquesta.js y se comprueba en Node. Nació en
+   tirachinas/musica-partida.js, que conserva el suyo.
+
+   Un estilo: { escala: semitonos desde la tónica (5, 6 o 7 notas), tonicas:
+   [midi…], bpm: [min, max], pasos: 16 (4/4) o 12 (3/4), lideres, acomp,
+   fondo, baterias, progs: [[grado × 4]…], puente: [[grado × 4]…] } */
+(function (raiz, fabrica) {
+    if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.Compositor = fabrica();
+})(typeof self !== 'undefined' ? self : this, function () {
+    'use strict';
+    function dado(s) { let a = (Math.imul(s | 0, 2654435761) ^ 0x5bd1e995) >>> 0; const f = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; f(); f(); return f; }
+
+    /* Ritmos de la melodía: [cuándo, cuánto], en semicorcheas */
+    const RITMOS = {
+        16: [[[0, 4], [4, 4], [8, 6], [14, 2]], [[0, 3], [3, 3], [6, 2], [8, 8]], [[0, 2], [2, 2], [4, 4], [8, 2], [10, 2], [12, 4]], [[0, 6], [6, 2], [8, 4], [12, 4]], [[2, 2], [4, 2], [6, 4], [10, 2], [12, 4]], [[0, 4], [6, 2], [8, 3], [11, 3], [14, 2]], [[0, 2], [4, 2], [6, 2], [8, 4], [14, 2]]],
+        12: [[[0, 4], [4, 4], [8, 4]], [[0, 8], [8, 4]], [[0, 2], [2, 2], [4, 4], [8, 4]], [[0, 6], [6, 2], [8, 4]], [[0, 4], [4, 2], [6, 2], [8, 2], [10, 2]]]
+    };
+    function componer(E, semilla, antes) {
+        const Z = E.escala.length, TECHO = Math.round(Z * 11 / 7), mod = (g) => ((g % Z) + Z) % Z, r = dado(semilla * 31 + Z), uno = (l) => l[Math.floor(r() * l.length)];
+        /* de los que se notan más (quién canta y qué acordes), nunca los de la partida anterior */
+        const otro = (l, no) => { const q = l.filter(x => JSON.stringify(x) !== JSON.stringify(no)); return uno(q.length ? q : l); };
+        const lider = otro(E.lideres, antes && antes.lider), prog = otro(E.progs, antes && antes.prog), puente = uno(E.puente), tonica = otro(E.tonicas, antes && antes.tonica), acomp = otro(E.acomp, antes && antes.acomp), bateria = otro(E.baterias, antes && antes.bateria);
+        const bpm = Math.round(E.bpm[0] + r() * (E.bpm[1] - E.bpm[0])), N = E.pasos, notas = [];
+        const nota = (g) => tonica + E.escala[mod(g)] + 12 * Math.floor(g / Z);
+        const en = (c, t, i, m, d, v) => notas.push({ t: c * N + t, i, m, d, v });
+        /* ---- melodía: un motivo de dos compases que se repite y se contesta ---- */
+        const anda = (acorde, ritmo, desde, fin) => {
+            const s = []; let g = desde;
+            ritmo.forEach(([t, d], i) => {
+                const fuerte = t % (N === 12 ? 4 : 8) === 0;
+                if (i) g += r() < 0.68 ? (r() < 0.5 ? 1 : -1) : r() < 0.5 ? 2 : -2;
+                if (g > TECHO) g -= 3; if (g < 2) g += 3;
+                if (fuerte) { /* en los tiempos fuertes, nota del acorde más cercana */ let mejor = g, dm = 99; for (let k = 1; k < TECHO + 2; k++) if ([0, 2, 4].includes(mod(k - acorde)) && Math.abs(k - g) < dm) { mejor = k; dm = Math.abs(k - g); } g = mejor; }
+                s.push([t, d, g]);
+            });
+            if (fin !== undefined) { const u = s[s.length - 1]; const oct = Math.round((u[2] - fin) / Z) * Z; u[2] = fin + oct; u[1] = N - u[0]; }
+            return s;
+        };
+        const parte = (acordes, inicio, cierre) => { const a = uno(RITMOS[N]), b = uno(RITMOS[N]), c0 = anda(acordes[0], a, inicio), c1 = anda(acordes[1], b, c0[c0.length - 1][2]), c2 = anda(acordes[2], a, c0[0][2]), c3 = anda(acordes[3], uno(RITMOS[N]).slice(0, 3), c2[c2.length - 1][2], cierre); return [c0, c1, c2, c3]; };
+        const A = parte(prog, 4 + Math.floor(r() * 4), prog[3] + 2), A2 = [A[0], A[1], A[2], anda(prog[3], uno(RITMOS[N]).slice(0, 3), A[2][0][2], prog[3])], B = parte(puente, Z + Math.floor(r() * 3), puente[3] + 4);
+        /* forma: dos compases de entrada, A A' B A' y un respiro sin melodía */
+        const forma = [['e', prog.slice(0, 2), null], ['A', prog, A], ['A', prog, A2], ['B', puente, B], ['A', prog, A2], ['r', prog, null]];
+        let c = 0;
+        for (const [nombre, acordes, mel] of forma) {
+            acordes.forEach((g, k) => {
+                const flojo = nombre === 'e' || nombre === 'r';
+                if (mel) for (const [t, d, x] of mel[k]) en(c, t, lider, nota(x) + (tonica < 54 ? 12 : 0), d * 0.92, t % 8 === 0 ? 1 : 0.8);
+                /* bajo */
+                const b = nota(g) - (nota(g) > 60 ? 24 : 12);
+                if (N === 12) { en(c, 0, 'bajo', b, 4, 1); if (r() < 0.4) en(c, 8, 'bajo', b + (E.escala.includes(((b + 7 - tonica) % 12 + 12) % 12) ? 7 : 0), 3, 0.7); }
+                else for (const [t, q, v] of { oompah: [[0, 0, 1], [8, 7, 0.9]], galope: [[0, 0, 1], [6, 0, 0.7], [8, 0, 0.9], [14, 7, 0.7]], calipso: [[0, 0, 1], [6, 7, 0.8], [12, 0, 0.9]], ostinato: [[0, 0, 1], [3, 0, 0.6], [6, 0, 0.8], [8, 0, 0.9], [11, 0, 0.6], [14, 0, 0.7]] }[acomp] || [[0, 0, 1], [8, 0, 0.8], [12, 7, 0.7]]) en(c, t, 'bajo', b + (q && !E.escala.includes(((b + q - tonica) % 12 + 12) % 12) ? 0 : q), t === 0 ? 5 : 2, v);
+                /* acompañamiento */
+                const tri = [nota(g), nota(g + 2), nota(g + 4)].map(m => (m > 67 ? m - 12 : m)), ac = (t, d, v) => tri.forEach(m => en(c, t, E.fondo, m, d, v * 0.62)), ar = (l, paso, v) => l.forEach((q, i) => en(c, i * paso, E.fondo, tri[q % 3] + (q > 2 ? 12 : 0), paso * 1.5, v));
+                if (N === 12) { if (acomp === 'vals') { ac(4, 3, 0.8); ac(8, 3, 0.7); } else ar([0, 1, 2, 3, 2, 1], 2, 0.6); }
+                else if (acomp === 'rasgueo') { for (const [t, v] of [[4, 1], [7, 0.6], [12, 1], [14, 0.6]]) ac(t, 2, v); }
+                else if (acomp === 'oompah') { ac(4, 2, 1); ac(12, 2, 1); }
+                else if (acomp === 'calipso') { for (const t of [3, 6, 10, 14]) ac(t, 2, 0.85); }
+                else if (acomp === 'galope') { for (const t of [2, 3, 6, 7, 10, 11, 14, 15]) if (t % 2 === 0) ac(t, 1.4, 0.7); else en(c, t, E.fondo, tri[0], 1, 0.4); }
+                else if (acomp === 'ostinato') ar([0, 2, 1, 2, 3, 2, 1, 2], 2, 0.6);
+                else ar([0, 1, 2, 3, 2, 1, 2, 1], 2, 0.62);
+                if (nombre === 'B' || nombre === 'r') tri.forEach(m => en(c, 0, 'colchon', m, N, 0.8));
+                /* batería: floja a la entrada, redoble al cerrar cada parte */
+                const golpe = (l, i, v) => l.forEach(t => { if (t < N) en(c, t, i, 0, 1, v); });
+                const cada = (n, i, v) => { for (let t = 0; t < N; t += n) en(c, t, i, 0, 1, v * (t % (n * 2) ? 0.6 : 1)); };
+                if (N === 12) { if (bateria === 'cascabel') { cada(2, 'cascabel', 0.7); golpe([0], 'bombo', 0.6); } else { golpe([0], 'bombo', 0.6); golpe([4, 8], 'escobilla', 0.8); } }
+                else if (bateria === 'ligera') { golpe([0, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'caja0', 0.7); cada(2, 'plato', 0.5); }
+                else if (bateria === 'palmas') { golpe([0, 6, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'palma', 0.9); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'tren') { golpe([0, 8], 'bombo', 0.8); for (let t = 0; t < N; t++) en(c, t, 'escobilla', 0, 1, t % 4 === 2 ? 0.8 : 0.32); }
+                else if (bateria === 'galope') { golpe([0, 8], 'bombo', 0.9); golpe([2, 3, 6, 7, 10, 11, 14, 15], 'bloque', 0.5); if (!flojo) golpe([4, 12], 'palma', 0.6); }
+                else if (bateria === 'bongos') { golpe([0, 3, 6, 10, 12], 'bongo', 0.8); golpe([4, 7, 14], 'bongo2', 0.7); cada(2, 'maraca', 0.45); golpe([0], 'bombo', 0.6); }
+                else if (bateria === 'clave') { golpe([0, 6, 12], 'bombo', 0.75); golpe(k % 2 ? [4, 8] : [0, 6, 12], 'bloque', 0.8); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'timbales') { golpe([0, 3, 6, 8, 11, 14], 'timbal', 0.85); if (!flojo) golpe([4, 12], 'caja0', 0.7); }
+                else { golpe([0, 8], 'bombo', 0.95); golpe([4, 12, 14], 'caja0', 0.75); cada(4, 'plato', 0.6); }
+                if (!flojo && k === acordes.length - 1 && N === 16) golpe([13, 14, 15], bateria === 'bongos' || bateria === 'clave' ? 'bongo2' : 'caja0', 0.45);
+                c++;
+            });
+        }
+        notas.sort((a, b) => a.t - b.t);
+        return { semilla, nombre: E.nombre, lider, acomp, bateria, prog, tonica, escala: E.escala, bpm, pasos: N, compases: c, total: c * N, segundos: c * N * 15 / bpm, notas };
+    }
+    return { componer };
+});
+
+/* ORQUESTA COMÚN: la mesa de mezclas, las voces (nota y soplo), los
+   instrumentos y la banda que toca lo que escribe comun/compositor.js. Todo
+   se fabrica con osciladores y ruido, sin grabaciones. Necesita EST (el menú
+   estándar), que lleva el contexto y los interruptores de música y efectos.
+   Nació en tirachinas/sonido.js, que conserva la suya.
+
+   Orquesta.nota(S, t, {...}), Orquesta.soplo(S, t, {...})   — S es la mesa
+   Orquesta.efectos({ FX, minimo, siempre })  → sonar(nombre, datos)
+   Orquesta.banda({ estilo(), ritmo() })  → { nueva, arrancar, parar, cancion }
+   Las funciones reciben la mesa para poder tocarlas en un
+   OfflineAudioContext y medir el volumen (medir-sonido.js). */
+const Orquesta = (() => {
+let mesaViva = null;
+const az = (a, b) => a + Math.random() * (b - a);
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function montarMesa(c, salEfectos, salMusica) {
+    const S = { c, activos: 0 }, G = (v, d) => { const g = c.createGain(); g.gain.value = v; if (d) g.connect(d); return g; };
+    /* Un compresor por canal: diez tablas rompiéndose a la vez no saturan */
+    const comp = (d, umbral) => { const k = c.createDynamicsCompressor(); k.threshold.value = umbral; k.ratio.value = 6; k.attack.value = 0.003; k.release.value = 0.16; k.connect(d); return k; };
+    /* Tras el compresor, un tope redondeado: el arranque de una explosión con
+       doce piezas rompiéndose se colaba 3 dB por encima (medido) */
+    const tope = c.createWaveShaper(), cur = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cur[i] = Math.tanh(x * 1.15) / 1.15 * 1.05; } tope.curve = cur; tope.connect(salEfectos);
+    S.efectos = comp(tope, -16);
+    /* La música, por debajo de los efectos: a 1 quedaba 8,6 dB por encima de la de antes */
+    S.musica = comp(G(0.62, salMusica), -18);
+    const n = Math.floor(c.sampleRate * 2); S.ruido = c.createBuffer(1, n, c.sampleRate); const d = S.ruido.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    /* Eco de sala: ruido que se apaga. Uno solo para todo */
+    const l = Math.floor(c.sampleRate * 1.1), ir = c.createBuffer(2, l, c.sampleRate); for (let k = 0; k < 2; k++) { const x = ir.getChannelData(k); let y = 0; for (let i = 0; i < l; i++) { y += ((Math.random() * 2 - 1) - y) * 0.45; x[i] = y * Math.pow(1 - i / l, 3.2); } }
+    const eco = (d2, v) => { const k = c.createConvolver(); k.buffer = ir; const o = G(v, d2); k.connect(o); return k; };
+    S.ecoE = eco(S.efectos, 0.5); S.ecoM = eco(S.musica, 0.4);
+    return S;
+}
+function mesa() {
+    const c = EST.contexto(); if (!c) return null;
+    if (!mesaViva || mesaViva.c !== c) { try { mesaViva = montarMesa(c, EST.audio.busEfectos, EST.audio.busMusica); } catch (e) { return null; } }
+    return mesaViva;
+}
+/* Salida de una voz: volumen, sitio en estéreo y un poco de eco */
+function salida(S, o) {
+    const v = S.c.createGain(), nodos = [v]; let f = v;
+    if (o.pan && S.c.createStereoPanner) { const p = S.c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, o.pan)); v.connect(p); f = p; nodos.push(p); }
+    f.connect(o.bus || S.efectos); if (o.eco) { const e = S.c.createGain(); e.gain.value = o.eco; f.connect(e); e.connect(o.bus && o.bus !== S.efectos ? S.ecoM : S.ecoE); nodos.push(e); }
+    return { v, nodos };
+}
+/* Desconectar al acabar: los nodos colgados se comen la memoria en una partida larga */
+/* Se guardan hasta que acaban: si no, Chrome puede recoger una nota antes de
+   que avise y el contador se queda alto para siempre (con 70 calla efectos) */
+const vivas = new Set();
+const limpiar = (S, src, nodos) => { S.activos++; vivas.add(src); src.onended = () => { S.activos--; vivas.delete(src); try { src.disconnect(); nodos.forEach(n => n.disconnect()); } catch (e) {} }; };
+function curva(g, t, a, d, v) { g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(v, t + a); g.exponentialRampToValueAtTime(0.0001, t + Math.max(a + 0.01, d)); }
+/* nota: { f, f2, d, o: onda, v, a: ataque, fil: [desde, hasta], vib: [Hz, cuánto], pan, eco, bus } */
+function nota(S, t, o) {
+    try {
+        const x = S.c.createOscillator(), s = salida(S, o); x.type = o.o || 'sine'; x.frequency.setValueAtTime(Math.max(20, o.f), t); if (o.f2) x.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t + (o.df || o.d));
+        curva(s.v.gain, t, o.a || 0.004, o.d, o.v);
+        if (o.fil) { const f = S.c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = o.q || 0.8; f.frequency.setValueAtTime(o.fil[0], t); f.frequency.exponentialRampToValueAtTime(Math.max(40, o.fil[1]), t + o.d); x.connect(f); f.connect(s.v); s.nodos.push(f); } else x.connect(s.v);
+        if (o.vib) { const l = S.c.createOscillator(), g = S.c.createGain(); l.frequency.value = o.vib[0]; g.gain.value = o.f * o.vib[1]; l.connect(g); g.connect(x.frequency); l.start(t); l.stop(t + o.d + 0.03); s.nodos.push(l, g); }
+        limpiar(S, x, s.nodos); x.start(t); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+/* soplo: ruido filtrado { tipo, f, f2, q, d, v, a, pan, eco, bus } */
+function soplo(S, t, o) {
+    try {
+        const x = S.c.createBufferSource(), f = S.c.createBiquadFilter(), s = salida(S, o); x.buffer = S.ruido; x.loop = true; f.type = o.tipo || 'bandpass'; f.Q.value = o.q || 1; f.frequency.setValueAtTime(o.f, t); if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.d);
+        curva(s.v.gain, t, o.a || 0.002, o.d, o.v); x.connect(f); f.connect(s.v); s.nodos.push(f); limpiar(S, x, s.nodos); x.start(t, Math.random() * 1.9); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+
+const TOCA = {
+    punteo(S, t, f, d, v, b) { nota(S, t, { f, d: 0.42, o: 'triangle', v: v * 0.15, fil: [f * 9, f * 1.6], bus: b, a: 0.003 }); nota(S, t, { f: f * 2, d: 0.13, v: v * 0.045, bus: b }); },
+    guitarra(S, t, f, d, v, b) { nota(S, t, { f, d: Math.max(0.3, d * 1.3), o: 'sawtooth', v: v * 0.1, fil: [f * 7, f * 1.3], bus: b, a: 0.003, eco: 0.18 }); nota(S, t, { f: f * 1.004, d: 0.25, o: 'triangle', v: v * 0.07, bus: b }); },
+    marimba(S, t, f, d, v, b) { nota(S, t, { f, d: 0.38, v: v * 0.2, bus: b, a: 0.002, eco: 0.15 }); nota(S, t, { f: f * 3.93, d: 0.07, v: v * 0.05, bus: b, a: 0.002 }); },
+    campana(S, t, f, d, v, b) { for (const [k, q, l] of [[1, 0.12, 1], [2.76, 0.03, 0.4], [5.4, 0.012, 0.18]]) nota(S, t, { f: f * k, d: 0.95 * l, v: v * q, bus: b, a: 0.002, eco: 0.35 }); },
+    caja(S, t, f, d, v, b) { nota(S, t, { f: f * 2, d: 0.6, v: v * 0.085, bus: b, a: 0.002, eco: 0.35 }); nota(S, t, { f: f * 6.1, d: 0.12, v: v * 0.016, bus: b }); nota(S, t, { f, d: 0.35, o: 'triangle', v: v * 0.05, bus: b }); },
+    acero(S, t, f, d, v, b) { nota(S, t, { f: f * 1.012, f2: f, df: 0.05, d: 0.5, v: v * 0.15, bus: b, a: 0.004, eco: 0.25 }); nota(S, t, { f: f * 2.003, d: 0.34, v: v * 0.07, bus: b }); nota(S, t, { f: f * 3.01, d: 0.16, v: v * 0.028, bus: b }); },
+    flauta(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, v: v * 0.15, bus: b, a: 0.045, vib: [5.2, 0.007], eco: 0.3 }); nota(S, t, { f: f * 2, d, v: v * 0.022, bus: b, a: 0.04 }); soplo(S, t, { f: f * 2, q: 4, d: 0.08, v: v * 0.05, a: 0.02, bus: b }); },
+    silbido(S, t, f, d, v, b) { nota(S, t, { f: f * 1.94, f2: f * 2, df: 0.05, d: d + 0.06, v: v * 0.085, bus: b, a: 0.03, vib: [5.8, 0.009], eco: 0.35 }); },
+    acordeon(S, t, f, d, v, b) { for (const k of [0.996, 1.005]) nota(S, t, { f: f * k, d: d + 0.05, o: 'square', v: v * 0.04, fil: [f * 5, f * 4], bus: b, a: 0.03 }); },
+    metal(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.05, o: 'sawtooth', v: v * 0.085, fil: [f * 6, f * 2], bus: b, a: 0.025, vib: [5, 0.005], eco: 0.22 }); nota(S, t, { f: f * 0.5, d, o: 'triangle', v: v * 0.05, bus: b, a: 0.02 }); },
+    bajo(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, o: 'triangle', v: v * 0.25, bus: b, a: 0.006, fil: [900, 260] }); nota(S, t, { f, d: d * 0.8, v: v * 0.12, bus: b }); },
+    colchon(S, t, f, d, v, b) { nota(S, t, { f, d: d * 1.15, o: 'triangle', v: v * 0.032, bus: b, a: d * 0.35, eco: 0.4 }); },
+    bombo(S, t, f, d, v, b) { nota(S, t, { f: 128, f2: 44, df: 0.09, d: 0.2, v: v * 0.38, bus: b, a: 0.002 }); },
+    timbal(S, t, f, d, v, b) { nota(S, t, { f: 118, f2: 70, df: 0.12, d: 0.32, v: v * 0.3, bus: b, a: 0.002, eco: 0.25 }); soplo(S, t, { tipo: 'lowpass', f: 700, d: 0.05, v: v * 0.1, bus: b }); },
+    caja0(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 1500, d: 0.11, v: v * 0.13, bus: b }); nota(S, t, { f: 210, f2: 140, d: 0.07, o: 'triangle', v: v * 0.11, bus: b }); },
+    plato(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 7200, d: 0.045, v: v * 0.07, bus: b }); },
+    maraca(S, t, f, d, v, b) { soplo(S, t, { f: 5600, q: 1.4, d: 0.05, v: v * 0.09, a: 0.012, bus: b }); },
+    escobilla(S, t, f, d, v, b) { soplo(S, t, { f: 3200, q: 0.7, d: 0.09, v: v * 0.09, a: 0.016, bus: b }); },
+    palma(S, t, f, d, v, b) { for (const q of [0, 0.011, 0.023]) soplo(S, t + q, { f: 1350, q: 1.3, d: q ? 0.09 : 0.02, v: v * 0.17, bus: b, eco: 0.2 }); },
+    bloque(S, t, f, d, v, b) { nota(S, t, { f: 980, f2: 900, d: 0.05, v: v * 0.1, bus: b, a: 0.001 }); },
+    bongo(S, t, f, d, v, b) { nota(S, t, { f: 235, f2: 185, d: 0.12, v: v * 0.19, bus: b, a: 0.002 }); },
+    bongo2(S, t, f, d, v, b) { nota(S, t, { f: 345, f2: 290, d: 0.09, v: v * 0.16, bus: b, a: 0.002 }); },
+    cascabel(S, t, f, d, v, b) { for (const k of [5200, 6900, 8300]) nota(S, t, { f: k * az(0.98, 1.02), d: 0.08, v: v * 0.014, bus: b }); }
+};
+/* ---------- EFECTOS ----------
+   minimo: ms entre dos iguales; siempre: los que suenan aunque haya mucho lío */
+function efectos(cfg) {
+    const ultimo = {}, sonados = [];
+    const sonar = (que, d) => {
+        d = d || {}; const f = cfg.FX[que]; if (!f) return;
+        const ahora = performance.now(), m = (cfg.minimo || {})[que]; if (m && (ultimo[que] || -1e9) + m > ahora) return;
+        ultimo[que] = ahora; sonados.push(que); if (sonados.length > 200) sonados.shift();   // también en silencio: lo miran las pruebas
+        if (!EST.audio.efectos) return;
+        const S = mesa(); if (!S || (S.activos > 70 && !(cfg.siempre || []).includes(que))) return;
+        f(S, S.c.currentTime + 0.004, d);
+    };
+    sonar.sonados = sonados; return sonar;
+}
+/* Fondo continuo muy flojo: [tipo de filtro, Hz, Q, volumen, Hz del vaivén] */
+function aire() {
+    let a = null;
+    return {
+        suena: () => !!a,
+        para() { if (!a) return; const { S, x, l, g } = a, c = S.c; a = null; try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setTargetAtTime(0, c.currentTime, 0.12); x.stop(c.currentTime + 0.7); l.stop(c.currentTime + 0.7); } catch (e) {} },
+        pon(def) {
+            if (a || !EST.audio.efectos) return; const S = mesa(); if (!S) return;
+            try {
+                const c = S.c, [tipo, f, q, v, lento] = def, x = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain(), lf = c.createGain(), t = c.currentTime;
+                x.buffer = S.ruido; x.loop = true; b.type = tipo; b.frequency.value = f; b.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.5); l.frequency.value = lento * az(0.85, 1.15); lg.gain.value = v * 0.6; lf.gain.value = f * 0.35;
+                l.connect(lg); lg.connect(g.gain); l.connect(lf); lf.connect(b.frequency); x.connect(b); b.connect(g); g.connect(S.efectos); x.onended = () => { try { [x, b, g, l, lg, lf].forEach(n => n.disconnect()); } catch (e) {} }; x.start(t); l.start(t); a = { S, x, l, g };
+            } catch (e) {}
+        }
+    };
+}
+/* ---------- LA BANDA ----------
+   Un solo temporizador. Solo despierta a mirar: las notas van con la hora del
+   reloj de audio, que no se desvía aunque el juego vaya cargado. Al acabar una
+   vuelta compone otra con el mismo estilo: no se repite ni dentro de la partida */
+const semillaNueva = () => 1 + Math.floor(Math.random() * 2147483000);
+function banda(cfg) {
+    let k = null, timer = null, ultima = null;
+    const callar = () => { if (!k || !k.g) return; const g = k.g, c = k.S.c; k.g = null; try { g.gain.setTargetAtTime(0, c.currentTime, 0.09); setTimeout(() => { try { g.disconnect(); } catch (e) {} }, 1800); } catch (e) {} };
+    const quieto = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+    function vuelta() {
+        timer = null; if (!k || !k.g || !EST.audio.musica) return;
+        const c = k.S.c, ahora = c.currentTime, C = k.c, paso = 15 / (C.bpm * (cfg.ritmo ? cfg.ritmo() : 1));
+        if (k.inicio === null) k.inicio = ahora + 0.1 - (k.i < C.notas.length ? C.notas[k.i].t * paso : 0);
+        else if (k.paso !== paso) k.inicio = ahora - (ahora - k.inicio) / k.paso * paso;   // cambia la velocidad sin saltar de compás
+        k.paso = paso;
+        while (k.i < C.notas.length) {
+            const n = C.notas[k.i], t = k.inicio + n.t * paso; if (t > ahora + 0.22) break;
+            k.i++; if (t < ahora - 0.05) continue;   // el móvil se durmió: lo pasado no se toca de golpe
+            TOCA[n.i](k.S, Math.max(ahora, t + az(0, 0.006)), hz(n.m), n.d * paso, n.v * az(0.88, 1), k.g);
+        }
+        if (k.i >= C.notas.length && ahora > k.inicio + C.total * paso - 0.25) { k.inicio += C.total * paso; k.c = Compositor.componer(cfg.estilo(), semillaNueva(), null); k.i = 0; ultima = k.c; }
+        timer = setTimeout(vuelta, 40);
+    }
+    return {
+        nueva() { callar(); k = { c: Compositor.componer(cfg.estilo(), semillaNueva(), ultima), i: 0, inicio: null, paso: 0, g: null }; ultima = k.c; },
+        arrancar() { if (timer !== null || !EST.audio.musica) return; const S = mesa(); if (!S) return; if (!k) this.nueva(); callar(); k.S = S; k.g = S.c.createGain(); k.g.connect(S.musica); k.inicio = null; vuelta(); },
+        parar() { quieto(); callar(); },
+        cancion: () => k && k.c
+    };
+}
+return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voces: () => (mesaViva ? mesaViva.activos : 0) };
+})();
+
+/* Las musiquillas de la serpiente: como politonos, una distinta en cada
+   partida. Las compone comun/compositor.js */
+(function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.EstilosSerpiente = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
+    const MAYOR = [0, 2, 4, 5, 7, 9, 11], MIXO = [0, 2, 4, 5, 7, 9, 10], DOR = [0, 2, 3, 5, 7, 9, 10], ARM = [0, 2, 3, 5, 7, 8, 11];
+    const E = (nombre, escala, tonicas, bpm, lideres, acomp, fondo, baterias, progs, puente) => ({ nombre, escala, tonicas, bpm, pasos: 16, lideres, acomp, fondo, baterias, progs, puente });
+    return {
+        abierto: E('Politono', MAYOR, [57, 60, 62, 64], [116, 128], ['acordeon', 'caja', 'marimba'], ['arpegio', 'calipso', 'oompah'], 'marimba', ['ligera', 'clave'], [[0, 5, 3, 4], [0, 3, 4, 0], [0, 4, 5, 3], [0, 1, 4, 0]], [[3, 4, 0, 5], [5, 3, 0, 4], [1, 4, 0, 4]]),
+        caja: E('Buzón de voz', DOR, [52, 55, 57, 59], [112, 124], ['marimba', 'acordeon', 'acero'], ['ostinato', 'arpegio'], 'colchon', ['ligera', 'bongos', 'clave'], [[0, 3, 0, 4], [0, 6, 3, 0], [0, 2, 3, 4], [0, 5, 6, 4]], [[5, 6, 0, 4], [3, 2, 6, 4]]),
+        laberinto: E('Encantador', ARM, [50, 52, 55, 57], [108, 120], ['flauta', 'acordeon', 'campana'], ['ostinato', 'arpegio'], 'colchon', ['bongos', 'clave'], [[0, 5, 4, 0], [0, 3, 0, 4], [0, 0, 5, 4], [0, 3, 5, 4]], [[3, 0, 5, 4], [5, 3, 0, 4]])
+    };
+});
+
 /* ==========================================================
    LA SERPIENTE (Arcade)
-   Motor en motor-serpiente.js. Aquí: pantalla de Nokia en un lienzo,
-   bucle, controles (deslizar, palanca, teclado), récords y sonido.
-
-   La pantalla se dibuja en «píxeles de Nokia»: cada casilla mide 4 × 4, y
-   cada píxel de Nokia ocupa un número ENTERO de píxeles del aparato. Si no,
-   al escalar, unos píxeles saldrían más gordos que otros.
+   Motor en motor-serpiente.js, pantalla en pantalla.js y sonido en
+   sonido.js (se meten aquí al montar). Aquí: bucle, controles (deslizar,
+   palanca, teclado) y récords.
    ========================================================== */
 'use strict';
 const $ = (id) => document.getElementById(id);
@@ -3194,37 +3444,66 @@ let bucleId = null, ultimo = 0, acumulado = 0, parpadeo = 0;
 /* ---------- RÉCORDS ---------- */
 const ranking = EST.ranking({ clave: 'serpienteRecords', nombre: 'name', puntos: 'score' });
 
-/* ---------- SONIDO ----------
-   Pitidos de onda cuadrada, como el altavoz del Nokia */
-const musica = EST.musica({
-    bpm: 118,
-    acordes: [
-        { bajo: 110, notas: [440, 523, 659] },
-        { bajo: 98, notas: [392, 494, 587] },
-        { bajo: 87, notas: [349, 440, 523] },
-        { bajo: 82, notas: [330, 415, 494] }
-    ]
-});
-const sonido = {
-    comer() { EST.efecto('comer', 40, [[1320, 0.04, 'square', 0.06]]); },
-    sale() { EST.efecto('sale', 200, [[1760, 0.05, 'square', 0.05], [1760, 0.05, 'square', 0.05, 0.09]]); },
-    bicho() { EST.efecto('bicho', 200, [[1047, 0.06, 'square', 0.06], [1319, 0.06, 'square', 0.06, 0.06], [1568, 0.1, 'square', 0.06, 0.12]]); },
-    morir() { EST.efecto('morir', 400, [[440, 0.12, 'square', 0.06], [330, 0.12, 'square', 0.06, 0.14], [220, 0.3, 'square', 0.06, 0.28]]); },
-    ganar() { EST.efecto('ganar', 400, [[523, 0.1, 'square', 0.06], [659, 0.1, 'square', 0.06, 0.1], [784, 0.1, 'square', 0.06, 0.2], [1047, 0.3, 'square', 0.06, 0.3]]); }
+/* ---------- SONIDO (se mete en juego.js, donde pone SONIDO) ----------
+   Pitidos de onda cuadrada, como los de un móvil de entonces, pero que no
+   se repiten: suben con cada manzana y cambian de adorno. */
+const { nota, soplo, az } = Orquesta, tono = Orquesta.hz, uno = (l) => l[Math.floor(Math.random() * l.length)];
+const pip = (S0, t, m, d, v, eco) => { const f = tono(m) * az(0.997, 1.003); nota(S0, t, { f, d, o: 'square', v: v || 0.06, fil: [5200, 2200], eco: eco || 0.15 }); nota(S0, t, { f: f / 2, d, o: 'triangle', v: (v || 0.06) * 0.9 }); };
+const frase = (S0, t, l, b, p, d) => l.forEach(([m, q], i) => pip(S0, t + q * p, b + m, i === l.length - 1 ? d || 0.4 : 0.11, 0.06, 0.25));
+const ESCALA = [0, 2, 4, 7, 9];
+const FX = {
+    /* n: cuántas lleva; cada cinco sube una vuelta de escala */
+    comer(Q, t, d) { const n = d.n || 0, m = 76 + ESCALA[n % 5] + Math.min(1, Math.floor(n / 5) % 2) * 5; pip(Q, t, m, 0.05); pip(Q, t + 0.055, m + uno([5, 7, 12]), 0.1); soplo(Q, t, { f: az(1700, 2400), q: 1.5, d: 0.035, v: 0.12 }); },
+    sale(Q, t) { const b = uno([86, 88, 91]); for (const q of [0, 0.09, 0.27, 0.36]) pip(Q, t + q, b, 0.05, 0.045); },
+    bicho(Q, t) { frase(Q, t, uno([[[0, 0], [4, 1], [7, 2], [12, 3]], [[7, 0], [12, 1], [16, 2]], [[0, 0], [7, 1], [4, 2], [12, 3]]]), uno([72, 74, 76]), 0.065, 0.3); nota(Q, t, { f: 300, f2: 1200, d: 0.22, v: 0.09 }); },
+    /* se ha ido sin que nadie lo coja */
+    seFue(Q, t) { pip(Q, t, 74, 0.08, 0.04); pip(Q, t + 0.1, 69, 0.16, 0.04); },
+    giro(Q, t) { nota(Q, t, { f: az(880, 1040), d: 0.018, o: 'square', v: 0.02, fil: [4000, 2000] }); },
+    morir(Q, t) { uno([[[7, 0], [4, 1], [0, 2.2]], [[7, 0], [6, 1], [5, 2], [0, 3.2]], [[3, 0], [2, 1], [0, 2], [-5, 3.2]]]).forEach(([m, q], i, l) => pip(Q, t + 0.1 + q * 0.14, 57 + m, i === l.length - 1 ? 0.5 : 0.13, 0.065, 0.3)); nota(Q, t, { f: az(190, 220), f2: 60, d: 0.16, v: 0.35 }); soplo(Q, t, { tipo: 'lowpass', f: 1600, f2: 300, d: 0.12, v: 0.3 }); },
+    ganar(Q, t) { frase(Q, t, uno([[[0, 0], [4, 1], [7, 2], [12, 3], [7, 4], [12, 5], [16, 6.4]], [[7, 0], [7, 0.7], [12, 1.6], [16, 2.8], [14, 3.8], [19, 5]]]), uno([60, 62, 64]) + 5, 0.11, 0.8); },
+    pita(Q, t) { pip(Q, t, 79, 0.07, 0.05); },
+    ya(Q, t) { pip(Q, t, 84, 0.08, 0.055); pip(Q, t + 0.08, 91, 0.2, 0.055, 0.3); }
 };
+const suena = Orquesta.efectos({ FX, minimo: { giro: 40, comer: 30, pita: 200 }, siempre: ['morir', 'ganar', 'bicho'] });
+const sonar = (que, d) => suena(que, d);
+/* ---------- MÚSICA: según el modo y nueva en cada partida; más viva cuanta más velocidad ---------- */
+const enCurso = () => partida || (red && red.d);
+const musica = (function () {
+    let clave = null, vez = 0; const estilo = () => { const e = enCurso(); return e ? e.modo : 'abierto'; }, o = Orquesta.banda({ estilo: () => EstilosSerpiente[estilo()], ritmo: () => { const e = enCurso(); return e ? 0.9 + e.nivel * 0.025 : 1; } });
+    return { nueva() { vez++; }, arrancar() { const c = vez + '|' + estilo(); if (c !== clave) { clave = c; o.parar(); o.nueva(); } o.arrancar(); }, parar() { o.parar(); }, cancion: () => o.cancion() };
+})();
 
-/* ---------- PANTALLA ---------- */
-const LCD_FONDO = '#c3d4a0', LCD_FANTASMA = '#b9cb95', LCD_TINTA = '#2b3a1f';
-const CASILLA = 4, MARCO = 2, ARRIBA = 8;   // en píxeles de Nokia
+
+/* ---------- PANTALLA (se mete en juego.js, donde pone PANTALLA) ----------
+   Sigue siendo la de cristal líquido, de una sola tinta. Las medidas son las
+   de siempre (76 × 92 puntos, 4 por casilla), pero cada punto se parte en
+   2 × 2: la casilla tiene 8 × 8 puntitos y cuatro tonos (nada, sombra, medio,
+   tinta). Por eso px es siempre par: un puntito ocupa px / 2 enteros. */
+const LCD_FONDO = '#c3d4a0';
+const CASILLA = 4, MARCO = 2, ARRIBA = 8;
 const ANCHO = S.COLS * CASILLA + 2 * MARCO, ALTO = ARRIBA + S.FILAS * CASILLA + 2 * MARCO;
 const lienzo = $('lienzo'), ctx = lienzo.getContext('2d');
-let px = 3;   // píxeles del aparato por píxel de Nokia
+const poco = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const LA = ANCHO * 2, LH = ALTO * 2, tinta = new Uint8Array(LA * LH);
+let px = 4, cristal = null;   // px: píxeles del aparato por punto; cristal: la trama, pintada una vez
+let destello = 0, comidosEn = [], estelaCola = null;
 
-/* Cifras de 3 × 5 para el marcador de arriba, como las del Nokia */
+/* Dibujos de 8 × 8: espacio nada, . sombra, o medio, # tinta */
 const CIFRAS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001',
                 '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
-const MANZANA = ['0100', '1010', '0100', '0000'];
-const BICHO = ['1001', '0110', '1111', '1001'];
+const D = {
+    manzana: ['    #o  ', '   #    ', ' ##### ', '#o #####', '#o######', '########', ' ###### ', '  ## ## '],
+    ladrillo: ['####### ', '#ooo#oo ', '#######.', '        ', '### ####', 'oo# #ooo', '### ####', '        '],
+    /* cinco bichos distintos: solo cambia lo que se ve */
+    bichos: [
+        ['# #  # #', ' # ## # ', '  ####  ', '##o##o##', '########', '# #### #', '  #  #  ', ' #    # '],
+        [' ##  ## ', '#oo##oo#', '#oo##oo#', ' ###### ', '  #oo#  ', ' ##oo## ', '  ####  ', '   ##   '],
+        ['   ##   ', '  ####  ', ' #o##o# ', '########', ' ###### ', '# #  # #', '# #  # #', '  #  #  '],
+        ['      ##', '##   #o#', '#o# ### ', '####### ', ' #o#o## ', ' ###### ', '  # #   ', ' #   #  '],
+        ['  #  #  ', '   ##   ', ' ###### ', '#o####o#', '##oooo##', ' ###### ', '#  ##  #', ' #    # ']
+    ]
+};
+const TONO = { ' ': 0, '.': 1, o: 2, '#': 3 };
 
 function medir() {
     if (!$('pJuego').classList.contains('activa')) return;
@@ -3234,81 +3513,106 @@ function medir() {
     /* Lo que deja la palanca, menos el marco gris (8 px por lado) y el hueco */
     const anchoLibre = (apaisado ? zona.width - cruz.width - 18 : zona.width) - 16;
     const altoLibre = (apaisado ? zona.height : zona.height - cruz.height - 10) - 16;
-    px = Math.max(1, Math.floor(Math.min(anchoLibre * dpr / ANCHO, altoLibre * dpr / ALTO)));
+    px = Math.max(2, Math.floor(Math.min(anchoLibre * dpr / ANCHO, altoLibre * dpr / ALTO) / 2) * 2);
     lienzo.width = ANCHO * px;
     lienzo.height = ALTO * px;
     lienzo.style.width = (ANCHO * px / dpr) + 'px';
     lienzo.style.height = (ALTO * px / dpr) + 'px';
+    prepararCristal();
     pintar();
 }
-
-const punto = (x, y) => ctx.fillRect(x * px, y * px, px, px);
-const caja = (x, y, w, h) => ctx.fillRect(x * px, y * px, w * px, h * px);
-function sprite(dibujo, x0, y0) {
-    for (let y = 0; y < dibujo.length; y++) for (let x = 0; x < dibujo[y].length; x++) if (dibujo[y][x] === '1') punto(x0 + x, y0 + y);
+/* La trama del cristal: rayitas entre puntitos y un brillo en diagonal */
+function prepararCristal() {
+    if (cristal) cristal.width = cristal.height = 0;      // Safari no suelta la memoria si no
+    cristal = document.createElement('canvas'); cristal.width = lienzo.width; cristal.height = lienzo.height;
+    const g = cristal.getContext('2d'), q = px / 2;
+    if (q >= 3) { g.fillStyle = 'rgba(195,212,160,0.17)'; for (let x = q; x < cristal.width; x += q) g.fillRect(x - 1, 0, 1, cristal.height); for (let y = q; y < cristal.height; y += q) g.fillRect(0, y - 1, cristal.width, 1); }
+    const b = g.createLinearGradient(0, 0, cristal.width, cristal.height); b.addColorStop(0, 'rgba(255,255,255,0.2)'); b.addColorStop(0.28, 'rgba(255,255,255,0.05)'); b.addColorStop(0.29, 'rgba(255,255,255,0)'); b.addColorStop(1, 'rgba(20,34,16,0.13)');
+    g.fillStyle = b; g.fillRect(0, 0, cristal.width, cristal.height);
 }
+/* ---------- puntitos ---------- */
+const pon = (x, y, t) => { if (x >= 0 && y >= 0 && x < LA && y < LH) tinta[y * LA + x] = t; };
+const caja = (x, y, w, h, t) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) pon(x + i, y + j, t); };
+const dibujo = (d, x0, y0) => { d.forEach((l, y) => { for (let x = 0; x < l.length; x++) { const t = TONO[l[x]]; if (t) pon(x0 + x, y0 + y, t); } }); };
 function numero(n, x0, y0, cifras) {
     const t = String(n).padStart(cifras, '0');
-    for (let i = 0; i < t.length; i++) sprite(CIFRAS[Number(t[i])].match(/.../g), x0 + i * 4, y0);
+    for (let i = 0; i < t.length; i++) for (let k = 0; k < 15; k++) if (CIFRAS[Number(t[i])][k] === '1') caja(x0 + i * 8 + k % 3 * 2, y0 + (k / 3 | 0) * 2, 2, 2, 3);
 }
-const origen = (c) => [MARCO + c.x * CASILLA, ARRIBA + MARCO + c.y * CASILLA];
+const origen = (c) => [(MARCO + c.x * CASILLA) * 2, (ARRIBA + MARCO + c.y * CASILLA) * 2];
+const bichoDe = (b) => D.bichos[(b.x * 7 + b.y * 13) % D.bichos.length];
 
 function pintar() {
-    ctx.fillStyle = LCD_FONDO;
-    ctx.fillRect(0, 0, lienzo.width, lienzo.height);
-    /* La rejilla tenue de los píxeles apagados de una pantalla LCD */
-    ctx.fillStyle = LCD_FANTASMA;
-    for (let y = 0; y < ALTO; y += 1) for (let x = (y % 2); x < ANCHO; x += 2) punto(x, y);
+    tinta.fill(0);
     const e = partida || (red && red.d);
-    if (!e) return;
+    if (e) componer(e);
+    volcar();
+}
+function componer(e) {
     const yo = red && red.d ? red.yo : 0;
-    ctx.fillStyle = LCD_TINTA;
     /* Arriba: puntos a la izquierda; el bicho y lo que le queda, a la derecha */
-    numero(e.serp ? e.serp[yo].puntos : e.puntos, 1, 1, 4);
-    if (e.bicho) { sprite(BICHO, ANCHO - 14, 1); numero(e.bicho.vida, ANCHO - 9, 1, 2); }
-    caja(0, ARRIBA - 1, ANCHO, 1);
+    numero(e.serp ? e.serp[yo].puntos : e.puntos, 2, 2, 4);
+    if (e.bicho) { dibujo(bichoDe(e.bicho), LA - 30, 3); numero(e.bicho.vida, LA - 18, 2, 2); for (let i = 0; i < 20; i++) caja(42 + i * 3, 6, 2, 3, i < e.bicho.vida ? 3 : 1); }
+    caja(0, ARRIBA * 2 - 2, LA, 1, 3); caja(0, ARRIBA * 2 - 1, LA, 1, 1);
+    /* suelo: unas matas en sombra, siempre en el mismo sitio */
+    if (e.modo === 'abierto') for (let k = 0; k < 26; k++) { const [x, y] = origen({ x: (k * 7 + 3) % S.COLS, y: (k * 11 + (k / 5 | 0)) % S.FILAS }); for (const [a, b] of [[2, 6], [3, 4], [3, 5], [4, 6], [5, 5]]) pon(x + a, y + b, 1); }
+    else for (let y = 0; y < S.FILAS; y++) for (let x = 0; x < S.COLS; x++) if ((x + y) % 2) { const [a, b] = origen({ x, y }); pon(a + 3, b + 3, 1); pon(a + 4, b + 4, 1); }
     /* Borde del campo: punteado si se atraviesa, nada si hay paredes (las
        paredes ya se ven) */
     if (e.modo === 'abierto') {
-        for (let x = 0; x < ANCHO; x += 2) { punto(x, ALTO - 1); }
-        for (let y = ARRIBA; y < ALTO; y += 2) { punto(0, y); punto(ANCHO - 1, y); }
+        for (let x = 0; x < LA; x += 4) caja(x, LH - 2, 2, 2, 2);
+        for (let y = ARRIBA * 2; y < LH; y += 4) { caja(0, y, 2, 2, 2); caja(LA - 2, y, 2, 2, 2); }
     }
-    for (const k of e.paredes) {
-        const [x0, y0] = origen({ x: k % S.COLS, y: Math.floor(k / S.COLS) });
-        caja(x0, y0, 4, 4);
-        ctx.fillStyle = LCD_FONDO; punto(x0 + 1, y0 + 1); punto(x0 + 2, y0 + 2); ctx.fillStyle = LCD_TINTA;
-    }
-    if (e.comida) { const [x0, y0] = origen(e.comida); sprite(MANZANA, x0, y0); }
-    if (e.bicho) { const [x0, y0] = origen(e.bicho); sprite(BICHO, x0, y0); }
-    /* La serpiente: cada trozo 3 × 3 y un puente de 1 píxel hacia el trozo
-       siguiente, así se ve unida pero se distinguen las vueltas */
+    for (const k of e.paredes) { const [x0, y0] = origen({ x: k % S.COLS, y: Math.floor(k / S.COLS) }); dibujo(D.ladrillo, x0, y0); }
+    if (e.comida) { const [x0, y0] = origen(e.comida); dibujo(D.manzana, x0, y0); }
+    if (e.bicho && (e.bicho.vida > 5 || e.pasos % 2 === 0 || poco)) { const [x0, y0] = origen(e.bicho); dibujo(bichoDe(e.bicho), x0, y0); }
+    /* el rastro que deja una pantalla de estas al apagar un punto */
+    if (estelaCola && !poco) { const [x0, y0] = origen(estelaCola); caja(x0 + 2, y0 + 2, 4, 4, 1); }
     const apagada = estado === 'muriendo' && Math.floor(parpadeo / 0.15) % 2 === 1;
-    if (!e.serp) { if (!apagada) pintarSerpiente(e.cuerpo, e.dir, false); return; }
+    if (!e.serp) { if (!apagada) pintarSerpiente(e.cuerpo, e.dir, false, e.pasos, comidosEn); return; }
     /* Duelo: la mía rellena y la del otro hueca (la pantalla es de un color);
        al acabar parpadea la que ha chocado */
-    e.serp.forEach((sp, i) => { if (!(apagada && red.muertas[i])) pintarSerpiente(sp.cuerpo, sp.dir, i !== yo); });
+    e.serp.forEach((sp, i) => { if (!(apagada && red.muertas[i])) pintarSerpiente(sp.cuerpo, sp.dir, i !== yo, e.pasos, []); });
+}
+/* Hacia dónde queda el trozo de al lado, también cruzando el borde */
+function hacia(a, b) {
+    let dx = b.x - a.x, dy = b.y - a.y; if (Math.abs(dx) > 1) dx = -Math.sign(dx); if (Math.abs(dy) > 1) dy = -Math.sign(dy);
+    return dx === 1 ? 'derecha' : dx === -1 ? 'izquierda' : dy === 1 ? 'abajo' : 'arriba';
+}
+function pintarSerpiente(cuerpo, dir, hueca, pasos, comidos) {
+    const n = cuerpo.length;
+    for (let i = n - 1; i >= 0; i--) {
+        const [x, y] = origen(cuerpo[i]), lados = []; if (i > 0) lados.push(hacia(cuerpo[i], cuerpo[i - 1])); if (i < n - 1) lados.push(hacia(cuerpo[i], cuerpo[i + 1]));
+        const cola = i === n - 1 && n > 1, bulto = i > 0 && comidos.some(p => pasos - p === i), m = cola ? 2 : bulto ? 0 : 1, w = 8 - 2 * m;
+        caja(x + m, y + m, w, w, 3);
+        for (const l of lados) { const q = cola ? 2 : 1, a = 8 - 2 * q; if (l === 'derecha') caja(x + 4, y + q, 4, a, 3); else if (l === 'izquierda') caja(x, y + q, 4, a, 3); else if (l === 'abajo') caja(x + q, y + 4, a, 4, 3); else caja(x + q, y, a, 4, 3); }
+        /* esquinas de fuera, redondeadas */
+        for (const [h, v, a, b] of [['izquierda', 'arriba', m, m], ['derecha', 'arriba', 7 - m, m], ['izquierda', 'abajo', m, 7 - m], ['derecha', 'abajo', 7 - m, 7 - m]]) if (!lados.includes(h) && !lados.includes(v)) pon(x + a, y + b, 0);
+        if (hueca) { caja(x + 2, y + 2, 4, 4, 0); for (const l of lados) { if (cola) continue; if (l === 'derecha') caja(x + 6, y + 2, 2, 4, 0); else if (l === 'izquierda') caja(x, y + 2, 2, 4, 0); else if (l === 'abajo') caja(x + 2, y + 6, 4, 2, 0); else caja(x + 2, y, 4, 2, 0); } }
+        /* escamas: un rombo claro en trozos alternos, contados desde la cola
+           para que no bailen al andar. Lejos del centro: ahí mira la prueba de red */
+        else if (i > 0 && !cola && (pasos + i) % 2 === 0) for (const [a, b] of [[4, 3], [3, 4], [5, 4], [4, 5], [4, 4]]) pon(x + a, y + b, 2);
+    }
+    /* La cabeza: dos ojos hacia donde mira y la lengua, que entra y sale */
+    const [x, y] = origen(cuerpo[0]), h = dir === 'derecha' || dir === 'izquierda', s = dir === 'derecha' || dir === 'abajo';
+    const gira = (a, l, t) => { const f = s ? a : 7 - a; h ? pon(x + f, y + l, t) : pon(x + l, y + f, t); };
+    if (hueca) for (let a = 1; a < 7; a++) for (let l = 1; l < 7; l++) gira(a, l, 3);
+    for (const l of [2, 5]) { gira(4, l, 0); gira(5, l, 0); } gira(7, 2, 3); gira(7, 3, 3); gira(7, 4, 3); gira(7, 5, 3);
+    if (!poco && estado !== 'muriendo' && pasos % 4 < 2) { gira(8, 3, 2); gira(9, 3, 2); gira(10, 2, 2); gira(10, 4, 2); }
+}
+/* De los puntitos al lienzo: una imagen de 152 × 184 que se amplía sin
+   suavizar. Rectángulo a rectángulo costaba 9,6 ms por pasada (medido).
+   La sombra que la tinta echa sobre el fondo es la misma imagen, corrida */
+const chico = ['tinta', 'sombra'].map(() => { const c = document.createElement('canvas'); c.width = LA; c.height = LH; const g = c.getContext('2d'), im = g.createImageData(LA, LH); return { c, g, im, d: new Uint32Array(im.data.buffer) }; });
+const TONOS = [0, 0.13, 0.55, 1].map(a => (Math.round(a * 255) << 24 | 0x1f3a2b) >>> 0), TONO_SOMBRA = (Math.round(0.16 * 255) << 24 | 0x1f3a2b) >>> 0;
+function volcar() {
+    const [a, b] = chico; for (let i = 0; i < tinta.length; i++) { a.d[i] = TONOS[tinta[i]]; b.d[i] = tinta[i] === 3 ? TONO_SOMBRA : 0; } for (const k of chico) k.g.putImageData(k.im, 0, 0);
+    ctx.fillStyle = LCD_FONDO; ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+    if (destello > 0) { ctx.fillStyle = 'rgba(236,255,176,' + 0.75 * destello + ')'; ctx.fillRect(0, 0, lienzo.width, lienzo.height); }
+    ctx.imageSmoothingEnabled = false; const d = Math.max(1, Math.round(px * 0.3));
+    ctx.drawImage(b.c, d, d, lienzo.width, lienzo.height); ctx.drawImage(a.c, 0, 0, lienzo.width, lienzo.height);
+    if (cristal) ctx.drawImage(cristal, 0, 0);
 }
 
-function pintarSerpiente(cuerpo, dir, hueca) {
-    cuerpo.forEach((c, i) => {
-        const [x0, y0] = origen(c);
-        caja(x0, y0, 3, 3);
-        if (hueca) { ctx.fillStyle = LCD_FONDO; punto(x0 + 1, y0 + 1); ctx.fillStyle = LCD_TINTA; }
-        const sig = cuerpo[i + 1];
-        if (sig) {
-            const dx = sig.x - c.x, dy = sig.y - c.y;
-            if (dx === 1) caja(x0 + 3, y0, 1, 3);
-            else if (dx === -1) caja(x0 - 1, y0, 1, 3);
-            else if (dy === 1) caja(x0, y0 + 3, 3, 1);
-            else if (dy === -1) caja(x0, y0 - 1, 3, 1);
-        }
-    });
-    /* El ojo: un píxel apagado en la cabeza, hacia donde mira */
-    const [hx, hy] = origen(cuerpo[0]);
-    const OJO = { derecha: [2, 0], izquierda: [0, 0], arriba: [0, 0], abajo: [0, 2] };
-    const [ox, oy] = OJO[dir];
-    ctx.fillStyle = LCD_FONDO; punto(hx + ox, hy + oy); ctx.fillStyle = LCD_TINTA;
-}
 
 function pintarBarra() {
     if (red && red.d) {
@@ -3349,6 +3653,7 @@ function fotograma(t) {
         const paso = S.pasoMs(partida.nivel);
         let cambio = false;
         while (acumulado >= paso && estado === 'jugando') { acumulado -= paso; avanzar(); cambio = true; }
+        if (destello > 0) { destello = Math.max(0, destello - dt / 450); cambio = true; }
         if (cambio) pintar();
     } else if (estado === 'muriendo') {
         parpadeo += dt / 1000;
@@ -3358,12 +3663,15 @@ function fotograma(t) {
     bucleId = requestAnimationFrame(fotograma);
 }
 function avanzar() {
+    const cola = partida.cuerpo[partida.cuerpo.length - 1];
     const ev = S.paso(partida);
-    if (ev.comio) sonido.comer();
-    if (ev.salioBicho) sonido.sale();
-    if (ev.bicho) { sonido.bicho(); EST.avisar('+' + ev.bicho); }
-    if (ev.murio) { estado = 'muriendo'; parpadeo = 0; sonido.morir(); musica.parar(); }
-    else if (partida.lleno) { estado = 'muriendo'; parpadeo = 0.3; sonido.ganar(); musica.parar(); }
+    estelaCola = ev.comio || ev.murio ? null : { x: cola.x, y: cola.y };
+    if (ev.comio) { comidosEn.push(partida.pasos); comidosEn = comidosEn.filter(p => partida.pasos - p < partida.cuerpo.length); sonar('comer', { n: partida.comidas }); }
+    if (ev.salioBicho) sonar('sale');
+    if (ev.seFueBicho) sonar('seFue');
+    if (ev.bicho) { sonar('bicho'); destello = 1; EST.avisar('+' + ev.bicho); }
+    if (ev.murio) { estado = 'muriendo'; parpadeo = 0; sonar('morir'); musica.parar(); }
+    else if (partida.lleno) { estado = 'muriendo'; parpadeo = 0.3; sonar('ganar'); destello = 1; musica.parar(); }
     pintarBarra();
 }
 
@@ -3371,6 +3679,7 @@ function avanzar() {
 function empezar() {
     pararBucle();
     partida = S.crear({ modo: sel.modo, nivel: sel.nivel });
+    comidosEn = []; estelaCola = null; destello = 0; musica.nueva();
     estado = 'esperando'; pausado = false; finMostrado = false; acumulado = 0;
     ['capaFin', 'capaPausa', 'capaRanking', 'capaAyuda'].forEach(EST.cerrar);
     EST.mostrar('pJuego');
@@ -3387,12 +3696,13 @@ function direccion(d) {
         if (d === S.OPUESTA[partida.dir]) return;
         estado = 'jugando';
         $('aviso').textContent = '';
+        sonar('ya');
         musica.arrancar();
         S.girar(partida, d);
         arrancarBucle();
         return;
     }
-    if (estado === 'jugando') S.girar(partida, d);
+    if (estado === 'jugando') { S.girar(partida, d); if (d !== partida.dir) sonar('giro'); }
 }
 
 function mostrarFin() {
@@ -3609,7 +3919,8 @@ function prepararDuelo(numero, modo, nivel) {
     red.quiero = 0;
     red.jugando = true;
     red.muertas = [false, false];
-    red.cuenta = CUENTA_S;
+    red.cuenta = CUENTA_S; red.pitado = 99;
+    comidosEn = []; estelaCola = null; destello = 0; musica.nueva();
     partida = null;
     estado = 'cuenta'; pausado = false; finMostrado = false; acumulado = 0; parpadeo = 0;
     if (!red.d) red.d = S.crearDuelo({ modo, nivel });   // el invitado, hasta la primera foto
@@ -3651,7 +3962,9 @@ function fotogramaDuelo(dt) {
         red.cuenta -= dt / 1000;
         const n = Math.ceil(red.cuenta);
         $('aviso').textContent = n > 0 ? 'La tuya es la RELLENA · ' + n : '';
+        if (n > 0 && n < red.pitado) { red.pitado = n; sonar('pita'); }
         if (red.cuenta <= 0) {
+            sonar('ya');
             estado = 'jugando';
             acumulado = 0;
             musica.arrancar();
@@ -3679,17 +3992,17 @@ function pasoAnfitrion() {
 function trasPaso(ev, fin) {
     if (ev) {
         const yo = red.yo;
-        if (ev.comio[yo] || ev.comio[1 - yo]) sonido.comer();
-        if (ev.salioBicho) sonido.sale();
-        if (ev.bicho[yo]) { sonido.bicho(); EST.avisar('+' + ev.bicho[yo]); }
-        else if (ev.bicho[1 - yo]) sonido.bicho();
+        if (ev.comio[yo] || ev.comio[1 - yo]) sonar('comer', { n: red.d.serp[yo].cuerpo.length });
+        if (ev.salioBicho) sonar('sale');
+        if (ev.bicho[yo]) { sonar('bicho'); EST.avisar('+' + ev.bicho[yo]); }
+        else if (ev.bicho[1 - yo]) sonar('bicho');
     }
     pintarBarra();
     if (fin !== null && fin !== undefined && estado !== 'muriendo' && estado !== 'fin') {
         red.muertas = fin === 'empate' ? [true, true] : [fin !== 0, fin !== 1];
         estado = 'muriendo'; parpadeo = 0;
         musica.parar();
-        if (fin === red.yo) sonido.ganar(); else sonido.morir();
+        sonar(fin === red.yo ? 'ganar' : 'morir');
     }
 }
 
@@ -3727,7 +4040,8 @@ function aplicarPaso(m) {
     if (estado === 'cuenta' && d.pasos > 0) { estado = 'jugando'; red.cuenta = 0; $('aviso').textContent = ''; musica.arrancar(); }
     const ev = m.ev && Array.isArray(m.ev.comio) ? m.ev : null;
     trasPaso(ev ? { comio: ev.comio, bicho: Array.isArray(ev.bicho) ? ev.bicho : [0, 0], salioBicho: !!ev.salioBicho } : null, d.fin);
-    if (!bucleId && !pausado) pintar();
+    /* sin esperar al fotograma siguiente: lo que se ve es siempre el último paso */
+    pintar();
 }
 
 function alMensajeRed(m) {
@@ -3831,7 +4145,7 @@ EST.iniciar({
 });
 
 /* Para las pruebas */
-window.__serpiente = { estado: () => ({ partida, estado, pausado, finMostrado, bucle: bucleId !== null, px }), red: () => red };
+window.__serpiente = { sonados: suena.sonados, cancion: () => musica.cancion(), voces: Orquesta.voces, FX, estado: () => ({ partida, estado, pausado, finMostrado, bucle: bucleId !== null, px }), red: () => red };
 
 /* Se entra con #enlace=… cuando el otro mandó su código por mensaje */
 codigoInvitacion = Enlace.codigoEnURL();
