@@ -3528,176 +3528,609 @@ else global.Salpicadero = Salpicadero;
 
 </script>
 <script>
+/* PINCELES COMUNES: colores, azar con semilla, lienzos y piezas de decorado
+   (montes, árboles, palmeras, rocas, nubes). Los usan los juegos que se pintan
+   por código; salieron de tirachinas/paisajes.js, que conserva los suyos.
+   Se mete en cada juego desde su construir.js. */
+const Pinceles = (() => {
+    /* ---------- COLOR Y AZAR ---------- */
+    const rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const mezcla = (a, b, t) => { const p = rgb(a), q = rgb(b); return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+    const alfa = (h, a) => 'rgba(' + rgb(h).join(',') + ',' + a + ')';
+    const claro = (h, t) => mezcla(h, '#ffffff', t), oscuro = (h, t) => mezcla(h, '#0a0a1e', t);
+    /* Azar con semilla: el mismo nivel tiene siempre el mismo paisaje */
+    function dado(s) { let a = (s * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function ondas(sem) {
+        const h = (i) => { const x = Math.sin(i * 127.1 + sem * 311.7) * 43758.5453; return x - Math.floor(x); };
+        const n = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h(i) * (1 - u) + h(i + 1) * u; };
+        return (x) => n(x) * 0.6 + n(x * 2.1 + 7) * 0.27 + n(x * 4.3 + 3) * 0.13;
+    }
+    function lienzo(w, h, esc) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.ceil(w * esc)); c.height = Math.max(1, Math.ceil(h * esc));
+        const g = c.getContext('2d'); g.scale(esc, esc); g.lineJoin = 'round'; g.lineCap = 'round';
+        return { c, g, w, h };
+    }
+    function vertical(g, y0, y1, ...cs) { const q = g.createLinearGradient(0, y0, 0, y1); cs.forEach((c, i) => q.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), c)); return q; }
+    function poligono(g, pts, relleno) { g.fillStyle = relleno; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill(); }
+
+    /* ---------- PIEZAS DEL DECORADO ---------- */
+    function silueta(g, W, H, f, relleno, paso) {
+        g.fillStyle = relleno; g.beginPath(); g.moveTo(0, H);
+        for (let x = 0; x <= W + 6; x += paso || 5) g.lineTo(x, H - f(x));
+        g.lineTo(W + 6, H); g.closePath(); g.fill();
+    }
+    /* Montaña con una cara al sol y otra en sombra, partidas por la cresta */
+    function monte(g, r, x, y, w, h, luz, som, nieve) {
+        const lado = (k) => { const l = []; for (let i = 0; i <= 8; i++) { const t = i / 8; l.push([x + k * w * Math.pow(t, 0.92) + (i && i < 8 ? (r() - 0.5) * w * 0.09 : 0), y - h * (1 - t) + (i && i < 8 ? (r() - 0.5) * h * 0.05 : 0)]); } return l; };
+        const iz = lado(-1), de = lado(1), cresta = [];
+        for (let i = 0; i <= 8; i++) { const t = i / 8; cresta.push([x + (i ? (r() - 0.62) * w * 0.34 * t : 0) - w * 0.1 * t, y - h * (1 - t)]); }
+        poligono(g, iz.concat(cresta.slice().reverse()), som); poligono(g, cresta.concat(de.slice().reverse()), luz);
+        /* vetas que bajan por la cara iluminada */
+        g.strokeStyle = som; g.globalAlpha = 0.35; g.lineWidth = Math.max(0.8, w * 0.012);
+        for (let i = 0; i < 6; i++) { const t = 0.2 + r() * 0.5, a = x + w * t * (0.15 + r() * 0.7), b = y - h * (1 - t); g.beginPath(); g.moveTo(a, b); g.lineTo(a + w * 0.07 * (r() + 0.4), b + h * 0.14); g.lineTo(a + w * 0.05, b + h * 0.24); g.stroke(); }
+        g.globalAlpha = 1;
+        if (nieve) {
+            const t = 0.36, borde = []; const x0 = x - w * Math.pow(t, 0.92), x1 = x + w * Math.pow(t, 0.92);
+            for (let i = 0; i <= 8; i++) borde.push([x0 + (x1 - x0) * i / 8, y - h * (1 - t) + (i % 2 ? h * (0.07 + r() * 0.05) : -h * 0.03)]);
+            g.save(); g.beginPath(); iz.concat(de.slice().reverse()).forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.clip();
+            poligono(g, [[x, y - h - 4]].concat(borde.slice().reverse()), nieve[0]);
+            poligono(g, [[x, y - h - 4], ...cresta.slice(0, 4), borde[3], borde[2], borde[1], borde[0]], nieve[1]);
+            g.restore();
+        }
+    }
+    function arbol(g, r, x, y, h, col, tronco) {
+        g.strokeStyle = tronco || '#6b4526'; g.lineWidth = h * 0.09; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + h * 0.02, y - h * 0.3, x, y - h * 0.5); g.stroke();
+        const bolas = []; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; bolas.push([x + Math.cos(a) * h * 0.21 * (0.8 + r() * 0.4), y - h * 0.68 + Math.sin(a) * h * 0.17, h * (0.15 + r() * 0.06)]); }
+        for (const [d, c] of [[0, oscuro(col, 0.28)], [-0.05, col], [-0.1, claro(col, 0.16)]]) { g.fillStyle = c; const k = d === 0 ? 1 : d === -0.05 ? 0.86 : 0.5; for (const b of bolas) { g.beginPath(); g.arc(b[0] - d * h * 0.7, b[1] + d * h, b[2] * k, 0, 7); g.fill(); } }
+        g.fillStyle = col; g.beginPath(); g.arc(x, y - h * 0.68, h * 0.17, 0, 7); g.fill();
+    }
+    function pino(g, r, x, y, h, col, nieve) {
+        g.fillStyle = '#5a3d26'; g.fillRect(x - h * 0.03, y - h * 0.16, h * 0.06, h * 0.17);
+        for (let i = 0; i < 4; i++) {
+            const b = y - h * (0.1 + i * 0.2), a = h * (0.29 - i * 0.055), t = b - h * 0.34, puntas = [];
+            for (let k = 0; k <= 6; k++) puntas.push([x - a + a * 2 * k / 6, b + (k % 2 ? h * 0.035 : 0)]);
+            poligono(g, [[x, t], ...puntas.slice().reverse()], oscuro(col, 0.2));
+            poligono(g, [[x, t], ...puntas.slice(3).reverse()], col);
+            if (nieve) poligono(g, [[x, t], [x + a * 0.62, b - h * 0.1], [x + a * 0.3, b - h * 0.13], [x, b - h * 0.08], [x - a * 0.3, b - h * 0.14], [x - a * 0.55, b - h * 0.11]], nieve);
+        }
+    }
+    function palmera(g, r, x, y, h, col, tronco) {
+        const inc = (r() - 0.5) * h * 0.5, X = x + inc, Y = y - h;
+        g.strokeStyle = tronco || '#8a6238'; g.lineWidth = h * 0.065; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + inc * 0.15, y - h * 0.6, X, Y); g.stroke();
+        g.strokeStyle = 'rgba(60,35,15,0.35)'; g.lineWidth = 1; for (let i = 1; i < 9; i++) { const t = i / 9, px = x + inc * (0.3 * t * (1 - t) + t * t), py = y - h * (1.2 * t * (1 - t) + t * t); g.beginPath(); g.moveTo(px - h * 0.03, py); g.lineTo(px + h * 0.03, py - 1); g.stroke(); }
+        for (let i = 0; i < 8; i++) {
+            const a = -2.95 + i * 0.4 + (r() - 0.5) * 0.15, l = h * (0.42 + r() * 0.12), ex = X + Math.cos(a) * l, ey = Y + Math.sin(a) * l * 0.62 + l * 0.34, mx = X + Math.cos(a) * l * 0.55, my = Y + Math.sin(a) * l * 0.75 - l * 0.1;
+            g.fillStyle = i % 2 ? col : oscuro(col, 0.2); g.beginPath(); g.moveTo(X, Y); g.quadraticCurveTo(mx, my - h * 0.045, ex, ey); g.quadraticCurveTo(mx, my + h * 0.07, X, Y); g.fill();
+        }
+        g.fillStyle = '#6b4526'; for (const k of [-1, 0.4]) { g.beginPath(); g.arc(X + k * h * 0.035, Y + h * 0.035, h * 0.034, 0, 7); g.fill(); }
+    }
+    function roca(g, r, x, y, w, h, col) {
+        const p = [[x - w / 2, y], [x - w * 0.42, y - h * (0.5 + r() * 0.2)], [x - w * 0.12, y - h], [x + w * 0.24, y - h * (0.8 + r() * 0.15)], [x + w * 0.46, y - h * 0.4], [x + w / 2, y]];
+        poligono(g, p, oscuro(col, 0.18)); poligono(g, [p[2], p[3], p[4], p[5], [x + w * 0.05, y], [x + w * 0.02, y - h * 0.55]], col); poligono(g, [p[2], p[3], [x + w * 0.02, y - h * 0.55]], claro(col, 0.18));
+    }
+    function meseta(g, r, x, y, w, h, col) {
+        const pie = w * 0.16, l = []; l.push([x - w / 2 - pie, y], [x - w / 2 - pie * 0.2, y - h * 0.42], [x - w / 2, y - h * 0.45], [x - w / 2 + w * 0.03, y - h], [x + w / 2 - w * 0.03, y - h * (0.97 + r() * 0.03)], [x + w / 2, y - h * 0.45], [x + w / 2 + pie * 0.2, y - h * 0.42], [x + w / 2 + pie, y]);
+        g.save(); g.beginPath(); l.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.clip();
+        g.fillStyle = col; g.fillRect(x - w, y - h - 2, w * 2, h + 4);
+        for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? alfa(oscuro(col, 0.3), 0.35) : alfa(claro(col, 0.4), 0.3); g.fillRect(x - w, y - h * (0.93 - i * 0.16), w * 2, h * 0.045); }
+        g.fillStyle = alfa(oscuro(col, 0.6), 0.3); g.fillRect(x - w, y - h - 2, w * 0.72, h + 4);
+        g.strokeStyle = alfa(oscuro(col, 0.5), 0.3); g.lineWidth = Math.max(1, w * 0.012); for (let i = 0; i < 5; i++) { const a = x - w * 0.38 + w * 0.2 * i + r() * 6; g.beginPath(); g.moveTo(a, y - h); g.lineTo(a + 3, y - h * 0.5); g.stroke(); }
+        g.restore();
+    }
+    function cactus(g, x, y, h, col) {
+        for (const [c, k] of [[oscuro(col, 0.25), 1], [col, 0.6]]) { g.strokeStyle = c; g.lineWidth = h * 0.17 * k; const d = k < 1 ? h * 0.025 : 0; g.beginPath(); g.moveTo(x + d, y); g.lineTo(x + d, y - h); g.moveTo(x + d, y - h * 0.4); g.quadraticCurveTo(x - h * 0.3 + d, y - h * 0.4, x - h * 0.3 + d, y - h * 0.72); g.moveTo(x + d, y - h * 0.52); g.quadraticCurveTo(x + h * 0.28 + d, y - h * 0.52, x + h * 0.28 + d, y - h * 0.8); g.stroke(); }
+    }
+    /* Bruma al pie: separa los planos y deja limpio el sitio donde se juega */
+    function bruma(g, W, H, col, alto, a) { g.fillStyle = vertical(g, H - alto, H, alfa(col, 0), alfa(col, a)); g.fillRect(0, H - alto, W, alto); }
+
+    function nube(L, colores, sem) {
+        const g = L.g, r = dado(sem), W = L.w, H = L.h; g.fillStyle = '#fff';
+        g.beginPath(); for (let i = 0; i < 9; i++) { const t = i / 8, R = H * (0.16 + Math.sin(t * 3.14) * 0.2) * (0.85 + r() * 0.35), x = W * (0.13 + t * 0.74), y = H * 0.72 - R * 0.55; g.moveTo(x + R, y); g.arc(x, y, R, 0, 7); } g.fill(); g.beginPath(); g.ellipse(W / 2, H * 0.72, W * 0.42, H * 0.12, 0, 0, 7); g.fill();
+        g.globalCompositeOperation = 'source-atop'; g.fillStyle = vertical(g, H * 0.2, H * 0.85, ...colores); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+    }
+    /* Lienzos ya pintados, por nombre: se pinta una vez y luego se copia */
+    function almacen(max) {
+        const m = new Map();
+        const suelta = (L) => { L.c.width = L.c.height = 0; };   // Safari no suelta la memoria si no
+        return {
+            pide(clave, w, h, esc, pinta) { let L = m.get(clave); if (!L) { if (m.size >= max) this.vacia(); L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; m.set(clave, L); } return L; },
+            vacia() { m.forEach(suelta); m.clear(); }, cuantos: () => m.size
+        };
+    }
+    const poner = (c, L, x, y, k) => c.drawImage(L.c, x - L.w / 2 * (k || 1), y - L.h / 2 * (k || 1), L.w * (k || 1), L.h * (k || 1));
+    return { rgb, mezcla, alfa, claro, oscuro, dado, ondas, lienzo, vertical, poligono, silueta, monte, arbol, pino, palmera, roca, meseta, cactus, bruma, nube, almacen, poner };
+})();
+
+/* DE DIBUJO A PÍXEL, común a los juegos de pixel art. Se pinta con curvas y
+   degradados en un lienzo pequeño y luego se pasa a píxel: bordes sin
+   suavizar, contorno oscuro y la paleta de 15 bits de las consolas de la época
+   (5 por color) con tramado. Nació en aero/arte.js, que conserva el suyo.
+     const { pinta, oval, tubo… } = Pixel(2)     2 = píxeles por unidad
+     pinta(w, h, (g) => …, { ax, ay, borde, llano, esc })  → lienzo con .w .h .ax .ay
+   en unidades del juego; (ax, ay) es el punto que se apoya en el sitio.
+   Necesita comun/pinceles.js. */
+const Pixel = (K) => {
+    const { claro, oscuro } = Pinceles, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    function aPixel(c, borde, llano) {
+        const g = c.getContext('2d'), W = c.width, H = c.height, im = g.getImageData(0, 0, W, H), d = im.data, vivo = new Uint8Array(W * H);
+        for (let i = 0, p = 0; p < W * H; p++, i += 4) {
+            if (!llano && d[i + 3] < 120) { d[i + 3] = 0; continue; }
+            vivo[p] = 1; const t = (BAYER[((p / W | 0) & 3) * 4 + (p % W & 3)] - 7.5) * 0.5;
+            for (let k = 0; k < 3; k++) { const v = Math.max(0, Math.min(31, Math.round((d[i + k] + t) / 8.226))); d[i + k] = (v << 3) | (v >> 2); } d[i + 3] = 255;
+        }
+        if (borde) for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) if (!vivo[p] && ((x && vivo[p - 1]) || (x < W - 1 && vivo[p + 1]) || (y && vivo[p - W]) || (y < H - 1 && vivo[p + W]))) { d[p * 4] = 20; d[p * 4 + 1] = 18; d[p * 4 + 2] = 28; d[p * 4 + 3] = 255; }
+        g.putImageData(im, 0, 0); return c;
+    }
+    function pinta(w, h, f, op) {
+        op = op || {}; const c = document.createElement('canvas'), e = op.esc || 1; c.width = Math.ceil(w * e * K); c.height = Math.ceil(h * e * K);
+        const g = c.getContext('2d', { willReadFrequently: true }); g.scale(K * e, K * e); g.lineJoin = 'round'; g.lineCap = 'round'; if (op.ax !== undefined) g.translate(op.ax, op.ay); f(g, w, h);
+        aPixel(c, op.borde !== false && !op.llano, op.llano); c.w = c.width / K; c.h = c.height / K; c.ax = (op.ax === undefined ? w / 2 : op.ax) * e; c.ay = (op.ay === undefined ? h / 2 : op.ay) * e; return c;
+    }
+    const traza = (g, p) => { g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); };
+    const poli = (g, p, r) => { traza(g, p); g.fillStyle = r; g.fill(); };
+    function suave(g, p, r) { g.beginPath(); const n = p.length, m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s = m(p[n - 1], p[0]); g.moveTo(s[0], s[1]); for (let i = 0; i < n; i++) { const q = m(p[i], p[(i + 1) % n]); g.quadraticCurveTo(p[i][0], p[i][1], q[0], q[1]); } g.closePath(); g.fillStyle = r; g.fill(); }
+    const oval = (g, x, y, a, b, r, giro) => { g.beginPath(); g.ellipse(x, y, Math.max(0, a), Math.max(0, b), giro || 0, 0, 7); g.fillStyle = r; g.fill(); };
+    const rect = (g, x, y, w, h, r) => { g.fillStyle = r; g.fillRect(x, y, w, h); };
+    const raya = (g, x0, y0, x1, y1, col, a) => { g.strokeStyle = col; g.lineWidth = a || 0.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+    const linea = (g, p, col, a) => { g.strokeStyle = col; g.lineWidth = a; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke(); };
+    /* miembro (brazo, pierna) con contorno propio, luz y sombra */
+    const miembro = (g, p, a, c) => { linea(g, p, '#14121c', a + 1); linea(g, p, c, a); linea(g, p.map(q => [q[0] - a * 0.16, q[1] - a * 0.12]), claro(c, 0.35), a * 0.34); };
+    const tubo = (g, x0, x1, c) => { const q = g.createLinearGradient(x0, 0, x1, 0); q.addColorStop(0, oscuro(c, 0.18)); q.addColorStop(0.32, claro(c, 0.5)); q.addColorStop(0.64, c); q.addColorStop(1, oscuro(c, 0.45)); return q; };
+    const bola = (g, x, y, r, c) => { const q = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.08, x, y, Math.max(0.01, r)); q.addColorStop(0, claro(c, 0.55)); q.addColorStop(0.45, c); q.addColorStop(1, oscuro(c, 0.5)); return q; };
+    return { K, aPixel, pinta, traza, poli, suave, oval, rect, raya, linea, miembro, tubo, bola };
+};
+
 /* ==========================================================
-   MOTOS — dibujos (de diseño propio)
-   Las motos se ven de espaldas: rueda, colín con su piloto rojo, el piloto
-   con casco y mono de su color. Se dibujan con trazos sobre lienzos
-   pequeños (píxeles grandes al ampliar) y se guardan: una por color.
-   Las cosas de la cuneta, los pórticos y los fondos, igual.
+   MOTO A FONDO — dibujos, v2 (23-12), todos de diseño propio.
+   Pixel art con el doble de detalle que el primero (anterior/), con
+   comun/pixel.js a K = 2 píxeles por unidad.
+
+   En una carretera que viene hacia ti todo cambia de tamaño sin parar. Ampliar
+   un solo sprite dejaba píxeles enormes de cerca y ruido de lejos. Aquí cada
+   cosa se vuelve a pintar a cada tamaño (uno cada tercio, `nivel`) y se guarda:
+   de cerca tiene detalle y de lejos, contorno limpio. Lo que lleva rato sin
+   usarse se tira (`TOPE`). `calentar` los pinta por adelantado, a ratos.
    ========================================================== */
 const Arte = (function () {
 'use strict';
-function lienzo(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-const cache = new Map();
-function sprite(clave, w, h, dibujar) {
-    let c = cache.get(clave);
-    if (!c) { c = lienzo(w, h); const x = c.getContext('2d'); x.imageSmoothingEnabled = false; dibujar(x, w, h); cache.set(clave, c); }
-    return c;
+const PX = Pixel(2), { K, pinta, traza, poli, suave, oval, rect, raya, linea, miembro, tubo, bola } = PX, { mezcla, alfa, claro, oscuro, dado, vertical } = Pinceles;
+const NEGRO = '#16121c';
+/* ---------- LOS TAMAÑOS ---------- */
+const cache = new Map(), PASO = Math.log(1.34), LADO = 360, TOPE = 44e6; let peso = 0, tic = 0;
+function guarda(clave, hacer) {
+    let s = cache.get(clave); if (s) { s.uso = tic; return s; }
+    s = hacer(); s.uso = tic; cache.set(clave, s); peso += s.width * s.height * 4;
+    if (peso > TOPE) for (const [k, v] of [...cache].sort((a, b) => a[1].uso - b[1].uso)) { if (peso < TOPE * 0.75 || v.uso > tic - 90) break; peso -= v.width * v.height * 4; v.width = v.height = 0; cache.delete(k); }
+    return s;
 }
-const K = '#141018';
-/* Colores de cada moto: mono, mono oscuro, franja, casco, franja del casco, carenado */
+/* El dibujo d = [ancho, alto, pintor] con los pies en (0, 0), a escala m. Lo que
+   falta hasta m lo pone quien lo pinta (s.r) */
+const escalon = (d, m) => Math.min(Math.round(Math.log(m) / PASO), Math.floor(Math.log(LADO / K / Math.max(d[0], d[1])) / PASO));
+function nivel(clave, d, m) {
+    const n = escalon(d, m), q = Math.exp(n * PASO), s = guarda(clave + '/' + n, () => pinta(d[0] + 4, d[1] + 5, d[2], { ax: d[0] / 2 + 2, ay: d[1] + 2.5, esc: q, borde: q * d[1] > 9 }));
+    s.r = m / q; return s;
+}
+const pon = (g, s, x, y) => g.drawImage(s, Math.round((x - s.ax * s.r) * K) / K, Math.round((y - s.ay * s.r) * K) / K, s.w * s.r, s.h * s.r);
+
+/* ---------- LAS MOTOS, de espaldas: rueda en (0, 0), 28 × 37 ----------
+   mono, mono oscuro, franja, casco, franja del casco, carenado */
 const COLORES = {
-    jugador: ['#ffd23f', '#c99a1a', '#141018', '#ffffff', '#ffd23f', '#ffd23f'],
-    otro: ['#3fe0ff', '#1b8fb0', '#ffffff', '#ffffff', '#3fe0ff', '#3fe0ff'],
-    azul: ['#3d6bff', '#1b3fb0', '#ffffff', '#e8ecff', '#3d6bff', '#2f5aef'],
-    verde: ['#3fc24a', '#237a2b', '#ffffff', '#ffffff', '#3fc24a', '#33a83d'],
-    morado: ['#a04fd8', '#64308a', '#ffd23f', '#f0e8ff', '#a04fd8', '#8a3fc2'],
-    rojo: ['#e8403a', '#9a2420', '#ffffff', '#ffffff', '#e8403a', '#d0302a'],
-    blanco: ['#f4f4f4', '#b8b8c0', '#e8403a', '#f4f4f4', '#e8403a', '#e0e0e8'],
-    naranja: ['#ff8a2a', '#b85a12', '#141018', '#ffffff', '#ff8a2a', '#f07a1a']
+    jugador: ['#ffd23f', '#c98f12', '#1c1826', '#ffffff', '#ffb01a', '#ffc21a'], otro: ['#3fe0ff', '#1b84b0', '#ffffff', '#ffffff', '#1bb0e0', '#2fcdf0'],
+    azul: ['#4a78ff', '#1f3fb4', '#ffffff', '#eef2ff', '#3d6bff', '#2f5aef'], verde: ['#46cc52', '#1f7c2c', '#ffffff', '#ffffff', '#2fae3c', '#33a83d'], morado: ['#b05ae8', '#64308a', '#ffd23f', '#f4ecff', '#a04fd8', '#8a3fc2'],
+    rojo: ['#f04a42', '#9a2420', '#ffffff', '#ffffff', '#e0302a', '#d0302a'], blanco: ['#f6f6fa', '#a8acbc', '#e8403a', '#ffffff', '#e8403a', '#e4e6ee'], naranja: ['#ff943a', '#b85a12', '#1c1826', '#ffffff', '#ff7a1a', '#f07a1a']
 };
-/* La moto de espaldas, 28 × 36, rueda abajo en el centro */
-function moto(color, fr) {
-    return sprite('moto:' + color + ':' + (fr || 0), 28, 36, (c) => {
-        const [mono, monoO, franja, casco, cascoF, carena] = COLORES[color] || COLORES.azul;
-        const r = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
-        // rueda (con los tacos que bailan al girar)
-        r(10, 25, 8, 11, K); r(11, 26, 6, 9, '#2a2830');
-        for (let y = 27 + (fr ? 1 : 0); y < 35; y += 2) r(12, y, 4, 1, '#4a4652');
-        // escapes
-        r(5, 25, 4, 4, K); r(6, 26, 2, 2, '#a8a8b4'); r(19, 25, 4, 4, K); r(20, 26, 2, 2, '#a8a8b4');
-        // colín y carenado con el piloto rojo
-        r(6, 18, 16, 8, K); r(7, 19, 14, 6, carena); r(7, 23, 14, 2, monoO);
-        r(11, 20, 6, 2, '#ff2a2a'); r(12, 20, 4, 1, '#ffb0a0');
-        // el piloto: espalda y brazos hasta el manillar
-        r(6, 9, 16, 11, K); r(7, 10, 14, 9, mono); r(7, 16, 14, 3, monoO);
-        r(12, 10, 4, 8, franja);
-        r(2, 12, 5, 4, K); r(3, 13, 3, 2, mono); r(21, 12, 5, 4, K); r(22, 13, 3, 2, mono);
-        r(1, 14, 3, 3, K); r(24, 14, 3, 3, K);                  // guantes
-        r(0, 11, 2, 2, K); r(26, 11, 2, 2, K);                  // espejos
-        // casco
-        r(8, 1, 12, 9, K); r(9, 2, 10, 7, casco); r(9, 6, 10, 1, cascoF); r(13, 2, 2, 7, cascoF);
-        r(10, 3, 2, 1, '#ffffff');
-    });
+function pintaMoto(g, col, q, fr, freno) {
+    const [mono, monoO, franja, casco, cascoF, carena] = COLORES[col] || COLORES.azul, L = Math.abs(q), s = Math.sign(q);
+    g.rotate(q * 0.6);
+    /* carenado y espejos, por detrás del piloto */
+    for (const k of [-1, 1]) { linea(g, [[k * 7, -23], [k * 11.4, -26.4]], NEGRO, 1.3); oval(g, k * 12, -27, 2, 1.4, NEGRO); oval(g, k * 12, -27, 1.4, 0.9, '#a8d8f8'); }
+    suave(g, [[-9.4, -25], [9.4, -25], [10.4, -20], [7, -14], [-7, -14], [-10.4, -20]], NEGRO); suave(g, [[-8.6, -24.4], [8.6, -24.4], [9.4, -20], [6.4, -14.8], [-6.4, -14.8], [-9.4, -20]], tubo(g, -10, 10, carena));
+    /* rueda, con los tacos que corren */
+    suave(g, [[-4.4, -11], [4.4, -11], [4.8, -5], [4, 0.4], [-4, 0.4], [-4.8, -5]], NEGRO); suave(g, [[-3.7, -11], [3.7, -11], [4.1, -5], [3.4, -0.2], [-3.4, -0.2], [-4.1, -5]], tubo(g, -4.6, 4.6, '#3c3a48')); for (let i = 0; i < 5; i++) { const y = -10 + i * 2.2 + fr * 1.1; if (y > -0.8) continue; linea(g, [[-2.8, y + 0.9], [0, y], [2.8, y + 0.9]], '#16141c', 0.7); } rect(g, -0.4, -10.6, 0.8, 10, '#5a5868');
+    linea(g, [[-5, -9], [-5.2, -4.6]], '#8a90a0', 1.3); linea(g, [[5, -9], [5.2, -4.6]], '#8a90a0', 1.3); oval(g, -5.2, -4.4, 1.2, 1.2, '#c8ccd8'); oval(g, 5.2, -4.4, 1.2, 1.2, '#c8ccd8');
+    /* escapes */
+    for (const k of [-1, 1]) { oval(g, k * 7.4, -10.4, 2.7, 2.5, NEGRO); oval(g, k * 7.4, -10.4, 2.1, 1.9, bola(g, k * 7 - 0.6, -11, 2.6, '#c4c8d6')); oval(g, k * 7.4, -10.2, 1.2, 1.1, '#1c1820'); }
+    /* piernas: la de dentro de la curva saca la rodilla */
+    for (const k of [-1, 1]) { const d = k === s ? L : -L * 0.4, r = [k * (8.6 + d * 5), -15.4 + d * 1.4]; miembro(g, [[k * 3.6, -17.4], r, [k * (7 + d * 0.8), -11.6]], 3.3, k < 0 ? mono : monoO); oval(g, r[0] + k * 0.6, r[1], 1.6, 1.6, franja === '#1c1826' ? '#3a3448' : franja); suave(g, [[k * 5.4, -12.8], [k * 9, -12.4], [k * 9, -9.6], [k * 5.4, -9.4]], NEGRO); suave(g, [[k * 5.8, -12.3], [k * 8.4, -12], [k * 8.4, -10], [k * 5.8, -9.9]], '#4a4658'); }
+    /* colín: luz y matrícula */
+    suave(g, [[-6, -17.4], [0, -20.4], [6, -17.4], [4.4, -11.6], [-4.4, -11.6]], NEGRO); suave(g, [[-5.3, -17.2], [0, -19.6], [5.3, -17.2], [3.8, -12.2], [-3.8, -12.2]], vertical(g, -20, -12, claro(carena, 0.35), carena, oscuro(carena, 0.3))); rect(g, -3.8, -17.2, 7.6, 2.3, '#5a0c10'); rect(g, -3.4, -16.9, 6.8, 1.7, freno ? '#ff6a5a' : '#e8262c'); rect(g, -2.4, -16.7, 4.8, 0.7, freno ? '#ffffff' : '#ff9a8a'); rect(g, -2.4, -14.2, 4.8, 2.3, '#f4f4f8'); for (const x of [-1.6, -0.3, 1]) rect(g, x, -13.6, 0.8, 1.2, '#2a2a3a');
+    /* el piloto, colgado hacia dentro de la curva */
+    g.translate(q * 2, L * 0.7);
+    for (const k of [-1, 1]) { miembro(g, [[k * 6.4, -26.4], [k * 10.6, -23], [k * 9.6, -20]], 2.9, k < 0 ? mono : monoO); oval(g, k * 9.8, -19.6, 1.9, 1.7, NEGRO); oval(g, k * 9.8, -19.7, 1.3, 1.1, '#4a4658'); }
+    const T = [[-4.6, -17.6], [-5.8, -22], [-8, -26], [-5.4, -28.6], [5.4, -28.6], [8, -26], [5.8, -22], [4.6, -17.6]]; suave(g, T.map(([x, y]) => [x * 1.12, -23 + (y + 23) * 1.08]), NEGRO); suave(g, T, tubo(g, -8, 8, mono)); g.save(); traza(g, T); g.clip(); poli(g, [[-9, -23.6], [-3, -20.6], [-3, -17], [-9, -17]], monoO); poli(g, [[9, -23.6], [3, -20.6], [3, -17], [9, -17]], monoO); poli(g, [[-7.6, -27], [0, -23.2], [7.6, -27], [7.6, -25], [0, -21], [-7.6, -25]], franja); g.restore();
+    suave(g, [[-2, -28.4], [2, -28.4], [2.3, -24.4], [0, -23], [-2.3, -24.4]], oscuro(mono, 0.12)); raya(g, 0, -28, 0, -18, oscuro(mono, 0.35), 0.5);
+    /* casco */
+    const x = q * 1.2; oval(g, x, -31.8, 5.6, 5.3, NEGRO); oval(g, x, -31.8, 4.9, 4.6, bola(g, x - 0.8, -33, 6, casco)); g.save(); g.beginPath(); g.ellipse(x, -31.8, 4.9, 4.6, 0, 0, 7); g.clip(); rect(g, x - 1.2, -37, 2.4, 10, cascoF); poli(g, [[x - 6, -31], [x + 6, -31], [x + 6, -29.4], [x - 6, -29.4]], cascoF); rect(g, x - 6, -28.8, 12, 2, alfa('#16121c', 0.55)); g.restore(); oval(g, x - 2.4, -34, 1.3, 0.9, '#ffffff');
 }
-/* La moto en el suelo (caída): tumbada, de lado */
-function motoCaida(color) {
-    return sprite('caida:' + color, 40, 20, (c) => {
-        const [mono, monoO, , casco, cascoF, carena] = COLORES[color] || COLORES.azul;
-        const r = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
-        r(2, 10, 10, 10, K); r(3, 11, 8, 8, '#2a2830'); r(28, 10, 10, 10, K); r(29, 11, 8, 8, '#2a2830');
-        r(8, 8, 24, 7, K); r(9, 9, 22, 5, carena);
-        r(16, 2, 14, 7, K); r(17, 3, 12, 5, mono); r(17, 6, 12, 2, monoO);
-        r(28, 0, 9, 8, K); r(29, 1, 7, 6, casco); r(29, 4, 7, 1, cascoF);
-    });
+/* q: inclinación de -1 a 1, en seis pasos por lado (tres en los rivales) */
+function moto(col, q, fr, freno, m, pasos) { const n = pasos || 3, k = !pasos && m <= 0.25 ? 0 : Math.max(-n, Math.min(n, Math.round(q * n))); if (!pasos && m <= 0.3) fr = 0; return nivel('m:' + col + k + n + fr + !!freno, [62, 39, (g) => pintaMoto(g, col, k / n, fr, freno)], m); }
+function pintaCaida(g, col, fr) {
+    const [mono, monoO, franja, casco, cascoF, carena] = COLORES[col] || COLORES.azul, e = fr ? 1 : -1; g.translate(-2, -0.5);
+    for (const x of [-13, 9]) { oval(g, x, -6, 6.4, 6, NEGRO); oval(g, x, -6, 5.6, 5.2, '#34323e'); oval(g, x, -6, 3.2, 3, '#a8acba'); linea(g, [[x - 2.6 * e, -8], [x + 2.6 * e, -4]], '#4a4858', 0.8); linea(g, [[x - 2.4, -5 - e], [x + 2.4, -7 + e]], '#4a4858', 0.8); }
+    suave(g, [[-12, -8], [-6, -13], [6, -12], [13, -9], [9, -4], [-7, -3.4]], NEGRO); suave(g, [[-11, -8], [-6, -12], [6, -11.2], [12, -8.8], [8.4, -4.8], [-6.6, -4.2]], vertical(g, -13, -4, claro(carena, 0.3), carena, oscuro(carena, 0.3))); oval(g, -1, -7, 3.4, 2.4, '#6a6878'); rect(g, 11, -9.6, 2, 1.8, '#e8262c');
+    miembro(g, [[0, -14], [-5, -13 + e], [-9, -15 - e]], 2.8, monoO); miembro(g, [[1, -14.6], [-3, -18 - e], [-8, -18.6 + e]], 2.8, mono); suave(g, [[-1, -18.4], [9, -19], [11, -14], [3, -11.4], [-2, -13]], NEGRO); suave(g, [[0, -17.6], [8.4, -18.2], [10, -14.2], [3, -12.2], [-1, -13.4]], tubo(g, -2, 10, mono)); raya(g, 1, -15, 9, -16, franja, 1.3); miembro(g, [[8, -17], [12, -20 + e], [16, -21 - e]], 2.4, mono); oval(g, 13.6, -14, 5, 4.7, NEGRO); oval(g, 13.6, -14, 4.3, 4, bola(g, 13, -15, 5, casco)); rect(g, 12.6, -18, 2, 8, cascoF); rect(g, 15.4, -14.6, 2.6, 2, '#2a3048');
 }
+const motoCaida = (col, fr, m) => nivel('k:' + col + fr, [46, 24, (g) => pintaCaida(g, col, fr)], m);
 
-/* ---------- la cuneta ---------- */
-function cosa(tipo) {
-    const T = COSAS[tipo] || COSAS.pino;
-    return sprite('cosa:' + tipo, T[0], T[1], (c, w, h) => T[2](c, w, h));
-}
-const r_ = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+/* ---------- LA CUNETA: [ancho, alto, pintor(g, variante, azar)] ---------- */
+const ARCO = ['#ff5a5a', '#ffb02a', '#ffe04a', '#4ad06a', '#4a9aff', '#b06aff'];
+const copa = (g, r, x, y, q, c) => { for (let i = 0; i < 9; i++) { const a = r() * 6.28, d = r() * q * 0.7; oval(g, x + Math.cos(a) * d, y + Math.sin(a) * d * 0.7, q * 0.5, q * 0.42, oscuro(c, 0.2)); } for (let i = 0; i < 9; i++) { const a = r() * 6.28, d = r() * q * 0.6; oval(g, x + Math.cos(a) * d - q * 0.1, y + Math.sin(a) * d * 0.6 - q * 0.14, q * 0.3, q * 0.24, r() < 0.5 ? c : claro(c, 0.22)); } };
+const caja = (g, x, y, w, h, c) => { rect(g, x - 0.7, y - 0.7, w + 1.4, h + 1.4, NEGRO); rect(g, x, y, w, h, c); };
+const RED = (g, x, y, w, h, c) => { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); for (let i = -h; i < w; i += 3) { raya(g, x + i, y, x + i + h, y + h, c, 0.4); raya(g, x + i + h, y, x + i, y + h, c, 0.4); } g.restore(); };
+/* anuncios de broma: ninguna marca de verdad */
+const ANUNCIOS = [['¡A FONDO!', '#e8302a', '#ffd23f'], ['ZUMO TURBO', '#ff8a1a', '#ffffff'], ['TALLER PACO', '#1f4fd0', '#ffffff'], ['CHURROS', '#7a3a1c', '#ffe08a'], ['PIÑÓN FIJO', '#1c1826', '#4ae06a']];
+const letrero = (g, t, x, y, w, tam, c) => { g.font = '900 ' + tam + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = c; g.fillText(t, x, y, w); };
 const COSAS = {
-    pino: [24, 48, (c) => { r_(c, 10, 38, 4, 10, '#5a3a1a'); for (let i = 0; i < 4; i++) { const y = 2 + i * 9, a = 4 + i * 3; c.fillStyle = K; c.beginPath(); c.moveTo(12, y - 1); c.lineTo(12 - a - 1, y + 12); c.lineTo(12 + a + 1, y + 12); c.fill(); c.fillStyle = i % 2 ? '#2f8a3a' : '#3aa848'; c.beginPath(); c.moveTo(12, y); c.lineTo(12 - a, y + 11); c.lineTo(12 + a, y + 11); c.fill(); } }],
-    roca: [28, 18, (c) => { c.fillStyle = K; c.beginPath(); c.ellipse(14, 12, 14, 8, 0, Math.PI, 0); c.fill(); c.fillRect(0, 12, 28, 6); c.fillStyle = '#9a9288'; c.beginPath(); c.ellipse(14, 12, 13, 7, 0, Math.PI, 0); c.fill(); c.fillRect(1, 12, 26, 5); r_(c, 5, 8, 6, 2, '#c8c0b4'); }],
-    casita: [40, 36, (c) => { r_(c, 4, 14, 32, 22, K); r_(c, 5, 15, 30, 20, '#f0e6d0'); c.fillStyle = K; c.beginPath(); c.moveTo(0, 16); c.lineTo(20, 0); c.lineTo(40, 16); c.fill(); c.fillStyle = '#b8402a'; c.beginPath(); c.moveTo(3, 15); c.lineTo(20, 2); c.lineTo(37, 15); c.fill(); r_(c, 9, 20, 7, 7, '#5aa8e0'); r_(c, 24, 22, 7, 13, '#7a4a24'); }],
-    cartel: [48, 34, (c) => { r_(c, 6, 20, 3, 14, '#555'); r_(c, 39, 20, 3, 14, '#555'); r_(c, 0, 0, 48, 22, K); r_(c, 1, 1, 46, 20, '#ffffff'); r_(c, 3, 3, 42, 6, '#e8403a'); r_(c, 3, 11, 26, 3, '#3d6bff'); r_(c, 3, 16, 34, 3, '#3d6bff'); r_(c, 34, 11, 11, 8, '#ffd23f'); }],
-    cactus: [20, 40, (c) => { const g = '#3a9a48'; r_(c, 7, 2, 7, 38, K); r_(c, 8, 3, 5, 37, g); r_(c, 1, 12, 5, 14, K); r_(c, 2, 13, 3, 12, g); r_(c, 2, 22, 8, 4, K); r_(c, 3, 23, 6, 2, g); r_(c, 15, 8, 5, 12, K); r_(c, 16, 9, 3, 10, g); r_(c, 11, 16, 8, 4, K); r_(c, 12, 17, 6, 2, g); r_(c, 10, 4, 1, 34, '#5ac268'); }],
-    piedra: [48, 40, (c) => { c.fillStyle = K; c.fillRect(4, 8, 40, 32); c.fillStyle = '#c86a3a'; c.fillRect(5, 9, 38, 31); c.fillStyle = '#a04a24'; for (let y = 14; y < 40; y += 7) c.fillRect(5, y, 38, 2); c.fillStyle = '#e08a5a'; c.fillRect(5, 9, 38, 3); }],
-    calavera: [24, 36, (c) => { r_(c, 10, 14, 4, 22, '#6a4a2a'); r_(c, 2, 0, 20, 16, K); r_(c, 3, 1, 18, 14, '#f0e8d8'); r_(c, 6, 5, 4, 4, K); r_(c, 14, 5, 4, 4, K); r_(c, 10, 11, 4, 2, K); r_(c, 0, 2, 3, 3, '#f0e8d8'); r_(c, 21, 2, 3, 3, '#f0e8d8'); }],
-    farola: [16, 64, (c) => { r_(c, 6, 8, 3, 56, '#3a3a48'); r_(c, 6, 6, 10, 3, '#3a3a48'); r_(c, 11, 8, 5, 3, '#fff3a0'); c.fillStyle = 'rgba(255,240,150,0.35)'; c.beginPath(); c.moveTo(11, 11); c.lineTo(16, 11); c.lineTo(16, 40); c.lineTo(4, 40); c.fill(); }],
-    edificio: [48, 88, (c) => { r_(c, 0, 0, 48, 88, K); r_(c, 1, 1, 46, 87, '#2a2a4a'); for (let y = 6; y < 84; y += 8) for (let x = 5; x < 44; x += 8) r_(c, x, y, 4, 5, ((x * 7 + y * 3) % 5) < 3 ? '#ffe680' : '#1a1a2a'); }],
-    semaforo: [12, 48, (c) => { r_(c, 5, 16, 2, 32, '#3a3a48'); r_(c, 1, 0, 10, 18, K); r_(c, 3, 2, 6, 4, '#ff3a3a'); r_(c, 3, 7, 6, 4, '#5a4a10'); r_(c, 3, 12, 6, 4, '#104a1a'); }],
-    palmera: [40, 56, (c) => { c.fillStyle = '#8a6a3a'; for (let y = 16; y < 56; y += 4) c.fillRect(18 + Math.round((56 - y) / 12), y, 5, 4); c.fillStyle = '#5a4a2a'; for (let y = 18; y < 56; y += 4) c.fillRect(18 + Math.round((56 - y) / 12), y, 5, 1); c.fillStyle = '#2f9a3a'; for (const [a, l] of [[-2.6, 18], [-2.0, 20], [-1.1, 16], [-0.5, 18], [0.1, 16], [-3.1, 14]]) { c.save(); c.translate(22, 16); c.rotate(a); c.fillRect(0, -2, l, 4); c.restore(); } }],
-    sombrilla: [32, 32, (c) => { r_(c, 15, 10, 2, 22, '#e0e0e0'); const col = ['#e8403a', '#ffffff']; for (let i = 0; i < 6; i++) { c.fillStyle = col[i % 2]; c.beginPath(); c.moveTo(16, 2); c.lineTo(i * 5.3, 12); c.lineTo((i + 1) * 5.3, 12); c.fill(); } }],
-    faro: [24, 72, (c) => { for (let y = 12; y < 72; y += 10) { r_(c, 6 - (y - 12) / 20, y, 12 + (y - 12) / 10, 10, (y / 10) % 2 ? '#e8403a' : '#ffffff'); } r_(c, 5, 4, 14, 8, K); r_(c, 7, 5, 10, 6, '#ffe680'); r_(c, 4, 0, 16, 4, '#3a3a48'); }],
-    grada: [72, 36, (c) => { r_(c, 0, 0, 72, 36, K); r_(c, 1, 1, 70, 34, '#8a8a9a'); for (let y = 4; y < 30; y += 5) for (let x = 3; x < 69; x += 3) r_(c, x, y, 2, 2, ['#ffd23f', '#e8403a', '#3d6bff', '#ffffff', '#3fc24a'][(x * 3 + y) % 5]); r_(c, 0, 30, 72, 6, '#5a5a68'); }],
-    neumaticos: [24, 24, (c) => { for (let i = 0; i < 3; i++) { r_(c, 2, 16 - i * 7, 20, 8, K); r_(c, 3, 17 - i * 7, 18, 6, '#2a2a30'); r_(c, 6, 19 - i * 7, 12, 2, i % 2 ? '#e8403a' : '#ffffff'); } }],
-    bandera: [24, 56, (c) => { r_(c, 2, 0, 2, 56, '#d0d0d0'); for (let y = 2; y < 18; y += 4) for (let x = 4; x < 24; x += 4) r_(c, x, y, 4, 4, ((x + y) / 4) % 2 ? K : '#ffffff'); }]
+    pino: [26, 48, (g, v) => { const c = ['#2f8a3a', '#3f9a4a', '#2a7a4c'][v]; rect(g, -2.2, -8, 4.4, 8, NEGRO); rect(g, -1.6, -8, 3.2, 8, tubo(g, -2, 2, '#7a4e2a')); for (let i = 0; i < 5; i++) { const y = -5 - i * 8, w = 12.4 - i * 2; const P = [[-w, y], [-w * 0.55, y - 5], [0, y - 13], [w * 0.55, y - 5], [w, y], [w * 0.5, y - 1.4], [0, y + 1], [-w * 0.5, y - 1.4]]; poli(g, P.map(([a, b]) => [a * 1.08, b + (b < y - 6 ? -0.8 : 0.7)]), NEGRO); poli(g, P, mezcla(oscuro(c, 0.12), claro(c, 0.2), i / 4)); poli(g, [[0, y - 13], [w * 0.55, y - 5], [w, y], [w * 0.4, y - 1.2], [w * 0.1, y - 4]], alfa('#08202c', 0.28)); linea(g, [[-w * 0.8, y - 0.8], [-w * 0.42, y - 5], [-1, y - 11]], claro(c, 0.45), 0.6); } }, 3],
+    roca: [28, 18, (g, v) => { const c = ['#9a9288', '#8a8c98'][v], P = [[-13.4, 0], [-12, -7], [-6, -14.4], [2, -16.4], [9, -11], [13.4, -4], [13.4, 0]]; suave(g, P.map(([x, y]) => [x * 1.06, y * 1.05]), NEGRO); suave(g, P, bola(g, -4, -11, 18, c)); linea(g, [[-1, -15], [1, -9], [-3, -4]], oscuro(c, 0.45), 0.8); linea(g, [[7, -11], [6, -6], [9, -2]], oscuro(c, 0.45), 0.8); suave(g, [[-10, -8], [-5, -13.6], [0, -14.6], [-5, -9]], claro(c, 0.45)); suave(g, [[-13, 0.4], [-10, -3], [-7, 0.4]], '#5ab04a'); suave(g, [[7, 0.4], [10, -2.4], [13, 0.4]], '#5ab04a'); }, 2],
+    casita: [40, 36, (g, v) => { const [c, t] = [['#fff0d4', '#c8462c'], ['#e8f0ff', '#3a6ab0']][v]; caja(g, -15, -20, 30, 20, tubo(g, -22, 18, c)); rect(g, -15, -4, 30, 4, '#a8988a'); for (let x = -15; x < 15; x += 5) rect(g, x, -20, 0.8, 16, alfa('#8a5a34', 0.55)); caja(g, 8, -34, 4, 9, '#a86a4a'); poli(g, [[-20.4, -19], [0, -36], [20.4, -19], [18, -17.4], [0, -32.4], [-18, -17.4]], NEGRO); poli(g, [[-17.6, -19], [0, -34.4], [17.6, -19]], c); poli(g, [[-19.6, -19], [0, -35.2], [19.6, -19], [17.4, -18], [0, -31.6], [-17.4, -18]], t); linea(g, [[-19, -19.4], [0, -34.8]], claro(t, 0.4), 0.8); for (const x of [-11, 4.6]) { caja(g, x, -14.6, 6.4, 6.6, '#7ac8f4'); rect(g, x + 2.9, -14.6, 0.7, 6.6, '#ffffff'); rect(g, x, -11.6, 6.4, 0.7, '#ffffff'); rect(g, x - 1, -7.6, 8.4, 2, '#8a5a34'); for (let i = 0; i < 4; i++) oval(g, x + i * 2.2, -8, 1.2, 1.1, i % 2 ? '#ff5a7a' : '#ffd23f'); } caja(g, -2.6, -11, 5.2, 11, '#8a5228'); oval(g, 1.4, -5.4, 0.6, 0.6, '#ffd23f'); oval(g, 0, -24.6, 2.4, 2.4, NEGRO); oval(g, 0, -24.6, 1.8, 1.8, '#7ac8f4'); }, 2],
+    cartel: [50, 35, (g, v) => { const [t, f, c] = ANUNCIOS[v]; for (const x of [-18, 16]) { rect(g, x - 0.6, -14, 3.2, 14, NEGRO); rect(g, x, -14, 2, 14, '#9a9eac'); } caja(g, -24, -34, 48, 21, f); rect(g, -24, -34, 48, 21, vertical(g, -34, -13, claro(f, 0.2), f, oscuro(f, 0.15))); rect(g, -23, -33, 46, 1, claro(f, 0.6)); poli(g, [[-24, -13], [-24, -18], [24, -23], [24, -13]], alfa('#ffffff', 0.18)); letrero(g, t, 0.5, -23, 44, 8.4, alfa('#000000', 0.55)); letrero(g, t, 0, -23.6, 44, 8.4, c); for (const x of [-16, 0, 16]) { linea(g, [[x, -13], [x, -10.6]], '#4a4a58', 0.8); oval(g, x, -10.6, 1.7, 0.9, '#fff6b0'); } }, 5],
+    cactus: [22, 40, (g, v) => { const c = '#3fa050', b = (P, a) => { linea(g, P, NEGRO, a + 1.4); linea(g, P, c, a); linea(g, P.map(([x, y]) => [x - a * 0.22, y]), claro(c, 0.35), a * 0.2); linea(g, P.map(([x, y]) => [x + a * 0.24, y]), oscuro(c, 0.3), a * 0.24); }; const s = v ? -1 : 1; b([[-s * 1, -13], [-s * 8, -14], [-s * 8, -25]], 3.6); b([[s * 1, -18], [s * 8, -20], [s * 8, -31]], 3.6); b([[0, 0], [0, -36]], 6); for (let y = -34; y < -2; y += 5) for (const x of [-1.6, 1.6]) rect(g, x, y, 0.5, 1.3, '#f4f0c0'); for (const x of [-1.4, 1.2]) oval(g, x, -39, 1.4, 1.1, '#ff5a8a'); }, 2],
+    piedra: [50, 41, (g, v) => { const c = ['#d0703c', '#c05f38'][v], P = [[-24, 0], [-23, -14], [-20, -28], [-14, -38], [2, -40], [15, -36], [21, -24], [24, -10], [24, 0]]; poli(g, P.map(([x, y]) => [x * 1.03, y * 1.02 - 0.2]), NEGRO); g.save(); traza(g, P); g.clip(); rect(g, -25, -41, 50, 41, tubo(g, -30, 26, c)); for (let y = -36, i = 0; y < 0; y += 5, i++) { rect(g, -25, y, 50, 1.6, oscuro(c, 0.24)); rect(g, -25, y + 1.6, 50, 1, claro(c, i % 2 ? 0.28 : 0.1)); } poli(g, [[8, -41], [25, -41], [25, 0], [14, 0], [10, -20]], alfa('#4a1020', 0.3)); linea(g, [[-8, -40], [-6, -26], [-11, -12], [-8, 0]], oscuro(c, 0.45), 1); g.restore(); }, 2],
+    calavera: [26, 36, (g) => { linea(g, [[0, 0], [0.6, -24]], NEGRO, 4.4); linea(g, [[0, 0], [0.6, -24]], '#8a5c34', 3); for (const s of [-1, 1]) { const H = [[s * 5, -29], [s * 9, -30], [s * 12.4, -35], [s * 10, -28], [s * 6, -25.6]]; suave(g, H.map(([x, y]) => [x * 1.07, y]), NEGRO); suave(g, H, '#fff6e0'); } const C = [[-6.4, -31], [0, -33.4], [6.4, -31], [6, -25], [3, -21], [2.6, -16.6], [-2.6, -16.6], [-3, -21], [-6, -25]]; suave(g, C.map(([x, y]) => [x * 1.12, -25 + (y + 25) * 1.08]), NEGRO); suave(g, C, bola(g, -2, -29, 12, '#f4ead0')); for (const s of [-1, 1]) { oval(g, s * 3, -26.6, 1.8, 2, NEGRO); rect(g, s * 1 - 0.4, -20, 0.8, 1.6, NEGRO); } }],
+    farola: [24, 66, (g, v) => { const s = v ? -1 : 1; g.scale(s, 1); rect(g, -3.6, -4, 5.6, 4, NEGRO); linea(g, [[-1, -2], [-1, -60], [3, -64], [8, -64]], NEGRO, 3); linea(g, [[-1, -2], [-1, -60], [3, -64], [8, -64]], '#5a6080', 1.8); raya(g, -1.6, -4, -1.6, -59, '#a8b0d0', 0.5); poli(g, [[4, -65], [12, -65], [11, -61.6], [5, -61.6]], NEGRO); rect(g, 5.4, -62.8, 5.4, 1.6, '#fff8c0'); }, 2],
+    edificio: [50, 90, (g, v, r) => { const c = ['#34345e', '#4a2c56', '#1f3f58'][v], h = [88, 74, 82][v], n = ['#ff4a9a', '#3fe0ff', '#ffb02a'][v]; caja(g, -23, -h, 46, h, tubo(g, -34, 26, c)); rect(g, -24, -h - 1, 48, 3, claro(c, 0.3)); for (let y = -h + 7; y < -14; y += 7) for (let x = -20; x < 19; x += 6.6) { const on = r() < 0.6, w = r() < 0.75 ? '#ffe28a' : '#9ae0ff'; rect(g, x - 0.4, y - 0.4, 4.6, 5, oscuro(c, 0.4)); rect(g, x, y, 3.8, 4.2, on ? w : '#1a1a34'); if (on) rect(g, x, y, 3.8, 1, '#ffffff'); } rect(g, -23, -10, 46, 10, '#16142a'); rect(g, -20, -8.6, 14, 8.6, '#ffd86a'); rect(g, 4, -8.6, 15, 8.6, mezcla(n, '#ffffff', 0.45)); rect(g, -22, -12, 44, 2.4, n); caja(g, 15, -h * 0.72, 6, h * 0.36, '#16142a'); for (let i = 0; i < 4; i++) rect(g, 16.2, -h * 0.72 + 2 + i * h * 0.085, 3.6, h * 0.055, i % 2 ? n : '#ffffff'); }, 3],
+    semaforo: [16, 48, (g) => { rect(g, -1.8, -32, 3.6, 32, NEGRO); rect(g, -1.1, -32, 2.2, 32, tubo(g, -1.2, 1.2, '#6a7090')); caja(g, -5.4, -47, 10.8, 18, '#22243a'); for (const [y, c, on] of [[-43, '#ff4a4a', 0], [-38, '#ffc02a', 0], [-33, '#4aff7a', 1]]) { oval(g, 0, y, 2.4, 2.2, on ? c : oscuro(c, 0.7)); if (on) oval(g, -0.6, y - 0.6, 0.9, 0.8, '#ffffff'); } }],
+    palmera: [54, 60, (g, v, r) => { const d = [4, -5, 1][v], T = [[-d * 0.6, 0], [-d * 0.2, -16], [d * 0.5, -32], [d, -44]]; linea(g, T, NEGRO, 5); linea(g, T, '#b08048', 3.6); for (let i = 1; i < 14; i++) { const t = i / 14, x = -d * 0.6 + d * 1.6 * t * t, y = -44 * t; raya(g, x - 1.8, y + 0.6, x + 1.8, y, '#7a5228', 0.7); } for (const [a, l] of [[-2.9, 19], [-2.3, 18], [-0.8, 18], [-0.2, 20], [0.35, 16], [2.75, 16], [-1.55, 13]]) { const c = r() < 0.5 ? '#2f9a3c' : '#4ab84a', x1 = d + Math.cos(a) * l, y1 = -44 + Math.sin(a) * l * 0.7 + 5, mx = d + Math.cos(a) * l * 0.5, my = -44 + Math.sin(a) * l * 0.62 - 3; for (const [w, k] of [[5.4, NEGRO], [4, c]]) { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.moveTo(d, -44); g.quadraticCurveTo(mx, my, x1, y1); g.stroke(); } for (let q = 0.25; q < 1; q += 0.13) { const x = d + (mx - d) * 2 * q * (1 - q) + (x1 - d) * q * q, y = -44 + (my + 44) * 2 * q * (1 - q) + (y1 + 44) * q * q; raya(g, x, y, x - Math.cos(a) * 1.4, y + 4, c, 1); } g.strokeStyle = claro(c, 0.45); g.lineWidth = 0.6; g.beginPath(); g.moveTo(d, -44.4); g.quadraticCurveTo(mx, my - 0.6, x1, y1 - 0.6); g.stroke(); } for (const x of [-1.8, 1.6, 0]) { oval(g, d + x, -41.4, 1.9, 1.9, NEGRO); oval(g, d + x, -41.4, 1.3, 1.3, '#9a6030'); } }, 3],
+    sombrilla: [34, 32, (g, v) => { const c = ['#e8403a', '#2f7ae0', '#ffb01a'][v]; oval(g, 1, -0.8, 15, 1.8, alfa('#a87a3a', 0.5)); rect(g, -13, -3.4, 12, 1.6, c); rect(g, -13, -3.4, 12, 0.6, '#ffffff'); linea(g, [[1, 0], [0, -26]], NEGRO, 2.2); linea(g, [[1, 0], [0, -26]], '#f0f0f4', 1.2); const A = (x, y) => [x, y]; suave(g, [A(-16.6, -17), A(-13, -26), A(0, -31.6), A(13, -26), A(16.6, -17), A(8, -19), A(0, -17.4), A(-8, -19)], NEGRO); g.save(); traza(g, [[-15.6, -17.8], [-12, -25.6], [-5, -29.6], [0, -30.6], [5, -29.6], [12, -25.6], [15.6, -17.8], [0, -18.6]]); g.clip(); rect(g, -16, -32, 32, 16, c); for (const i of [-1, 0, 1]) poli(g, [[0, -31.4], [i * 10.6 - 2.7 - i * 1.4, -17], [i * 10.6 + 2.7 + i * 1.4, -17]], '#ffffff'); rect(g, 6, -32, 12, 16, alfa('#20103a', 0.16)); g.restore(); oval(g, 0, -31.2, 1.1, 1.1, c); }, 3],
+    faro: [28, 74, (g) => { suave(g, [[-14, 0], [-11, -5], [0, -7], [11, -5], [14, 0]], '#8a8478'); const w = (y) => 5 + (-y) * -0 + (58 + y) / 58 * 4; for (let y = -4, i = 0; y > -58; y -= 9, i++) { const a = w(y), b = w(y - 9), P = [[-a, y], [-b, y - 9], [b, y - 9], [a, y]]; poli(g, [[-a - 0.8, y + 0.4], [-b - 0.8, y - 9], [b + 0.8, y - 9], [a + 0.8, y + 0.4]], NEGRO); poli(g, P, tubo(g, -9, 9, i % 2 ? '#e8403a' : '#ffffff')); } caja(g, -7, -60, 14, 2.6, '#4a5068'); caja(g, -4, -67, 8, 7, '#ffe88a'); rect(g, -0.5, -67, 1, 7, '#4a5068'); poli(g, [[-6.4, -66.6], [0, -73], [6.4, -66.6]], NEGRO); poli(g, [[-5.2, -67.2], [0, -72], [5.2, -67.2]], '#e8403a'); for (const y of [-20, -38]) { rect(g, -1.4, y, 2.8, 4, '#2a3048'); } }],
+    grada: [74, 37, (g, v, r) => { caja(g, -36, -28, 72, 28, '#5a6078'); for (let f = 0; f < 5; f++) { const y = -25 + f * 4.8; rect(g, -36, y + 3, 72, 1.8, f % 2 ? '#7a8098' : '#8a90a8'); for (let x = -34.4; x < 35; x += 3.1) { if (r() < 0.12) continue; const c = ['#ffd23f', '#e8403a', '#4a7aff', '#ffffff', '#3fc24a', '#ff8ac0'][r() * 6 | 0]; rect(g, x, y + 0.6, 2.3, 2.6, c); oval(g, x + 1.1, y - 0.3, 1, 1.1, ['#f4c8a0', '#c88a5a', '#8a5a3a'][r() * 3 | 0]); if (r() < 0.2) raya(g, x + 1.8, y, x + 2.6, y - 2.2, c, 0.6); } } for (const x of [-35, -12, 12, 34]) { rect(g, x, -36, 1.4, 12, '#c8ccd8'); } poli(g, [[-37, -36], [37, -36], [36, -31.6], [-36, -31.6]], NEGRO); poli(g, [[-36.4, -35.4], [36.4, -35.4], [35.4, -32.2], [-35.4, -32.2]], v ? '#2f6ae0' : '#e8403a'); for (let x = -36; x < 36; x += 12) poli(g, [[x, -35.4], [x + 6, -35.4], [x + 6, -32.2], [x, -32.2]], '#ffffff'); rect(g, -36, -3.4, 72, 3.4, '#ffffff'); for (let x = -36; x < 36; x += 8) rect(g, x, -3.4, 4, 3.4, v ? '#2f6ae0' : '#e8403a'); }, 2],
+    neumaticos: [26, 24, (g) => { for (let i = 0; i < 3; i++) for (const x of [-6, 6]) { const y = -4 - i * 7.2, c = (i + (x > 0)) % 2 ? '#e8403a' : '#f4f4f8'; suave(g, [[x - 6.6, y - 3], [x + 6.6, y - 3], [x + 6.6, y + 4], [x - 6.6, y + 4]], NEGRO); suave(g, [[x - 6, y - 2.6], [x + 6, y - 2.6], [x + 6, y + 3.4], [x - 6, y + 3.4]], tubo(g, x - 6, x + 6, '#4a4858')); rect(g, x - 5, y - 0.6, 10, 2, tubo(g, x - 6, x + 6, c)); } }],
+    bandera: [26, 56, (g) => { rect(g, -11.6, -56, 3, 56, NEGRO); rect(g, -11, -56, 1.8, 56, tubo(g, -11, -9, '#d8dce8')); oval(g, -10.1, -56, 1.5, 1.5, '#ffd23f'); for (let i = 0; i < 7; i++) for (let j = 0; j < 5; j++) { const y = -54 + j * 3.6 + Math.sin(i * 0.9) * 1.3; rect(g, -9 + i * 3, y, 3.1, 3.8, (i + j) % 2 ? '#1c1826' : '#ffffff'); } }]
 };
-/* Los pórticos: salida, control y meta (anchos como la carretera) */
-function portico(tipo) {
-    return sprite('portico:' + tipo, 200, 72, (c, w, h) => {
-        const col = tipo === 'salida' ? '#3d6bff' : tipo === 'meta' ? '#e8403a' : '#3fc24a';
-        r_(c, 0, 8, 10, 64, K); r_(c, 1, 9, 8, 63, '#c8c8d4'); r_(c, 190, 8, 10, 64, K); r_(c, 191, 9, 8, 63, '#c8c8d4');
-        r_(c, 0, 0, 200, 26, K); r_(c, 1, 1, 198, 24, '#e8e8f0');
-        for (let x = 4; x < 196; x += 8) r_(c, x, 3, 4, 4, (x / 8) % 2 ? K : '#ffffff');
-        r_(c, 50, 8, 100, 16, col);
-        c.fillStyle = '#ffffff'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(tipo === 'salida' ? 'SALIDA' : tipo === 'meta' ? 'META' : 'CONTROL', 100, 17);
-        if (tipo === 'salida') for (const x of [14, 176]) { r_(c, x - 2, 28, 14, 30, K); for (let i = 0; i < 3; i++) { c.fillStyle = ['#5a1010', '#5a4a10', '#104a1a'][i]; c.beginPath(); c.arc(x + 5, 33 + i * 9, 4, 0, Math.PI * 2); c.fill(); } }
-    });
-}
-/* Las luces del semáforo de salida encendidas (encima del pórtico) */
-const LUZ = ['#ff3a3a', '#ffd23f', '#3fe04a'];
+const variantes = (t) => (COSAS[t] && COSAS[t][3]) || 1;
+function cosa(tipo, v, m) { const T = COSAS[tipo] || COSAS.pino, k = v % variantes(tipo); return nivel('c:' + tipo + k, [T[0], T[1], (g) => T[2](g, k, dado(k * 31 + T[0]))], m); }
+/* Hierbajos y cosas menudas: solo adorno, no se choca con ellas */
+const MATAS = {
+    montana: (g, v) => { const c = '#3f9a3c'; for (let i = -3; i < 4; i++) linea(g, [[i * 0.8, 0], [i * 1.5, -4 - (3 - Math.abs(i))]], i % 2 ? c : claro(c, 0.35), 0.9); if (v) for (const x of [-2.6, 1.6]) { oval(g, x, -6.4, 1.5, 1.5, v > 1 ? '#ffd23f' : '#ffffff'); oval(g, x, -6.4, 0.6, 0.6, '#ffa02a'); } },
+    canon: (g, v) => { if (v) for (let i = -4; i < 5; i++) linea(g, [[0, 0], [i * 1.4, -5 + Math.abs(i) * 0.6]], i % 2 ? '#a8803a' : '#d8b060', 0.7); else { oval(g, 0, -1.4, 3.6, 2.2, '#8a5030'); oval(g, -0.6, -1.9, 2.6, 1.4, '#d8905a'); } },
+    costa: (g, v) => { for (let i = -3; i < 4; i++) linea(g, [[i * 0.6, 0], [i * 1.6, -6 + Math.abs(i)]], v ? '#8ab04a' : '#b8a850', 0.8); },
+    circuito: (g, v) => { const c = '#2f9440'; for (let i = -3; i < 4; i++) linea(g, [[i * 0.9, 0], [i * 1.4, -3 - (3 - Math.abs(i)) * 0.6]], i % 2 ? c : claro(c, 0.3), 0.9); if (v > 1) oval(g, 0, -3.4, 1.2, 1.2, '#ffffff'); }
+};
+const mata = (tema, v, m) => (MATAS[tema] ? nivel('h:' + tema + v, [12, 9, (g) => MATAS[tema](g, v)], m) : null);
 
-/* ---------- colores de la carretera por etapa ---------- */
-const TEMAS = {
-    montana: { cielo: ['#2a6ae0', '#8ac8ff'], hierba: ['#3fb050', '#36a046'], borde: ['#e8403a', '#ffffff'], asfalto: ['#6a6a72', '#646470'], raya: '#ffffff' },
-    canon: { cielo: ['#3a7ad8', '#ffd8a0'], hierba: ['#d8a85a', '#c99a4e'], borde: ['#e8403a', '#ffffff'], asfalto: ['#7a7272', '#726a6a'], raya: '#ffffff' },
-    ciudad: { cielo: ['#0a0a24', '#2a2a5a'], hierba: ['#1a1a2e', '#16162a'], borde: ['#ffd23f', '#2a2a2a'], asfalto: ['#3a3a44', '#36363e'], raya: '#ffe680' },
-    costa: { cielo: ['#1a8ae8', '#bfe8ff'], hierba: ['#efd89a', '#e4cc8c'], borde: ['#e8403a', '#ffffff'], asfalto: ['#6e6e78', '#686872'], raya: '#ffffff' },
-    circuito: { cielo: ['#2a5ad8', '#9ad0ff'], hierba: ['#2fa848', '#2a9a40'], borde: ['#e8403a', '#ffffff'], asfalto: ['#5a5a62', '#55555e'], raya: '#ffffff' }
-};
-/* El fondo de cada etapa: 640 × 80 (lo de encima del horizonte), se repite.
-   Todo lo que ondula tiene un periodo que divide a 640 */
-function fondo(tema) {
-    return sprite('fondo:' + tema, 640, 80, (c) => {
-        const T = TEMAS[tema];
-        const g = c.createLinearGradient(0, 0, 0, 80); g.addColorStop(0, T.cielo[0]); g.addColorStop(1, T.cielo[1]);
-        c.fillStyle = g; c.fillRect(0, 0, 640, 80);
-        const monte = (base, alto, paso, col, nieve) => {
-            for (let x = 0; x < 640; x += paso) {
-                const h = alto * (0.6 + 0.4 * Math.abs(Math.sin(x * 0.7)));
-                c.fillStyle = col; c.beginPath(); c.moveTo(x - paso * 0.2, base); c.lineTo(x + paso / 2, base - h); c.lineTo(x + paso * 1.2, base); c.fill();
-                if (nieve) { c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(x + paso / 2 - h * 0.25, base - h * 0.7); c.lineTo(x + paso / 2, base - h); c.lineTo(x + paso / 2 + h * 0.25, base - h * 0.7); c.fill(); }
-            }
-        };
-        if (tema === 'montana') {
-            monte(80, 46, 80, '#8a9ac8', true);
-            for (let x = 0; x < 640; x += 16) r_(c, x, 72, 10, 8, x % 64 < 32 ? '#ffffff' : '#e8e8f0');
-            for (let x = 0; x < 640; x += 16) r_(c, x + 2, 74, 2, 2, '#5aa8e0');
-        } else if (tema === 'canon') {
-            for (let x = 0; x < 640; x += 160) { r_(c, x + 20, 46, 50, 34, '#b8602a'); r_(c, x + 30, 38, 30, 10, '#b8602a'); r_(c, x + 100, 54, 40, 26, '#c8703a'); r_(c, x + 20, 46, 50, 3, '#e8904a'); }
-        } else if (tema === 'ciudad') {
-            for (let i = 0; i < 40; i++) r_(c, (i * 97) % 640, (i * 31) % 40, 1, 1, '#ffffff');
-            for (let x = 0; x < 640; x += 20) { const h = 20 + ((x * 13) % 50); r_(c, x, 80 - h, 18, h, '#14142a'); for (let y = 80 - h + 3; y < 78; y += 5) for (let k = 2; k < 16; k += 5) if ((x + y + k) % 3) r_(c, x + k, y, 2, 2, '#ffe680'); }
-        } else if (tema === 'costa') {
-            r_(c, 0, 60, 640, 20, '#1a6ac8'); for (let x = 0; x < 640; x += 8) r_(c, x, 62 + (x / 8 % 3), 5, 1, '#8ad0ff');
-            c.fillStyle = '#ffe680'; c.beginPath(); c.arc(480, 34, 12, 0, Math.PI * 2); c.fill();
-            monte(60, 18, 160, '#5a8ab8');
-        } else if (tema === 'circuito') {
-            monte(80, 24, 128, '#4a9a5a');
-            for (let x = 0; x < 640; x += 128) { r_(c, x + 10, 58, 80, 22, '#6a6a7a'); for (let y = 61; y < 78; y += 4) for (let k = 13; k < 88; k += 3) r_(c, x + k, y, 2, 2, ['#ffd23f', '#e8403a', '#ffffff', '#3d6bff'][(k + y) % 4]); }
-            c.fillStyle = '#d8d8e0'; c.beginPath(); c.ellipse(300, 20, 22, 7, 0, 0, Math.PI * 2); c.fill(); r_(c, 292, 18, 16, 3, '#e8403a');
-        }
-    });
+/* ---------- PÓRTICOS, anchos como la carretera: 200 × 74 ---------- */
+const PORT = { salida: ['SALIDA', '#2f62f0'], control: ['CONTROL', '#2fae3c'], meta: ['META', '#e8302a'] };
+function pintaPortico(g, tipo) {
+    const [t, c] = PORT[tipo]; for (const x of [-96, 89]) { rect(g, x - 0.8, -52, 8.6, 52, NEGRO); rect(g, x, -52, 7, 52, tubo(g, x, x + 7, '#b8bccc')); for (let y = -48; y < -4; y += 8) { raya(g, x + 1, y, x + 6, y + 7, '#6a7088', 0.8); raya(g, x + 6, y, x + 1, y + 7, '#6a7088', 0.8); } rect(g, x - 2.4, -5, 12, 5, NEGRO); rect(g, x - 1.8, -4.4, 10.8, 4.4, '#ffd23f'); for (let i = 0; i < 3; i++) poli(g, [[x - 1 + i * 4, 0], [x + 1 + i * 4, 0], [x + 3 + i * 4, -4.4], [x + 1 + i * 4, -4.4]], '#1c1826'); }
+    rect(g, -100, -74, 200, 27, NEGRO); rect(g, -99, -73, 198, 25, vertical(g, -73, -48, claro(c, 0.25), c, oscuro(c, 0.25))); for (let i = 0; i < 50; i++) for (let j = 0; j < 2; j++) { rect(g, -99 + i * 3.96, -73 + j * 2.2, 3.96, 2.2, (i + j) % 2 ? '#1c1826' : '#ffffff'); rect(g, -99 + i * 3.96, -52.4 + j * 2.2, 3.96, 2.2, (i + j) % 2 ? '#1c1826' : '#ffffff'); }
+    letrero(g, t, 1, -59.6, 110, 15, alfa('#000000', 0.5)); letrero(g, t, 0, -60.6, 110, 15, '#ffffff'); for (const s of [-1, 1]) { oval(g, s * 74, -60.6, 8, 6.6, '#ffffff'); letrero(g, tipo === 'control' ? '+' : '★', s * 74, -60.2, 14, 11, c); }
+    if (tipo === 'salida') for (const s of [-1, 1]) { rect(g, s * 81 - 7, -46, 14, 31, NEGRO); rect(g, s * 81 - 6, -45, 12, 29, '#2a2c3c'); for (let i = 0; i < 3; i++) oval(g, s * 81, -41 + i * 9, 4.2, 4.2, '#4a1418'); }
 }
-return { lienzo, moto, motoCaida, cosa, portico, LUZ, TEMAS, fondo, COLORES };
+const portico = (tipo, m) => nivel('p:' + tipo, [204, 76, (g) => pintaPortico(g, tipo)], m);
+
+/* ---------- LAS ETAPAS ----------
+   hierba y asfalto van a franjas (dos tonos): sin ellas no hay velocidad */
+const TEMAS = {
+    montana: { cielo: ['#2a78e8', '#7ac0ff', '#d8f0ff'], hierba: ['#55b850', '#49aa48'], arcen: ['#b89a68', '#a88a5a'], borde: ['#e8403a', '#ffffff'], asfalto: ['#686a76', '#61636f'], raya: '#ffffff', bruma: '#d8f0ff' },
+    canon: { cielo: ['#3a70d0', '#f0a870', '#ffe0a0'], hierba: ['#dca45c', '#d0964e'], arcen: ['#b8783c', '#a86c34'], borde: ['#e8403a', '#ffffff'], asfalto: ['#7a7078', '#726870'], raya: '#ffe9a0', bruma: '#ffd8a0' },
+    ciudad: { cielo: ['#0a0824', '#2c1c58', '#8a3a78'], hierba: ['#262444', '#211f3c'], arcen: ['#4a4866', '#42405c'], borde: ['#ffd23f', '#2a2a3a'], asfalto: ['#383a4a', '#333544'], raya: '#ffe680', bruma: '#7a3a78', noche: true },
+    costa: { cielo: ['#1a86ec', '#7accff', '#e8f8ff'], hierba: ['#f2dca0', '#e8d092'], arcen: ['#d8bc80', '#ccb074'], borde: ['#e8403a', '#ffffff'], asfalto: ['#6c6e7c', '#656775'], raya: '#ffffff', bruma: '#dff4ff', mar: ['#2a9ae0', '#2590d6'] },
+    circuito: { cielo: ['#2a5ae0', '#7ab4ff', '#dcecff'], hierba: ['#46b450', '#3ba446'], arcen: ['#d8c49a', '#ccb88c'], borde: ['#e8403a', '#ffffff'], asfalto: ['#565864', '#50525e'], raya: '#ffffff', bruma: '#d8e8ff' }
+};
+/* ---------- FONDOS: cielo quieto y dos planos de 640 que giran con las curvas ---------- */
+const FW = 640, FH = 80;
+const pico = (g, x, y, h, w, c, nieve) => { poli(g, [[x - w, y], [x, y - h], [x + w, y]], c); poli(g, [[x, y - h], [x + w, y], [x + w * 0.1, y], [x + w * 0.16, y - h * 0.5]], oscuro(c, 0.18)); if (nieve) poli(g, [[x - w * 0.3, y - h * 0.7], [x, y - h], [x + w * 0.3, y - h * 0.7], [x + w * 0.14, y - h * 0.62], [x, y - h * 0.74], [x - w * 0.14, y - h * 0.6]], '#ffffff'); };
+const colina = (g, x, y, h, w, c) => { g.fillStyle = vertical(g, y - h, y, claro(c, 0.18), c); g.beginPath(); g.ellipse(x, y, w, h, 0, Math.PI, 0); g.fill(); };
+const pinito = (g, x, y, h, c) => { for (let i = 0; i < 3; i++) poli(g, [[x - h * (0.26 - i * 0.06), y - h * i * 0.24], [x, y - h * (0.5 + i * 0.25)], [x + h * (0.26 - i * 0.06), y - h * i * 0.24]], i % 2 ? claro(c, 0.12) : c); };
+const mesa = (g, r, x, y, w, h, c) => { poli(g, [[x - w * 0.62, y], [x - w * 0.5, y - h * 0.86], [x - w * 0.42, y - h], [x + w * 0.4, y - h], [x + w * 0.5, y - h * 0.8], [x + w * 0.64, y]], c); for (let i = 1; i < 5; i++) rect(g, x - w * 0.5, y - h + i * h * 0.18, w, 1, alfa(i % 2 ? '#7a2c1c' : '#ffd8a0', 0.28)); poli(g, [[x + w * 0.16, y - h], [x + w * 0.4, y - h], [x + w * 0.5, y - h * 0.8], [x + w * 0.64, y], [x + w * 0.24, y]], alfa('#5a1c2c', 0.25)); rect(g, x - w * 0.42, y - h, w * 0.82, 1.2, claro(c, 0.4)); };
+const PLANO = {
+    montana: [(g, r) => { for (let i = 0; i < 9; i++) pico(g, i * 71 + r() * 20, 80, 42 + r() * 24, 48 + r() * 12, i % 2 ? '#8aa4d8' : '#9ab4e4', true); }, (g, r) => { for (let i = 0; i < 8; i++) colina(g, i * 80 + 20, 82, 17 + r() * 9, 56, i % 2 ? '#5cae58' : '#4f9f50'); for (let i = 0; i < 70; i++) pinito(g, r() * FW, 79, 8 + r() * 8, r() < 0.5 ? '#2f7a48' : '#3a8a4c'); for (const x of [70, 250, 330, 520]) { rect(g, x, 68, 9, 8, '#fff4e0'); poli(g, [[x - 2, 69], [x + 4.5, 63], [x + 11, 69]], '#c8462c'); rect(g, x + 3, 71, 2.4, 2.4, '#4a90d8'); } }],
+    canon: [(g, r) => { for (const [x, w, h] of [[50, 90, 38], [190, 60, 48], [330, 110, 32], [470, 56, 46], [590, 80, 36]]) mesa(g, r, x, 80, w, h, '#d89068'); }, (g, r) => { for (const [x, w, h] of [[10, 70, 24], [130, 36, 40], [250, 90, 20], [400, 40, 36], [540, 80, 26]]) mesa(g, r, x, 81, w, h, '#c05c34'); for (let i = 0; i < 30; i++) { const x = r() * FW; rect(g, x, 74, 1, 6, '#5a7a3c'); rect(g, x - 1.4, 75.6, 3.6, 0.9, '#5a7a3c'); } }],
+    ciudad: [(g, r) => { for (let x = 0; x < FW - 6;) { const w = 14 + r() * 16, h = 26 + r() * 34, c = mezcla('#3a2a68', '#54306e', r()); rect(g, x, 80 - h, w, h, c); if (r() < 0.3) rect(g, x + w / 2, 72 - h, 0.8, 8, c); for (let y = 83 - h; y < 79; y += 3) for (let k = 2; k < w - 2; k += 3) if (r() < 0.3) rect(g, x + k, y, 1.3, 1.3, r() < 0.8 ? '#e8b86a' : '#9ad0ff'); x += w + 1; } }, (g, r) => { for (let x = 0; x < FW - 12;) { const w = 18 + r() * 20, h = 18 + r() * 40, c = mezcla('#181638', '#241a44', r()); rect(g, x, 80 - h, w, h, c); rect(g, x, 80 - h, w, 0.9, '#5a4a8a'); for (let y = 84 - h; y < 78; y += 4.4) for (let k = 2.4; k < w - 3; k += 4) if (r() < 0.5) rect(g, x + k, y, 2, 2.4, r() < 0.75 ? '#ffe08a' : '#8ae0ff'); if (r() < 0.45) { const n = ['#ff4a9a', '#3fe0ff', '#ffb02a', '#6aff8a'][r() * 4 | 0]; rect(g, x + 2, 86 - h, w - 4, 3, n); rect(g, x + 3, 86.8 - h, w - 6, 1, '#ffffff'); } x += w + 2 + r() * 8; } }],
+    costa: [(g, r) => { rect(g, 0, 61, FW, 19, vertical(g, 61, 80, '#5ac0f4', '#2a9ae0')); for (let i = 0; i < 90; i++) rect(g, r() * FW, 62 + r() * 17, 3 + r() * 7, 0.6, alfa('#ffffff', 0.55)); for (const [x, w, h] of [[80, 70, 15], [300, 50, 22], [420, 90, 12]]) { suave(g, [[x - w, 62], [x - w * 0.5, 62 - h * 0.8], [x, 62 - h], [x + w * 0.4, 62 - h * 0.6], [x + w, 62]], '#7aa8c8'); } }, (g, r) => { for (const [x, q] of [[170, 1], [380, 0.7], [560, 1.2]]) { poli(g, [[x - 7 * q, 72], [x + 7 * q, 72], [x + 5 * q, 75 * 1], [x - 5 * q, 75]], '#ffffff'); poli(g, [[x, 71], [x, 71 - 15 * q], [x + 8 * q, 71]], r() < 0.5 ? '#ff6a4a' : '#ffffff'); poli(g, [[x - 1, 71], [x - 1, 71 - 12 * q], [x - 6 * q, 71]], '#ffe08a'); } suave(g, [[-30, 81], [-10, 56], [22, 47], [60, 52], [86, 66], [104, 81]], '#c8a878'); suave(g, [[-20, 58], [20, 46], [58, 51], [74, 58], [30, 56]], '#6cb050'); for (let i = 0; i < 12; i++) { const x = -6 + i * 7.4, y = 58 + r() * 8 - Math.sin(i / 11 * 3.14) * 6; rect(g, x, y, 6, 7, '#ffffff'); rect(g, x, y - 1.6, 6, 2, i % 3 ? '#e87a4a' : '#3a80d0'); rect(g, x + 2, y + 2.4, 1.6, 2, '#4a80b0'); } }],
+    circuito: [(g, r) => { for (let i = 0; i < 9; i++) colina(g, i * 71 + 10, 81, 20 + r() * 12, 62, i % 2 ? '#8ac8a0' : '#7abc94'); const x = 410, y = 46; for (let i = 0; i < 12; i++) { const a = i * 0.5236; raya(g, x, y, x + Math.cos(a) * 24, y + Math.sin(a) * 24, '#a8b8d8', 0.7); } g.strokeStyle = '#ffffff'; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, 24, 0, 7); g.stroke(); for (let i = 0; i < 12; i++) oval(g, x + Math.cos(i * 0.5236) * 24, y + Math.sin(i * 0.5236) * 24, 2.4, 2.4, ARCO[i % 6]); linea(g, [[x - 13, 81], [x, y], [x + 13, 81]], '#8898c0', 1.8); }, (g, r) => { for (let i = 0; i < 40; i++) copa(g, r, r() * FW, 78, 7 + r() * 5, '#3f9a4c'); for (const x of [30, 200, 300, 500]) { rect(g, x, 58, 74, 22, '#6a7088'); for (let y = 61; y < 78; y += 3.4) for (let k = 2; k < 72; k += 2.4) if (r() < 0.9) rect(g, x + k, y, 1.6, 1.8, ['#ffd23f', '#e8403a', '#ffffff', '#4a7aff', '#f4c8a0'][r() * 5 | 0]); poli(g, [[x - 3, 54], [x + 77, 54], [x + 74, 58], [x, 58]], x % 4 ? '#e8403a' : '#2f6ae0'); for (let k = 0; k < 4; k++) { rect(g, x + 4 + k * 21, 44, 0.8, 10, '#e8ecf4'); poli(g, [[x + 4.8 + k * 21, 44], [x + 13 + k * 21, 46], [x + 4.8 + k * 21, 48.6]], ARCO[(k + x) % 6]); } } }]
+};
+const cumulo = (g, r, x, y, q, c) => { const L = []; for (let i = 0; i < 7; i++) L.push([x + (i - 3) * q * 0.5, y - Math.sin((i + 0.5) / 7 * 3.14) * q * 0.55, q * (0.42 + r() * 0.2)]); for (const [a, b, w] of L) oval(g, a, b + q * 0.12, w, w * 0.7, c); for (const [a, b, w] of L) oval(g, a, b - q * 0.04, w * 0.92, w * 0.6, '#ffffff'); };
+const fondos = new Map();
+function fondo(t) {
+    let F = fondos.get(t); if (F) return F;
+    const P = TEMAS[t], cielo = pinta(320, FH, (g) => {
+        const r = dado(t.length * 977 + 3); g.fillStyle = vertical(g, 0, FH, ...P.cielo); g.fillRect(0, 0, 320, FH);
+        const sol = (x, y, q, c) => { const h = g.createRadialGradient(x, y, 2, x, y, q * 5); h.addColorStop(0, alfa(c, 0.9)); h.addColorStop(0.25, alfa(c, 0.4)); h.addColorStop(1, alfa(c, 0)); g.fillStyle = h; g.fillRect(0, 0, 320, FH); oval(g, x, y, q, q, '#fffbe4'); };
+        if (P.noche) { for (let i = 0; i < 90; i++) { const q = r() < 0.15 ? 1 : 0.5; rect(g, r() * 320, r() * 54, q, q, alfa('#ffffff', 0.4 + r() * 0.6)); } sol(244, 28, 11, '#ffd8f0'); for (const [a, b, q] of [[-3, -2, 2.4], [4, 3, 2], [-1, 5, 1.6]]) oval(g, 244 + a, 28 + b, q, q, '#e8d0dc'); return; }
+        if (t === 'canon') { sol(96, 50, 13, '#fff0a0'); for (let i = 0; i < 12; i++) oval(g, r() * 320, 14 + r() * 40, 24 + r() * 34, 1.4 + r() * 2, alfa(r() < 0.5 ? '#ff9a7a' : '#ffe8c0', 0.45)); return; }
+        sol(t === 'costa' ? 90 : 250, t === 'costa' ? 34 : 24, 10, '#fff4b0'); for (let i = 0; i < 6; i++) cumulo(g, r, 20 + i * 56 + r() * 20, 26 + r() * 30, 9 + r() * 8, '#c4dcf4');
+        if (t === 'circuito') { oval(g, 150, 22, 22, 7.6, NEGRO); oval(g, 150, 22, 21, 6.8, vertical(g, 15, 29, '#ffffff', '#c8d0e0')); rect(g, 131, 20.4, 38, 3.2, '#e8403a'); letrero(g, 'A FONDO', 150, 22.2, 30, 4, '#ffffff'); poli(g, [[168, 18], [177, 13], [175, 22], [177, 31], [168, 26]], '#e8403a'); rect(g, 145, 28.4, 10, 3, '#4a5068'); }
+        if (t === 'montana') for (const [x, y, q, c] of [[70, 40, 1, '#e8403a'], [130, 24, 0.7, '#ffb01a']]) { oval(g, x, y, 8 * q, 9 * q, NEGRO); g.save(); g.beginPath(); g.ellipse(x, y, 7.2 * q, 8.2 * q, 0, 0, 7); g.clip(); for (let i = 0; i < 5; i++) rect(g, x - 8 * q + i * 3.3 * q, y - 10 * q, 3.3 * q, 20 * q, i % 2 ? '#ffffff' : c); g.restore(); raya(g, x - 3 * q, y + 8 * q, x - 1.4 * q, y + 13 * q, NEGRO, 0.5); raya(g, x + 3 * q, y + 8 * q, x + 1.4 * q, y + 13 * q, NEGRO, 0.5); rect(g, x - 1.8 * q, y + 13 * q, 3.6 * q, 2.6 * q, '#8a5228'); }
+    }, { borde: false, llano: true, ax: 0, ay: 0 });
+    const plano = (f, i) => pinta(FW, FH, (g) => { for (const d of [-FW, 0, FW]) { g.save(); g.translate(d, 0); f(g, dado(t.length * 31 + i * 7 + 1)); g.restore(); } }, { borde: false, ax: 0, ay: 0 });
+    F = { cielo, planos: PLANO[t].map(plano) }; fondos.set(t, F); if (fondos.size > 3) { const [k, v] = fondos.entries().next().value; for (const x of [v.cielo, ...v.planos]) x.width = x.height = 0; fondos.delete(k); } return F;
+}
+/* ---------- PINTAR POR ADELANTADO ----------
+   Pintar un dibujo grande cuesta 1-3 ms (4 veces más en un móvil lento): en plena
+   carrera, un tirón. Lo de la primera etapa se pinta en el menú y en la cuenta atrás, y lo de cada etapa siguiente, de
+   uno en uno desde la mitad de la anterior. calentar(ms) gasta como mucho ese
+   rato (o un dibujo) y no cuenta los que ya estaban */
+let cola = [], hechas = new Set();
+function preparar(tema, tipos, motos) {
+    if (hechas.has(tema)) return; hechas.add(tema);
+    if (motos) { for (let k = 0; k <= 6; k++) for (const s of k ? [-1, 1] : [1]) for (const fr of [0, 1]) cola.push(() => moto('jugador', s * k / 6, fr, false, 1.25, 6)); for (const c of Object.keys(COLORES).slice(2)) for (let n = -9; n <= 3; n++) { const m = Math.exp(n * PASO); for (const q of m > 0.4 ? [0, -0.34, 0.34] : [0]) for (const fr of m > 0.3 ? [0, 1] : [0]) cola.push(() => moto(c, q, fr, false, m)); } }
+    cola.push(() => fondo(tema)); for (const t of new Set(tipos)) for (let v = 0; v < variantes(t); v++) for (let n = 5; n >= -9; n--) cola.push(() => cosa(t, v, Math.exp(n * PASO)));
+}
+function calentar(ms) { const a = performance.now(); while (cola.length && performance.now() - a < ms) { cola.shift()(); } return cola.length; }
+const olvidar = () => { cola = []; hechas.clear(); };
+return { K, nivel, pon, moto, motoCaida, cosa, variantes, mata, portico, TEMAS, fondo, COLORES, ARCO, COSAS, preparar, calentar, olvidar, tictac: () => { tic++; }, peso: () => peso, pinta };
 })();
-if (typeof module !== 'undefined' && module.exports) module.exports = Arte;
 
 </script>
 <script>
-/* ==========================================================
-   MOTO A FONDO — pantalla, mandos, sonido y flujo
-   Motor (física y reglas) en motor-motos.js; la pista en pista.js; dibujos
-   en arte.js. Aquí no se decide nada de la carrera: se pinta lo que hay y
-   se le pasan los mandos.
+/* COMPOSITOR COMÚN: de un estilo y una semilla sale una canción (una lista de
+   notas), siempre la misma para la misma semilla. No suena ni sabe de
+   navegador: la toca comun/orquesta.js y se comprueba en Node. Nació en
+   tirachinas/musica-partida.js, que conserva el suyo.
 
-   La carretera se pinta en un lienzo pequeño (320 × 192) a lo «Hang-On»:
-   cada tramo de la pista se proyecta como un trapecio y las curvas se
-   acumulan tramo a tramo; luego se amplía sin suavizar al lienzo de la
-   pantalla. Textos y marcador van encima, a la resolución de la pantalla.
-   ========================================================== */
+   Un estilo: { escala: semitonos desde la tónica (5, 6 o 7 notas), tonicas:
+   [midi…], bpm: [min, max], pasos: 16 (4/4) o 12 (3/4), lideres, acomp,
+   fondo, baterias, progs: [[grado × 4]…], puente: [[grado × 4]…] } */
+(function (raiz, fabrica) {
+    if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.Compositor = fabrica();
+})(typeof self !== 'undefined' ? self : this, function () {
+    'use strict';
+    function dado(s) { let a = (Math.imul(s | 0, 2654435761) ^ 0x5bd1e995) >>> 0; const f = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; f(); f(); return f; }
+
+    /* Ritmos de la melodía: [cuándo, cuánto], en semicorcheas */
+    const RITMOS = {
+        16: [[[0, 4], [4, 4], [8, 6], [14, 2]], [[0, 3], [3, 3], [6, 2], [8, 8]], [[0, 2], [2, 2], [4, 4], [8, 2], [10, 2], [12, 4]], [[0, 6], [6, 2], [8, 4], [12, 4]], [[2, 2], [4, 2], [6, 4], [10, 2], [12, 4]], [[0, 4], [6, 2], [8, 3], [11, 3], [14, 2]], [[0, 2], [4, 2], [6, 2], [8, 4], [14, 2]]],
+        12: [[[0, 4], [4, 4], [8, 4]], [[0, 8], [8, 4]], [[0, 2], [2, 2], [4, 4], [8, 4]], [[0, 6], [6, 2], [8, 4]], [[0, 4], [4, 2], [6, 2], [8, 2], [10, 2]]]
+    };
+    function componer(E, semilla, antes) {
+        const Z = E.escala.length, TECHO = Math.round(Z * 11 / 7), mod = (g) => ((g % Z) + Z) % Z, r = dado(semilla * 31 + Z), uno = (l) => l[Math.floor(r() * l.length)];
+        /* de los que se notan más (quién canta y qué acordes), nunca los de la partida anterior */
+        const otro = (l, no) => { const q = l.filter(x => JSON.stringify(x) !== JSON.stringify(no)); return uno(q.length ? q : l); };
+        const lider = otro(E.lideres, antes && antes.lider), prog = otro(E.progs, antes && antes.prog), puente = uno(E.puente), tonica = otro(E.tonicas, antes && antes.tonica), acomp = otro(E.acomp, antes && antes.acomp), bateria = otro(E.baterias, antes && antes.bateria);
+        const bpm = Math.round(E.bpm[0] + r() * (E.bpm[1] - E.bpm[0])), N = E.pasos, notas = [];
+        const nota = (g) => tonica + E.escala[mod(g)] + 12 * Math.floor(g / Z);
+        const en = (c, t, i, m, d, v) => notas.push({ t: c * N + t, i, m, d, v });
+        /* ---- melodía: un motivo de dos compases que se repite y se contesta ---- */
+        const anda = (acorde, ritmo, desde, fin) => {
+            const s = []; let g = desde;
+            ritmo.forEach(([t, d], i) => {
+                const fuerte = t % (N === 12 ? 4 : 8) === 0;
+                if (i) g += r() < 0.68 ? (r() < 0.5 ? 1 : -1) : r() < 0.5 ? 2 : -2;
+                if (g > TECHO) g -= 3; if (g < 2) g += 3;
+                if (fuerte) { /* en los tiempos fuertes, nota del acorde más cercana */ let mejor = g, dm = 99; for (let k = 1; k < TECHO + 2; k++) if ([0, 2, 4].includes(mod(k - acorde)) && Math.abs(k - g) < dm) { mejor = k; dm = Math.abs(k - g); } g = mejor; }
+                s.push([t, d, g]);
+            });
+            if (fin !== undefined) { const u = s[s.length - 1]; const oct = Math.round((u[2] - fin) / Z) * Z; u[2] = fin + oct; u[1] = N - u[0]; }
+            return s;
+        };
+        const parte = (acordes, inicio, cierre) => { const a = uno(RITMOS[N]), b = uno(RITMOS[N]), c0 = anda(acordes[0], a, inicio), c1 = anda(acordes[1], b, c0[c0.length - 1][2]), c2 = anda(acordes[2], a, c0[0][2]), c3 = anda(acordes[3], uno(RITMOS[N]).slice(0, 3), c2[c2.length - 1][2], cierre); return [c0, c1, c2, c3]; };
+        const A = parte(prog, 4 + Math.floor(r() * 4), prog[3] + 2), A2 = [A[0], A[1], A[2], anda(prog[3], uno(RITMOS[N]).slice(0, 3), A[2][0][2], prog[3])], B = parte(puente, Z + Math.floor(r() * 3), puente[3] + 4);
+        /* forma: dos compases de entrada, A A' B A' y un respiro sin melodía */
+        const forma = [['e', prog.slice(0, 2), null], ['A', prog, A], ['A', prog, A2], ['B', puente, B], ['A', prog, A2], ['r', prog, null]];
+        let c = 0;
+        for (const [nombre, acordes, mel] of forma) {
+            acordes.forEach((g, k) => {
+                const flojo = nombre === 'e' || nombre === 'r';
+                if (mel) for (const [t, d, x] of mel[k]) en(c, t, lider, nota(x) + (tonica < 54 ? 12 : 0), d * 0.92, t % 8 === 0 ? 1 : 0.8);
+                /* bajo */
+                const b = nota(g) - (nota(g) > 60 ? 24 : 12);
+                if (N === 12) { en(c, 0, 'bajo', b, 4, 1); if (r() < 0.4) en(c, 8, 'bajo', b + (E.escala.includes(((b + 7 - tonica) % 12 + 12) % 12) ? 7 : 0), 3, 0.7); }
+                else for (const [t, q, v] of { oompah: [[0, 0, 1], [8, 7, 0.9]], galope: [[0, 0, 1], [6, 0, 0.7], [8, 0, 0.9], [14, 7, 0.7]], calipso: [[0, 0, 1], [6, 7, 0.8], [12, 0, 0.9]], ostinato: [[0, 0, 1], [3, 0, 0.6], [6, 0, 0.8], [8, 0, 0.9], [11, 0, 0.6], [14, 0, 0.7]] }[acomp] || [[0, 0, 1], [8, 0, 0.8], [12, 7, 0.7]]) en(c, t, 'bajo', b + (q && !E.escala.includes(((b + q - tonica) % 12 + 12) % 12) ? 0 : q), t === 0 ? 5 : 2, v);
+                /* acompañamiento */
+                const tri = [nota(g), nota(g + 2), nota(g + 4)].map(m => (m > 67 ? m - 12 : m)), ac = (t, d, v) => tri.forEach(m => en(c, t, E.fondo, m, d, v * 0.62)), ar = (l, paso, v) => l.forEach((q, i) => en(c, i * paso, E.fondo, tri[q % 3] + (q > 2 ? 12 : 0), paso * 1.5, v));
+                if (N === 12) { if (acomp === 'vals') { ac(4, 3, 0.8); ac(8, 3, 0.7); } else ar([0, 1, 2, 3, 2, 1], 2, 0.6); }
+                else if (acomp === 'rasgueo') { for (const [t, v] of [[4, 1], [7, 0.6], [12, 1], [14, 0.6]]) ac(t, 2, v); }
+                else if (acomp === 'oompah') { ac(4, 2, 1); ac(12, 2, 1); }
+                else if (acomp === 'calipso') { for (const t of [3, 6, 10, 14]) ac(t, 2, 0.85); }
+                else if (acomp === 'galope') { for (const t of [2, 3, 6, 7, 10, 11, 14, 15]) if (t % 2 === 0) ac(t, 1.4, 0.7); else en(c, t, E.fondo, tri[0], 1, 0.4); }
+                else if (acomp === 'ostinato') ar([0, 2, 1, 2, 3, 2, 1, 2], 2, 0.6);
+                else ar([0, 1, 2, 3, 2, 1, 2, 1], 2, 0.62);
+                if (nombre === 'B' || nombre === 'r') tri.forEach(m => en(c, 0, 'colchon', m, N, 0.8));
+                /* batería: floja a la entrada, redoble al cerrar cada parte */
+                const golpe = (l, i, v) => l.forEach(t => { if (t < N) en(c, t, i, 0, 1, v); });
+                const cada = (n, i, v) => { for (let t = 0; t < N; t += n) en(c, t, i, 0, 1, v * (t % (n * 2) ? 0.6 : 1)); };
+                if (N === 12) { if (bateria === 'cascabel') { cada(2, 'cascabel', 0.7); golpe([0], 'bombo', 0.6); } else { golpe([0], 'bombo', 0.6); golpe([4, 8], 'escobilla', 0.8); } }
+                else if (bateria === 'ligera') { golpe([0, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'caja0', 0.7); cada(2, 'plato', 0.5); }
+                else if (bateria === 'palmas') { golpe([0, 6, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'palma', 0.9); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'tren') { golpe([0, 8], 'bombo', 0.8); for (let t = 0; t < N; t++) en(c, t, 'escobilla', 0, 1, t % 4 === 2 ? 0.8 : 0.32); }
+                else if (bateria === 'galope') { golpe([0, 8], 'bombo', 0.9); golpe([2, 3, 6, 7, 10, 11, 14, 15], 'bloque', 0.5); if (!flojo) golpe([4, 12], 'palma', 0.6); }
+                else if (bateria === 'bongos') { golpe([0, 3, 6, 10, 12], 'bongo', 0.8); golpe([4, 7, 14], 'bongo2', 0.7); cada(2, 'maraca', 0.45); golpe([0], 'bombo', 0.6); }
+                else if (bateria === 'clave') { golpe([0, 6, 12], 'bombo', 0.75); golpe(k % 2 ? [4, 8] : [0, 6, 12], 'bloque', 0.8); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'timbales') { golpe([0, 3, 6, 8, 11, 14], 'timbal', 0.85); if (!flojo) golpe([4, 12], 'caja0', 0.7); }
+                else { golpe([0, 8], 'bombo', 0.95); golpe([4, 12, 14], 'caja0', 0.75); cada(4, 'plato', 0.6); }
+                if (!flojo && k === acordes.length - 1 && N === 16) golpe([13, 14, 15], bateria === 'bongos' || bateria === 'clave' ? 'bongo2' : 'caja0', 0.45);
+                c++;
+            });
+        }
+        notas.sort((a, b) => a.t - b.t);
+        return { semilla, nombre: E.nombre, lider, acomp, bateria, prog, tonica, escala: E.escala, bpm, pasos: N, compases: c, total: c * N, segundos: c * N * 15 / bpm, notas };
+    }
+    return { componer };
+});
+
+/* ORQUESTA COMÚN: la mesa de mezclas, las voces (nota y soplo), los
+   instrumentos y la banda que toca lo que escribe comun/compositor.js. Todo
+   se fabrica con osciladores y ruido, sin grabaciones. Necesita EST (el menú
+   estándar), que lleva el contexto y los interruptores de música y efectos.
+   Nació en tirachinas/sonido.js, que conserva la suya.
+
+   Orquesta.nota(S, t, {...}), Orquesta.soplo(S, t, {...})   — S es la mesa
+   Orquesta.efectos({ FX, minimo, siempre })  → sonar(nombre, datos)
+   Orquesta.banda({ estilo(), ritmo() })  → { nueva, arrancar, parar, cancion }
+   Las funciones reciben la mesa para poder tocarlas en un
+   OfflineAudioContext y medir el volumen (medir-sonido.js). */
+const Orquesta = (() => {
+let mesaViva = null;
+const az = (a, b) => a + Math.random() * (b - a);
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function montarMesa(c, salEfectos, salMusica) {
+    const S = { c, activos: 0 }, G = (v, d) => { const g = c.createGain(); g.gain.value = v; if (d) g.connect(d); return g; };
+    /* Un compresor por canal: diez tablas rompiéndose a la vez no saturan */
+    const comp = (d, umbral) => { const k = c.createDynamicsCompressor(); k.threshold.value = umbral; k.ratio.value = 6; k.attack.value = 0.003; k.release.value = 0.16; k.connect(d); return k; };
+    /* Tras el compresor, un tope redondeado: el arranque de una explosión con
+       doce piezas rompiéndose se colaba 3 dB por encima (medido) */
+    const tope = c.createWaveShaper(), cur = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cur[i] = Math.tanh(x * 1.15) / 1.15 * 1.05; } tope.curve = cur; tope.connect(salEfectos);
+    S.efectos = comp(tope, -16);
+    /* La música, por debajo de los efectos: a 1 quedaba 8,6 dB por encima de la de antes */
+    S.musica = comp(G(0.62, salMusica), -18);
+    const n = Math.floor(c.sampleRate * 2); S.ruido = c.createBuffer(1, n, c.sampleRate); const d = S.ruido.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    /* Eco de sala: ruido que se apaga. Uno solo para todo */
+    const l = Math.floor(c.sampleRate * 1.1), ir = c.createBuffer(2, l, c.sampleRate); for (let k = 0; k < 2; k++) { const x = ir.getChannelData(k); let y = 0; for (let i = 0; i < l; i++) { y += ((Math.random() * 2 - 1) - y) * 0.45; x[i] = y * Math.pow(1 - i / l, 3.2); } }
+    const eco = (d2, v) => { const k = c.createConvolver(); k.buffer = ir; const o = G(v, d2); k.connect(o); return k; };
+    S.ecoE = eco(S.efectos, 0.5); S.ecoM = eco(S.musica, 0.4);
+    return S;
+}
+function mesa() {
+    const c = EST.contexto(); if (!c) return null;
+    if (!mesaViva || mesaViva.c !== c) { try { mesaViva = montarMesa(c, EST.audio.busEfectos, EST.audio.busMusica); } catch (e) { return null; } }
+    return mesaViva;
+}
+/* Salida de una voz: volumen, sitio en estéreo y un poco de eco */
+function salida(S, o) {
+    const v = S.c.createGain(), nodos = [v]; let f = v;
+    if (o.pan && S.c.createStereoPanner) { const p = S.c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, o.pan)); v.connect(p); f = p; nodos.push(p); }
+    f.connect(o.bus || S.efectos); if (o.eco) { const e = S.c.createGain(); e.gain.value = o.eco; f.connect(e); e.connect(o.bus && o.bus !== S.efectos ? S.ecoM : S.ecoE); nodos.push(e); }
+    return { v, nodos };
+}
+/* Desconectar al acabar: los nodos colgados se comen la memoria en una partida larga */
+/* Se guardan hasta que acaban: si no, Chrome puede recoger una nota antes de
+   que avise y el contador se queda alto para siempre (con 70 calla efectos) */
+const vivas = new Set();
+const limpiar = (S, src, nodos) => { S.activos++; vivas.add(src); src.onended = () => { S.activos--; vivas.delete(src); try { src.disconnect(); nodos.forEach(n => n.disconnect()); } catch (e) {} }; };
+function curva(g, t, a, d, v) { g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(v, t + a); g.exponentialRampToValueAtTime(0.0001, t + Math.max(a + 0.01, d)); }
+/* nota: { f, f2, d, o: onda, v, a: ataque, fil: [desde, hasta], vib: [Hz, cuánto], pan, eco, bus } */
+function nota(S, t, o) {
+    try {
+        const x = S.c.createOscillator(), s = salida(S, o); x.type = o.o || 'sine'; x.frequency.setValueAtTime(Math.max(20, o.f), t); if (o.f2) x.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t + (o.df || o.d));
+        curva(s.v.gain, t, o.a || 0.004, o.d, o.v);
+        if (o.fil) { const f = S.c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = o.q || 0.8; f.frequency.setValueAtTime(o.fil[0], t); f.frequency.exponentialRampToValueAtTime(Math.max(40, o.fil[1]), t + o.d); x.connect(f); f.connect(s.v); s.nodos.push(f); } else x.connect(s.v);
+        if (o.vib) { const l = S.c.createOscillator(), g = S.c.createGain(); l.frequency.value = o.vib[0]; g.gain.value = o.f * o.vib[1]; l.connect(g); g.connect(x.frequency); l.start(t); l.stop(t + o.d + 0.03); s.nodos.push(l, g); }
+        limpiar(S, x, s.nodos); x.start(t); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+/* soplo: ruido filtrado { tipo, f, f2, q, d, v, a, pan, eco, bus } */
+function soplo(S, t, o) {
+    try {
+        const x = S.c.createBufferSource(), f = S.c.createBiquadFilter(), s = salida(S, o); x.buffer = S.ruido; x.loop = true; f.type = o.tipo || 'bandpass'; f.Q.value = o.q || 1; f.frequency.setValueAtTime(o.f, t); if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.d);
+        curva(s.v.gain, t, o.a || 0.002, o.d, o.v); x.connect(f); f.connect(s.v); s.nodos.push(f); limpiar(S, x, s.nodos); x.start(t, Math.random() * 1.9); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+
+const TOCA = {
+    punteo(S, t, f, d, v, b) { nota(S, t, { f, d: 0.42, o: 'triangle', v: v * 0.15, fil: [f * 9, f * 1.6], bus: b, a: 0.003 }); nota(S, t, { f: f * 2, d: 0.13, v: v * 0.045, bus: b }); },
+    guitarra(S, t, f, d, v, b) { nota(S, t, { f, d: Math.max(0.3, d * 1.3), o: 'sawtooth', v: v * 0.1, fil: [f * 7, f * 1.3], bus: b, a: 0.003, eco: 0.18 }); nota(S, t, { f: f * 1.004, d: 0.25, o: 'triangle', v: v * 0.07, bus: b }); },
+    marimba(S, t, f, d, v, b) { nota(S, t, { f, d: 0.38, v: v * 0.2, bus: b, a: 0.002, eco: 0.15 }); nota(S, t, { f: f * 3.93, d: 0.07, v: v * 0.05, bus: b, a: 0.002 }); },
+    campana(S, t, f, d, v, b) { for (const [k, q, l] of [[1, 0.12, 1], [2.76, 0.03, 0.4], [5.4, 0.012, 0.18]]) nota(S, t, { f: f * k, d: 0.95 * l, v: v * q, bus: b, a: 0.002, eco: 0.35 }); },
+    caja(S, t, f, d, v, b) { nota(S, t, { f: f * 2, d: 0.6, v: v * 0.085, bus: b, a: 0.002, eco: 0.35 }); nota(S, t, { f: f * 6.1, d: 0.12, v: v * 0.016, bus: b }); nota(S, t, { f, d: 0.35, o: 'triangle', v: v * 0.05, bus: b }); },
+    acero(S, t, f, d, v, b) { nota(S, t, { f: f * 1.012, f2: f, df: 0.05, d: 0.5, v: v * 0.15, bus: b, a: 0.004, eco: 0.25 }); nota(S, t, { f: f * 2.003, d: 0.34, v: v * 0.07, bus: b }); nota(S, t, { f: f * 3.01, d: 0.16, v: v * 0.028, bus: b }); },
+    flauta(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, v: v * 0.15, bus: b, a: 0.045, vib: [5.2, 0.007], eco: 0.3 }); nota(S, t, { f: f * 2, d, v: v * 0.022, bus: b, a: 0.04 }); soplo(S, t, { f: f * 2, q: 4, d: 0.08, v: v * 0.05, a: 0.02, bus: b }); },
+    silbido(S, t, f, d, v, b) { nota(S, t, { f: f * 1.94, f2: f * 2, df: 0.05, d: d + 0.06, v: v * 0.085, bus: b, a: 0.03, vib: [5.8, 0.009], eco: 0.35 }); },
+    acordeon(S, t, f, d, v, b) { for (const k of [0.996, 1.005]) nota(S, t, { f: f * k, d: d + 0.05, o: 'square', v: v * 0.04, fil: [f * 5, f * 4], bus: b, a: 0.03 }); },
+    metal(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.05, o: 'sawtooth', v: v * 0.085, fil: [f * 6, f * 2], bus: b, a: 0.025, vib: [5, 0.005], eco: 0.22 }); nota(S, t, { f: f * 0.5, d, o: 'triangle', v: v * 0.05, bus: b, a: 0.02 }); },
+    bajo(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, o: 'triangle', v: v * 0.25, bus: b, a: 0.006, fil: [900, 260] }); nota(S, t, { f, d: d * 0.8, v: v * 0.12, bus: b }); },
+    colchon(S, t, f, d, v, b) { nota(S, t, { f, d: d * 1.15, o: 'triangle', v: v * 0.032, bus: b, a: d * 0.35, eco: 0.4 }); },
+    bombo(S, t, f, d, v, b) { nota(S, t, { f: 128, f2: 44, df: 0.09, d: 0.2, v: v * 0.38, bus: b, a: 0.002 }); },
+    timbal(S, t, f, d, v, b) { nota(S, t, { f: 118, f2: 70, df: 0.12, d: 0.32, v: v * 0.3, bus: b, a: 0.002, eco: 0.25 }); soplo(S, t, { tipo: 'lowpass', f: 700, d: 0.05, v: v * 0.1, bus: b }); },
+    caja0(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 1500, d: 0.11, v: v * 0.13, bus: b }); nota(S, t, { f: 210, f2: 140, d: 0.07, o: 'triangle', v: v * 0.11, bus: b }); },
+    plato(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 7200, d: 0.045, v: v * 0.07, bus: b }); },
+    maraca(S, t, f, d, v, b) { soplo(S, t, { f: 5600, q: 1.4, d: 0.05, v: v * 0.09, a: 0.012, bus: b }); },
+    escobilla(S, t, f, d, v, b) { soplo(S, t, { f: 3200, q: 0.7, d: 0.09, v: v * 0.09, a: 0.016, bus: b }); },
+    palma(S, t, f, d, v, b) { for (const q of [0, 0.011, 0.023]) soplo(S, t + q, { f: 1350, q: 1.3, d: q ? 0.09 : 0.02, v: v * 0.17, bus: b, eco: 0.2 }); },
+    bloque(S, t, f, d, v, b) { nota(S, t, { f: 980, f2: 900, d: 0.05, v: v * 0.1, bus: b, a: 0.001 }); },
+    bongo(S, t, f, d, v, b) { nota(S, t, { f: 235, f2: 185, d: 0.12, v: v * 0.19, bus: b, a: 0.002 }); },
+    bongo2(S, t, f, d, v, b) { nota(S, t, { f: 345, f2: 290, d: 0.09, v: v * 0.16, bus: b, a: 0.002 }); },
+    cascabel(S, t, f, d, v, b) { for (const k of [5200, 6900, 8300]) nota(S, t, { f: k * az(0.98, 1.02), d: 0.08, v: v * 0.014, bus: b }); }
+};
+/* ---------- EFECTOS ----------
+   minimo: ms entre dos iguales; siempre: los que suenan aunque haya mucho lío */
+function efectos(cfg) {
+    const ultimo = {}, sonados = [];
+    const sonar = (que, d) => {
+        d = d || {}; const f = cfg.FX[que]; if (!f) return;
+        const ahora = performance.now(), m = (cfg.minimo || {})[que]; if (m && (ultimo[que] || -1e9) + m > ahora) return;
+        ultimo[que] = ahora; sonados.push(que); if (sonados.length > 200) sonados.shift();   // también en silencio: lo miran las pruebas
+        if (!EST.audio.efectos) return;
+        const S = mesa(); if (!S || (S.activos > 70 && !(cfg.siempre || []).includes(que))) return;
+        f(S, S.c.currentTime + 0.004, d);
+    };
+    sonar.sonados = sonados; return sonar;
+}
+/* Fondo continuo muy flojo: [tipo de filtro, Hz, Q, volumen, Hz del vaivén] */
+function aire() {
+    let a = null;
+    return {
+        suena: () => !!a,
+        para() { if (!a) return; const { S, x, l, g } = a, c = S.c; a = null; try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setTargetAtTime(0, c.currentTime, 0.12); x.stop(c.currentTime + 0.7); l.stop(c.currentTime + 0.7); } catch (e) {} },
+        pon(def) {
+            if (a || !EST.audio.efectos) return; const S = mesa(); if (!S) return;
+            try {
+                const c = S.c, [tipo, f, q, v, lento] = def, x = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain(), lf = c.createGain(), t = c.currentTime;
+                x.buffer = S.ruido; x.loop = true; b.type = tipo; b.frequency.value = f; b.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.5); l.frequency.value = lento * az(0.85, 1.15); lg.gain.value = v * 0.6; lf.gain.value = f * 0.35;
+                l.connect(lg); lg.connect(g.gain); l.connect(lf); lf.connect(b.frequency); x.connect(b); b.connect(g); g.connect(S.efectos); x.onended = () => { try { [x, b, g, l, lg, lf].forEach(n => n.disconnect()); } catch (e) {} }; x.start(t); l.start(t); a = { S, x, l, g };
+            } catch (e) {}
+        }
+    };
+}
+/* ---------- LA BANDA ----------
+   Un solo temporizador. Solo despierta a mirar: las notas van con la hora del
+   reloj de audio, que no se desvía aunque el juego vaya cargado. Al acabar una
+   vuelta compone otra con el mismo estilo: no se repite ni dentro de la partida */
+const semillaNueva = () => 1 + Math.floor(Math.random() * 2147483000);
+function banda(cfg) {
+    let k = null, timer = null, ultima = null;
+    const callar = () => { if (!k || !k.g) return; const g = k.g, c = k.S.c; k.g = null; try { g.gain.setTargetAtTime(0, c.currentTime, 0.09); setTimeout(() => { try { g.disconnect(); } catch (e) {} }, 1800); } catch (e) {} };
+    const quieto = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+    function vuelta() {
+        timer = null; if (!k || !k.g || !EST.audio.musica) return;
+        const c = k.S.c, ahora = c.currentTime, C = k.c, paso = 15 / (C.bpm * (cfg.ritmo ? cfg.ritmo() : 1));
+        if (k.inicio === null) k.inicio = ahora + 0.1 - (k.i < C.notas.length ? C.notas[k.i].t * paso : 0);
+        else if (k.paso !== paso) k.inicio = ahora - (ahora - k.inicio) / k.paso * paso;   // cambia la velocidad sin saltar de compás
+        k.paso = paso;
+        while (k.i < C.notas.length) {
+            const n = C.notas[k.i], t = k.inicio + n.t * paso; if (t > ahora + 0.22) break;
+            k.i++; if (t < ahora - 0.05) continue;   // el móvil se durmió: lo pasado no se toca de golpe
+            TOCA[n.i](k.S, Math.max(ahora, t + az(0, 0.006)), hz(n.m), n.d * paso, n.v * az(0.88, 1), k.g);
+        }
+        if (k.i >= C.notas.length && ahora > k.inicio + C.total * paso - 0.25) { k.inicio += C.total * paso; k.c = Compositor.componer(cfg.estilo(), semillaNueva(), null); k.i = 0; ultima = k.c; }
+        timer = setTimeout(vuelta, 40);
+    }
+    return {
+        nueva() { callar(); k = { c: Compositor.componer(cfg.estilo(), semillaNueva(), ultima), i: 0, inicio: null, paso: 0, g: null }; ultima = k.c; },
+        arrancar() { if (timer !== null || !EST.audio.musica) return; const S = mesa(); if (!S) return; if (!k) this.nueva(); callar(); k.S = S; k.g = S.c.createGain(); k.g.connect(S.musica); k.inicio = null; vuelta(); },
+        parar() { quieto(); callar(); },
+        cancion: () => k && k.c
+    };
+}
+return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voces: () => (mesaViva ? mesaViva.activos : 0) };
+})();
+
+/* La música de cada etapa. La compone comun/compositor.js */
+(function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.EstilosMotos = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
+    const MAYOR = [0, 2, 4, 5, 7, 9, 11], MIXO = [0, 2, 4, 5, 7, 9, 10], DOR = [0, 2, 3, 5, 7, 9, 10], MENOR = [0, 2, 3, 5, 7, 8, 10], FRIG = [0, 1, 4, 5, 7, 8, 10];
+    const P = [[0, 5, 3, 4], [0, 3, 5, 4], [0, 4, 5, 3], [0, 0, 3, 4]], B = [[3, 4, 0, 5], [5, 3, 0, 4], [3, 4, 5, 4]], E = (nombre, escala, tonicas, bpm, lideres, acomp, fondo, baterias, progs, puente) => ({ nombre, escala, tonicas, bpm, pasos: 16, lideres, acomp, fondo, baterias, progs, puente });
+    return {
+        montana: E('Montaña', MAYOR, [57, 60, 62, 64], [150, 164], ['guitarra', 'metal', 'silbido'], ['galope', 'rasgueo', 'ostinato'], 'guitarra', ['tren', 'palmas', 'galope'], P, B),
+        canon: E('Cañón', FRIG, [50, 52, 53, 55], [148, 162], ['guitarra', 'silbido', 'metal'], ['galope', 'rasgueo'], 'guitarra', ['galope', 'timbales', 'palmas'], [[0, 1, 0, 1], [0, 0, 1, 0], [0, 3, 1, 0], [0, 6, 1, 0]], [[3, 0, 1, 0], [5, 3, 1, 1], [3, 3, 1, 0]]),
+        ciudad: E('Ciudad', DOR, [50, 52, 55, 57], [146, 160], ['caja', 'campana', 'guitarra'], ['ostinato', 'arpegio'], 'punteo', ['tren', 'marcha', 'ligera'], [[0, 3, 0, 6], [0, 6, 3, 0], [0, 2, 3, 6], [0, 5, 3, 4]], [[2, 6, 3, 4], [3, 3, 2, 4], [5, 6, 3, 4]]),
+        costa: E('Costa', MIXO, [55, 57, 60, 62], [148, 162], ['acero', 'metal', 'guitarra'], ['calipso', 'rasgueo', 'arpegio'], 'marimba', ['clave', 'bongos', 'palmas'], [[0, 6, 3, 0], [0, 3, 6, 0], [0, 0, 6, 3], [0, 4, 3, 0]], [[3, 0, 6, 0], [5, 3, 6, 0], [3, 6, 3, 0]]),
+        circuito: E('Circuito', MENOR, [50, 52, 53, 57], [158, 172], ['metal', 'guitarra', 'caja'], ['ostinato', 'galope'], 'guitarra', ['marcha', 'tren', 'timbales'], [[0, 5, 6, 0], [0, 3, 5, 4], [0, 6, 5, 4], [0, 2, 5, 6]], [[5, 6, 0, 0], [3, 0, 5, 4], [5, 2, 6, 4]])
+    };
+});
+
 'use strict';
+/* Lo que usan todos los módulos del juego y hace falta antes que ellos */
 const $ = (id) => document.getElementById(id);
 const canvas = $('gameCanvas');
 const ctx = canvas.getContext('2d');
 const W = 320, H = 192;
-const buf = Arte.lienzo(W, H), bctx = buf.getContext('2d');
 const { PISTA, SEG, ANCHO, ETAPAS, VMAX, VBAJA, KMH } = Moto;
+const poco = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+/* ==========================================================
+   DIBUJO: la carretera en un lienzo de 640 × 384 (K = 2 por unidad) que se
+   amplía sin suavizar; marcador y textos, encima, a la resolución de la
+   pantalla. Las cuentas van en unidades de 320 × 192, como siempre.
+   ========================================================== */
+const K = Arte.K, buf = document.createElement('canvas'); buf.width = W * K; buf.height = H * K;
+const g = buf.getContext('2d', { alpha: false }); g.imageSmoothingEnabled = false;
+const almacen = Pinceles.almacen(40), px = (v) => Math.round(v * K) / K;
+const luz = (col) => almacen.pide('luz' + col, 32, 32, 1, (c) => { const q = c.createRadialGradient(0, 0, 0, 0, 0, 16); q.addColorStop(0, Pinceles.alfa(col, 0.8)); q.addColorStop(0.35, Pinceles.alfa(col, 0.3)); q.addColorStop(1, Pinceles.alfa(col, 0)); c.fillStyle = q; c.fillRect(-16, -16, 32, 32); });
+const brilla = (col, x, y, r, a) => { g.globalCompositeOperation = 'lighter'; g.globalAlpha = a === undefined ? 1 : a; g.drawImage(luz(col).c, x - r, y - r, r * 2, r * 2); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; };
+/* siempre el mismo azar para el mismo tramo: el suelo no baila */
+const suerte = (i, k) => { let t = Math.imul(i * 7919 + k * 104729 + 13, 0x9E3779B1); t ^= t >>> 15; t = Math.imul(t, 0x85EBCA6B); return ((t ^ (t >>> 13)) >>> 0) / 4294967296; };
 
 /* ---------- LA CÁMARA ----------
    HY: el horizonte. La cámara va PZ unidades por detrás de la moto y a
@@ -3711,8 +4144,349 @@ const PY = Math.round(HY + ESC_P * CAM_H * YK);
 /* Las motos, un 25 % más grandes que su sitio de choque (ANCHO_MOTO): se
    ven bien y rozar de lejos no castiga (con la palanca digital, se afina
    menos) */
-const MOTO_K = 1.25;
+const MOTO_K = 1.25, COSA_K = 2.2;
+const NT = PISTA.curva.length;
+const curvaDe = (i) => (i < 0 || i >= NT ? 0 : PISTA.curva[i]);
+const temaDe = (i) => Arte.TEMAS[ETAPAS[PISTA.tema[Math.max(0, Math.min(NT - 1, i))]].tema];
+const segs = [];               // la proyección de cada tramo visible (n → datos)
+const LINEAS = new Set([3, ...PISTA.etapas.map(et => et.hasta / SEG - 1)]);
+let base = 0;
+/* Proyecta los tramos visibles. Las curvas: cada tramo se desplaza lo que
+   acumula la curva de los anteriores (dx crece con la curva, x con dx),
+   así una curva cerrada dobla la carretera cada vez más hacia el fondo. */
+function proyectar() {
+    const camZ = e.z - PZ, camX = e.x * ANCHO;
+    base = Math.floor(camZ / SEG);
+    const pct = (camZ - base * SEG) / SEG;
+    let x = 0, dx = -curvaDe(base) * pct * CK;
+    segs.length = 0;
+    for (let n = 0; n < DIBUJAR; n++) {
+        const i = base + n;
+        const z1 = Math.max(30, i * SEG - camZ), z2 = Math.max(31, (i + 1) * SEG - camZ);
+        const s1 = D / z1, s2 = D / z2;
+        segs.push({ i, s1, s2,
+            x1: W / 2 - s1 * (camX - x) * XK, x2: W / 2 - s2 * (camX - x - dx) * XK,
+            y1: HY + s1 * CAM_H * YK, y2: HY + s2 * CAM_H * YK,
+            w1: s1 * ANCHO * XK, w2: s2 * ANCHO * XK });
+        x += dx; dx += curvaDe(i) * CK;
+    }
+}
+/* Dónde cae en pantalla un punto de la pista (z absoluta, x de carretera) */
+function enPantalla(z, xr) {
+    const q = z / SEG, n = Math.floor(q) - base;
+    if (n < 0 || n >= segs.length) return null;
+    const p = segs[n], f = q - Math.floor(q);
+    const s = p.s1 + (p.s2 - p.s1) * f, w = p.w1 + (p.w2 - p.w1) * f;
+    return { X: p.x1 + (p.x2 - p.x1) * f + xr * w, Y: p.y1 + (p.y2 - p.y1) * f, s, w };
+}
+/* ---------- CIELO: quieto; los dos planos giran con las curvas ---------- */
+function pintarCielo() {
+    const poner = (tema, a) => {
+        const F = Arte.fondo(tema); g.globalAlpha = a; g.drawImage(F.cielo, 0, HY - 80, W, 80);
+        F.planos.forEach((q, i) => { const x = -px((((fondoX * [0.45, 1][i]) % 640) + 640) % 640); g.drawImage(q, x, HY - 80, 640, 80); if (x + 640 < W) g.drawImage(q, x + 640, HY - 80, 640, 80); }); g.globalAlpha = 1;
+    };
+    poner(ETAPAS[e.etapa].tema, 1); if (fondoAntes) poner(fondoAntes.tema, Math.max(0, 1 - fondoAntes.t / 1.5));
+    if (!poco) volando(ETAPAS[e.etapa].tema);
+}
+/* pájaros lejanos: águilas, buitres en círculo, gaviotas */
+function volando(tema) {
+    const n = { montana: 2, canon: 3, costa: 5 }[tema]; if (!n) return; g.strokeStyle = tema === 'costa' ? '#ffffff' : '#3a2a3a'; g.lineWidth = 0.8;
+    for (let i = 0; i < n; i++) { const a = reloj * (0.3 + i * 0.05) + i * 2.1, x = tema === 'canon' ? 230 + Math.cos(a) * (16 + i * 5) : ((i * 90 + reloj * (6 + i * 2)) % 360) - 20, y = tema === 'canon' ? 24 + Math.sin(a) * 5 + i * 3 : 16 + i * 7 + Math.sin(a) * 4, b = Math.sin(reloj * 7 + i * 2) * 1.6; g.beginPath(); g.moveTo(px(x - 3), px(y - b)); g.lineTo(px(x), px(y)); g.lineTo(px(x + 3), px(y - b)); g.stroke(); }
+}
 
+/* ---------- LA CARRETERA ----------
+   y en píxeles enteros: con y fraccionarias, el borde suavizado de dos
+   tramos seguidos dejaba una raya fina entre ellos */
+function trapecio(x1, y1, w1, x2, y2, w2, col) { g.fillStyle = col; g.beginPath(); g.moveTo(x1 - w1, y1); g.lineTo(x1 + w1, y1); g.lineTo(x2 + w2, y2); g.lineTo(x2 - w2, y2); g.closePath(); g.fill(); }
+const bruma = (col) => almacen.pide('bruma' + col, 8, 18, 1, (c) => { const q = c.createLinearGradient(0, -9, 0, 9); q.addColorStop(0, Pinceles.alfa(col, 0.6)); q.addColorStop(1, Pinceles.alfa(col, 0)); c.fillStyle = q; c.fillRect(-4, -9, 8, 18); });
+function pintarCarretera() {
+    let fondoY = HY;
+    for (let n = segs.length - 1; n >= 0; n--) {
+        const p = segs[n], y1 = px(Math.min(H + 40, p.y1)), y2 = px(p.y2); if (y2 >= H || y1 <= y2) continue; if (n === segs.length - 1) fondoY = y2;
+        const i = p.i, T = temaDe(i), alt = ((Math.floor(i / 3) % 2) + 2) % 2, cerca = p.w2 > 5, F = (f, w, col) => trapecio(p.x1 + f * p.w1, y1, p.w1 * w, p.x2 + f * p.w2, y2, p.w2 * w, col);
+        g.fillStyle = T.hierba[alt]; g.fillRect(0, y2, W, y1 - y2);
+        if (T.mar) { const m = 4.2 + Math.sin(i * 0.05) * 0.5, m2 = 4.2 + Math.sin((i + 1) * 0.05) * 0.5, o = Math.sin(reloj * 1.6 + i * 0.3) * 0.12; for (const [d, c] of [[-0.34 + o, '#f8f0d4'], [o * 0.5, '#ffffff'], [0.22, T.mar[alt]]]) { g.fillStyle = c; g.beginPath(); g.moveTo(p.x1 + (m + d) * p.w1, y1); g.lineTo(W + 400, y1); g.lineTo(W + 400, y2); g.lineTo(p.x2 + (m2 + d) * p.w2, y2); g.fill(); } if (n < 60 && suerte(i, 9) < 0.5) { const x = p.x2 + (m + 0.7 + suerte(i, 8) * 5) * p.w2; g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(px(x), y2, p.w2 * 0.3, Math.max(0.5, (y1 - y2) * 0.2)); } }
+        F(0, 1.34, T.arcen[alt]); F(0, 1.12, T.borde[alt]); F(0, 1, T.asfalto[alt]);
+        if (!cerca) continue;
+        /* rodadas más oscuras, parches y frenazos */
+        F(-0.36, 0.12, 'rgba(20,16,34,0.09)'); F(0.36, 0.12, 'rgba(20,16,34,0.09)');
+        const h = Math.floor(i / 9); if (suerte(h, 1) < 0.16) F(suerte(h, 2) * 1.3 - 0.65, 0.13 + suerte(h, 3) * 0.12, 'rgba(20,16,34,0.13)');
+        const c = curvaDe(i + 14); if (Math.abs(c) > 1.6 && Math.abs(c) > Math.abs(curvaDe(i)) + 0.4) for (const f of [-0.3, 0.02, 0.4]) F(f + (i % 25) * 0.004 * Math.sign(c), 0.012, 'rgba(12,8,20,0.4)');
+        F(-0.965, 0.012, T.raya); F(0.965, 0.012, T.raya);
+        if (alt === 0) for (const f of [-0.54, -0.18, 0.18, 0.54]) F(f, 0.014, T.raya);
+        /* grano: piedrecitas que corren hacia ti */
+        if (n < 34) for (let k = 0; k < 3; k++) { const f = suerte(i, k + 20) * 1.9 - 0.95, q = p.w2 * 0.012; g.fillStyle = k ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.22)'; g.fillRect(px(p.x2 + f * p.w2), px(y2 + (y1 - y2) * suerte(i, k + 30)), Math.max(0.5, q), Math.max(0.5, q * 0.4)); }
+        /* la línea de salida y la de cada control, a cuadros */
+        if (LINEAS.has(i)) for (let j = 0; j < 2; j++) for (let k = 0; k < 16; k++) { g.fillStyle = (k + j) % 2 ? '#141018' : '#ffffff'; const ya = px(y1 + (y2 - y1) * j / 2), yb = px(y1 + (y2 - y1) * (j + 1) / 2), en = (f, q) => { const x = p.x1 + (p.x2 - p.x1) * q, w = p.w1 + (p.w2 - p.w1) * q; return x - w + f * w / 8; }; g.beginPath(); g.moveTo(en(k, j / 2), ya); g.lineTo(en(k + 1, j / 2), ya); g.lineTo(en(k + 1, (j + 1) / 2), yb); g.lineTo(en(k, (j + 1) / 2), yb); g.fill(); }
+        const tema = ETAPAS[PISTA.tema[Math.max(0, Math.min(NT - 1, i))]].tema;
+        if (T.noche) { if (i % 4 === 0) for (const s of [-1, 1]) { const x = p.x2 + s * 1.09 * p.w2, r = Math.max(0.5, p.w2 * 0.022); g.fillStyle = '#ffb02a'; g.fillRect(px(x - r / 2), px(y2 - r / 2), r, r); if (n < 40) brilla('#ffa02a', x, y2, r * 5, 0.5); } }
+        else if (n < 70) for (let k = 0; k < 2; k++) { const u = suerte(i, k + 40); if (u > 0.42) continue; const f = (k ? 1 : -1) * (1.42 + suerte(i, k + 50) * 2.4), x = p.x2 + f * p.w2; if (x < -20 || x > W + 20) continue; const s = Arte.mata(tema, Math.floor(u * 7.1), p.s2 / ESC_P * 1.1); if (s) Arte.pon(g, s, x, y2 + 0.5); }
+    }
+    const T = Arte.TEMAS[ETAPAS[e.etapa].tema]; g.drawImage(bruma(T.bruma).c, -4, fondoY - 1, W + 8, 16);
+}
+const sombraEn = (x, y, r) => { g.fillStyle = 'rgba(10,6,24,0.34)'; g.beginPath(); g.ellipse(px(x), px(y), r, Math.max(0.5, r * 0.2), 0, 0, 7); g.fill(); };
+/* Las cosas de la pista, las motos, el fantasma y el otro móvil: de lejos
+   a cerca, para que lo cercano tape a lo lejano */
+function pintarCosas() {
+    const lista = [], camZ = e.z - PZ, noche = !!Arte.TEMAS[ETAPAS[e.etapa].tema].noche;
+    for (const o of Moto._.objetosEntre(Math.max(0, base + 1), base + DIBUJAR - 1)) lista.push({ z: o.seg * SEG, x: o.x, cosa: o.tipo, v: o.seg });
+    for (const r of Moto._.rivalesCerca(e, -PZ + 60, DIBUJAR * SEG - SEG)) lista.push({ z: r.z, x: r.x, moto: r.color, inclina: r.inclina });
+    const fa = fantasmaAhora();
+    if (fa && fa.z - camZ > 60) lista.push({ z: fa.z, x: fa.x, moto: 'jugador', alfa: 0.4, fantasma: true });
+    if (red && red.otro) {
+        const o = otroAhora();
+        if (o.z - camZ > 60) lista.push({ z: o.z, x: o.x, moto: 'otro', inclina: o.i, caido: o.c, etiqueta: true });
+    }
+    lista.push({ z: e.z, yo: true });
+    lista.sort((a, b) => b.z - a.z);
+    for (const s of lista) {
+        if (s.yo) { pintarJugador(noche); continue; }
+        /* lo que ya pasa por debajo de la cámara no se pinta: saldría
+           enorme tapando la pantalla un fotograma */
+        if (s.z - camZ < 250) continue;
+        const p = enPantalla(s.z, s.x);
+        if (!p || p.Y < HY - 2) continue;
+        const m = p.s / ESC_P;
+        if (s.cosa) {
+            if (s.cosa === 'control' || s.cosa === 'meta' || s.cosa === 'salida') {
+                const q = 2.3 * p.w / 200; if (q * 74 < 2) continue; Arte.pon(g, Arte.portico(s.cosa, q), p.X, p.Y);
+                if (s.cosa === 'salida' && e.estado === 'cuenta') luces(p.X, p.Y, q);
+                continue;
+            }
+            const q = m * COSA_K, C = Arte.COSAS[s.cosa] || Arte.COSAS.pino, w = C[0] * q;
+            if (w < 1 || p.X + w / 2 < 0 || p.X - w / 2 > W) continue;
+            const v = s.v % Arte.variantes(s.cosa), far = s.cosa === 'farola' ? (s.x < 0 ? 0 : 1) : v; if (w > 5) sombraEn(p.X, p.Y, w * 0.4);
+            Arte.pon(g, Arte.cosa(s.cosa, far, q), p.X, p.Y);
+            if (s.cosa === 'farola' && w > 2) { const x = p.X + (s.x < 0 ? 8 : -8) * q; brilla('#fff0a0', x, p.Y - 62 * q, 12 * q, 0.9); g.save(); g.translate(x, p.Y); g.scale(1, 0.24); brilla('#ffd890', 0, 0, 34 * q, 0.42); g.restore(); }
+            else if (s.cosa === 'semaforo') brilla('#4aff7a', p.X, p.Y - 33 * q, 9 * q, 0.7);
+            else if (s.cosa === 'faro') brilla('#fff0a0', p.X, p.Y - 63 * q, (12 + 5 * Math.sin(reloj * 3)) * q, 0.7);
+            else if (s.cosa === 'grada' && w > 14 && !poco) for (let k = 0; k < 3; k++) { const u = suerte(Math.floor(reloj * 9) + s.v, k); if (u < 0.3) brilla('#ffffff', p.X + (suerte(Math.floor(reloj * 9), k + 5) - 0.5) * 66 * q, p.Y - (6 + u * 60) * q, 5 * q, 1); }
+        } else {
+            const q = m * MOTO_K, w = 28 * q; if (w < 1 || p.X + w / 2 < 0 || p.X - w / 2 > W) continue;
+            if (s.alfa) g.globalAlpha = s.alfa; else sombraEn(p.X, p.Y, w * 0.45);
+            Arte.pon(g, s.caido ? Arte.motoCaida(s.moto, Math.floor(reloj * 8) % 2, q) : Arte.moto(s.moto, Math.max(-1, Math.min(1, s.inclina || 0)), Math.floor(reloj * 12) % 2, false, q), p.X, p.Y); g.globalAlpha = 1;
+            if (noche && !s.caido && w > 1.5) brilla('#ff3a2a', p.X, p.Y - 16 * q, 9 * q, 0.75);
+            if (s.etiqueta && w > 6) { const Y = p.Y - 40 * q + Math.sin(reloj * 5); for (const [o, c] of [[1, '#14121c'], [0, '#3fe0ff']]) { g.fillStyle = c; g.beginPath(); g.moveTo(p.X - 3.4 - o, Y - 4 - o); g.lineTo(p.X + 3.4 + o, Y - 4 - o); g.lineTo(p.X, Y + 1 + o); g.fill(); } }
+        }
+    }
+}
+/* El semáforo de la salida, en el pórtico: se encienden de uno en uno */
+function luces(x, y, q) { const n = Math.ceil(e.cuenta); for (let i = 0; i < 3; i++) if (i < 4 - n) for (const s of [-1, 1]) { const X = x + s * 81 * q, Y = y - (41 - i * 9) * q; g.fillStyle = '#ff3a3a'; g.beginPath(); g.arc(X, Y, 4 * q, 0, 7); g.fill(); g.fillStyle = '#ffd0c0'; g.beginPath(); g.arc(X - q, Y - q, 1.3 * q, 0, 7); g.fill(); brilla('#ff4a3a', X, Y, 13 * q, 0.9); } }
+let llamaEn = -9, frenando = false;
+function pintarJugador(noche) {
+    const x = W / 2, anda = e.vel > 1; let y = PY;
+    if (e.cuneta && anda) y += Math.round(Math.sin(reloj * 50)); else if (e.vel > 200 * KMH && !poco) y += Math.sin(reloj * 70) * 0.25;
+    /* la luz del faro sobre el asfalto: dos manchas que siguen la curva */
+    if (noche && e.caida <= 0) for (const [n, rx, ry, al] of [[7, 74, 26, 0.5], [14, 40, 12, 0.45]]) { const p = segs[n]; if (!p) continue; g.save(); g.translate(p.x1 + e.x * p.w1, p.y1); g.scale(rx / 40, ry / 40); brilla('#fff0c0', 0, 0, 40, al); g.restore(); }
+    if (e.caida > 0) { sombraEn(x, y, 24); Arte.pon(g, Arte.motoCaida('jugador', e.vel > 1 ? Math.floor(reloj * 9) % 2 : 0, MOTO_K), x + Math.sin(e.caida * 9) * 3, y); return; }
+    if (e.inv > 0 && Math.floor(reloj * 14) % 2 === 0) return;
+    const q = Math.max(-1, Math.min(1, e.inclina + (e.tambaleo > 0 ? Math.sin(reloj * 40) * 0.4 * e.tambaleo : 0)));
+    sombraEn(x + q * 5, y, 17); const k = reloj - llamaEn;
+    if (k < 0.16 && !poco) for (const s of [-1, 1]) { const a = q * 0.6, X = x + (s * 7.4 * Math.cos(a) + 10 * Math.sin(a)) * MOTO_K, Y = y - (10 * Math.cos(a) - s * 7.4 * Math.sin(a)) * MOTO_K; brilla('#ff9a2a', X, Y + 2, 9 * (1 - k * 4), 1); brilla('#fff0c0', X, Y + 1, 4, 1); }
+    Arte.pon(g, Arte.moto('jugador', q, anda ? Math.floor(e.z / 130) % 2 : 0, frenando, MOTO_K, 6), x, y);
+    if (frenando || noche) { const a = q * 0.6; brilla('#ff3a2a', x + 16 * Math.sin(a) * MOTO_K, y - 16 * Math.cos(a) * MOTO_K, frenando ? 15 : 8, 0.6); }
+    /* rodilla al suelo: chispas */
+    if (Math.abs(q) > 0.93 && e.vel > 170 * KMH && !poco && Math.random() < 0.5) chispas(1, x + Math.sign(q) * 28, y - 2, -Math.sign(q) * 20);
+}
+/* ---------- EFECTOS ---------- */
+const EFECTOS_MAX = 160;
+const mete = (f) => { if (efectos.length < EFECTOS_MAX || f.tipo === 'texto') efectos.push(f); };
+function pintarEfectos(dt) {
+    for (const f of efectos) {
+        if (f.tipo === 'texto') continue; f.t += dt; const k = f.t / f.dur; if (k >= 1) continue; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += (f.peso || 0) * dt;
+        if (f.tipo === 'humo') { g.globalAlpha = 0.55 * (1 - k); const r = f.r * (0.6 + k * 1.6); g.drawImage(luz(f.col).c, f.x - r, f.y - r, r * 2, r * 2); g.globalAlpha = 1; }
+        else if (f.tipo === 'chispa') { g.strokeStyle = k < 0.4 ? '#fff6c0' : '#ffa02a'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(px(f.x), px(f.y)); g.lineTo(px(f.x - f.vx * 0.03), px(f.y - f.vy * 0.03)); g.stroke(); }
+        else { g.fillStyle = f.col; g.globalAlpha = Math.max(0, 1 - k); const s = f.tam || 1; g.fillRect(px(f.x) - s / 2, px(f.y) - s / 2, s * 1.4, s); g.globalAlpha = 1; }
+    }
+    efectos = efectos.filter(f => f.t < f.dur);
+}
+function polvo(n, col) { for (let i = 0; i < n; i++) mete({ tipo: 'polvo', t: 0, dur: 0.35 + Math.random() * 0.3, x: W / 2 + (Math.random() - 0.5) * 12, y: PY - 2, vx: (Math.random() - 0.5) * 80, vy: -20 - Math.random() * 60, peso: 180, tam: 1 + Math.random() * 1.6, col: Array.isArray(col) ? col[i % col.length] : col }); }
+function chispas(n, x, y, vx) { for (let i = 0; i < n; i++) mete({ tipo: 'chispa', t: 0, dur: 0.2 + Math.random() * 0.25, x, y, vx: (vx || 0) + (Math.random() - 0.5) * 90, vy: -20 - Math.random() * 70, peso: 260 }); }
+function humo(n, col, r) { for (let i = 0; i < n; i++) mete({ tipo: 'humo', t: 0, dur: 0.4 + Math.random() * 0.35, x: W / 2 + (Math.random() - 0.5) * 9, y: PY - 1, vx: (Math.random() - 0.5) * 34, vy: 4 - Math.random() * 14, r: r || 6, col }); }
+function texto(txt, col, grande) { mete({ tipo: 'texto', t: 0, dur: grande ? 1.4 : 0.9, txt, col, grande, y: grande ? 92 : 130 }); }
+/* a más de 230, rayas de aire por los lados */
+function velocidad() {
+    const v = (e.vel / KMH - 225) / 55; if (v <= 0 || poco || e.caida > 0) return; g.strokeStyle = 'rgba(255,255,255,' + (0.3 * Math.min(1, v)) + ')'; g.lineWidth = 0.7; g.beginPath();
+    for (let i = 0; i < 12; i++) { const q = (reloj * (2.2 + suerte(i, 1)) + suerte(i, 2)) % 1, a = (i / 12) * 6.283 + suerte(i, 3), r = 120 + q * 110, l = 10 + q * 18, c = Math.cos(a), s = Math.sin(a) * 0.62; g.moveTo(W / 2 + c * r, 92 + s * r); g.lineTo(W / 2 + c * (r + l), 92 + s * (r + l)); } g.stroke();
+}
+
+/* ---------- MARCADOR ---------- */
+let fuenteCache = null;
+function fuente() { if (!fuenteCache) fuenteCache = getComputedStyle(document.body).getPropertyValue('--fuente').trim() || 'monospace'; return fuenteCache; }
+const miles = (n) => Math.round(n).toLocaleString('es-ES');
+function tiempoTexto(t) {
+    const m = Math.floor(t / 60), s = t - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1).replace('.', ',');
+}
+/* Vueltas para la aguja: la misma cuenta que el sonido del motor, para que
+   lo que se ve y lo que se oye suban y caigan a la vez (en baja llega al
+   rojo a 150; al meter la alta cae a un cuarto). */
+function rpmMoto() {
+    const v = e.marcha === 'baja' ? e.vel / VBAJA : 0.25 + 0.75 * e.vel / VMAX;
+    return 1000 + 6500 * Math.min(1.08, v);
+}
+function placa(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); ctx.fill(); }
+function pintarHUD() {
+    const k = canvas.width / W;
+    const p = Math.max(10, Math.round(7 * k)), gr = Math.max(16, Math.round(15 * k));
+    ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+    const sombra = (t, x, y, col, al, tam) => { tam = tam || p; ctx.font = 'bold ' + tam + 'px ' + fuente(); ctx.textAlign = al || 'left'; ctx.lineWidth = Math.max(2.5, tam * 0.24); ctx.strokeStyle = 'rgba(14,10,30,0.92)'; ctx.strokeText(t, x, y); ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    const m = Math.round(4 * k), cw = canvas.width;
+    // izquierda: TOP y PUNTOS
+    sombra('TOP', m, m, '#ff7a7a');
+    sombra(miles(Math.max(marcaTop, e.puntos)), m + Math.round(22 * k), m, '#ffffff');
+    sombra('PUNTOS', m, m + p + 3, '#ffd23f');
+    sombra(miles(e.puntos), m + Math.round(38 * k), m + p + 3, '#ffffff');
+    // centro: TIEMPO, en su placa
+    const quedan = Math.ceil(e.tiempo - 1e-9), apura = quedan <= 10 && e.estado === 'carrera', late = apura && Math.floor(reloj * 4) % 2;
+    const pw = Math.round(44 * k), ph = p + gr + Math.round(5 * k); for (const [q, c] of [[2, 'rgba(14,10,30,0.9)'], [1.1, late ? '#ff3a3a' : '#ffd23f'], [0, 'rgba(24,18,48,0.92)']]) { ctx.fillStyle = c; placa(cw / 2 - pw / 2 - q * k, m - 1.5 * k - q * k, pw + q * 2 * k, ph + q * 2 * k, 4 * k); }
+    sombra('TIEMPO', cw / 2, m, '#ffd23f', 'center'); sombra(String(quedan), cw / 2, m + p + 2, late ? '#ff4a4a' : '#ffffff', 'center', gr);
+    // derecha: ETAPA y lo que falta para el control
+    const et = PISTA.etapas[e.etapa];
+    sombra('ETAPA ' + (e.etapa + 1) + '/5', cw - m, m, '#9fe0ff', 'right');
+    sombra(et.nombre.toUpperCase(), cw - m, m + p + 3, '#ffffff', 'right', Math.max(8, Math.round(5.5 * k)));
+    const bw = Math.round(70 * k), bh = Math.max(4, Math.round(3 * k)), bx = cw - m - bw, by = m + p * 2 + 8, hecho = Math.max(0, Math.min(1, (e.z - et.desde) / (et.hasta - et.desde)));
+    ctx.fillStyle = 'rgba(14,10,30,0.9)'; placa(bx - 2, by - 2, bw + 4, bh + 4, bh); ctx.fillStyle = '#3a3454'; placa(bx, by, bw, bh, bh / 2); ctx.fillStyle = '#4ae05a'; placa(bx, by, Math.max(bh, bw * hecho), bh, bh / 2); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(bx + bh / 2, by, Math.max(0, bw * hecho - bh), Math.max(1, bh * 0.3));
+    const mo = Arte.moto('jugador', 0, 0, false, 0.25, 6), ml = bh * 3.4; ctx.imageSmoothingEnabled = false; ctx.drawImage(mo, bx + bw * hecho - ml * mo.w / mo.h / 2, by + bh * 1.3 - ml * 0.8, ml * mo.w / mo.h, ml);
+    // abajo a la izquierda: el salpicadero (el común con Ruta 66, en su
+    // versión de esquina). Se pinta en píxeles CSS: el lienzo va en píxeles
+    // de pantalla y con ellos los trazos de 1,5 px salían finísimos a 3×.
+    const alta = e.marcha === 'alta';
+    const s = dprLienzo;
+    const hs = Math.max(50, Math.round(canvas.height / s * 0.19));
+    ctx.save(); ctx.scale(s, s);
+    Salpicadero.pintarCompacto(ctx, m / s, (canvas.height - m) / s, hs, {
+        rpm: rpmMoto(), rpmMax: 8000, rojo: 6800, marcha: alta ? 'ALTA' : 'BAJA', kmh: e.vel / KMH,
+        aviso: e.cambio === 'manual' && !alta && e.vel >= VBAJA - 1 && e.estado === 'carrera' && Math.floor(reloj * 3) % 2 ? 'ESPACIO: ALTA' : '',
+        t: reloj
+    });
+    ctx.restore();
+    // con otro móvil: quién va delante
+    if (red && red.otro && e.estado !== 'cuenta') {
+        const o = otroAhora();
+        const delante = e.z >= o.z;
+        const metros = Math.round(Math.abs(e.z - o.z) * 77.78 / 12000);
+        sombra(delante ? '1.º' : '2.º', cw - m, canvas.height - m - gr - p - 4, delante ? '#4ae05a' : '#ff9f9f', 'right', gr);
+        sombra((delante ? '+' : '−') + metros + ' m', cw - m, canvas.height - m - p - 2, '#ffffff', 'right');
+    }
+    // textos que suben
+    for (const f of efectos) {
+        if (f.tipo !== 'texto') continue;
+        const z = poco ? 1 : f.t < 0.1 ? 0.4 + f.t * 8 : f.t < 0.18 ? 1.2 - (f.t - 0.1) * 2.5 : 1;
+        ctx.globalAlpha = Math.max(0, Math.min(1, (1 - f.t / f.dur) * 2));
+        sombra(f.txt, cw / 2, (f.y - f.t * 18) * k, f.col, 'center', Math.round((f.grande ? 11 : 8) * k * z));
+        ctx.globalAlpha = 1;
+    }
+    // la cuenta atrás de la salida
+    if (e.estado === 'cuenta') {
+        const n = Math.ceil(e.cuenta), q = n - e.cuenta, z = poco ? 1 : 1 + Math.max(0, 0.25 - q) * 2.4;
+        sombra(String(n), cw / 2, canvas.height * 0.44 - 15 * k * (z - 1), '#ffd23f', 'center', Math.round(30 * k * z));
+        if (!document.body.classList.contains('tactil') && !ajustes.vistoAcel) sombra('↑ ACELERA · ← → GIRA · ↓ FRENA', cw / 2, canvas.height * 0.62, '#ffffff', 'center');
+    }
+    if (cartel) {
+        const y = canvas.height * 0.3, h = canvas.height * 0.3, q = ctx.createLinearGradient(0, 0, cw, 0), o = ctx.createLinearGradient(0, 0, cw, 0), col = cartel.col || '#ffd23f'; ctx.globalAlpha = Math.max(0, Math.min(1, cartel.t / 0.25, (cartel.dur - cartel.t) / 0.3));
+        q.addColorStop(0, 'rgba(20,14,44,0)'); q.addColorStop(0.18, 'rgba(20,14,44,0.82)'); q.addColorStop(0.82, 'rgba(20,14,44,0.82)'); q.addColorStop(1, 'rgba(20,14,44,0)'); ctx.fillStyle = q; ctx.fillRect(0, y, cw, h); o.addColorStop(0.1, Pinceles.alfa(col, 0)); o.addColorStop(0.5, col); o.addColorStop(0.9, Pinceles.alfa(col, 0)); ctx.fillStyle = o; ctx.fillRect(0, y, cw, Math.max(1, k)); ctx.fillRect(0, y + h - k, cw, Math.max(1, k));
+        let l = Math.round(15 * k); do { ctx.font = 'bold ' + l + 'px ' + fuente(); } while (ctx.measureText(cartel.titulo).width > cw * 0.92 && --l > 9); sombra(cartel.titulo, cw / 2, canvas.height * 0.33, col, 'center', l);
+        const T = (cartel.texto || '').split('\n'); l = Math.round(7.5 * k); do { ctx.font = 'bold ' + l + 'px ' + fuente(); } while (T.some(t => ctx.measureText(t).width > cw * 0.95) && --l > 7); T.forEach((t, i) => sombra(t, cw / 2, canvas.height * 0.33 + (19 + i * 10) * k, '#ffffff', 'center', l)); ctx.globalAlpha = 1;
+    }
+}
+function pintar(dt) {
+    if (!e) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); return; }
+    g.setTransform(K, 0, 0, K, 0, 0); Arte.tictac();
+    proyectar(); pintarCielo(); pintarCarretera(); pintarCosas(); pintarEfectos(dt || 0); velocidad();
+    const q = temblor > 0 && !poco ? temblor * 6 * escala : 0, sx = Math.round((Math.random() - 0.5) * q), sy = Math.round((Math.random() - 0.5) * q);
+    ctx.imageSmoothingEnabled = false; if (sx || sy) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    ctx.drawImage(buf, sx, sy, canvas.width, canvas.height); pintarHUD();
+}
+
+/* ---------- SONIDO ----------
+   Efectos con la orquesta común, el motor de la moto, el aire y la música. */
+const { nota, soplo, az } = Orquesta, tono = Orquesta.hz, uno = (l) => l[Math.floor(Math.random() * l.length)];
+const toque = (S, t, l, b, p, o) => l.forEach(([m, q], i) => { const u = i === l.length - 1, d = u ? 0.9 : 0.24; nota(S, t + q * p, { f: tono(b + m), d, o: 'sawtooth', v: 0.1, fil: [3600, 1100], eco: 0.35, vib: u ? [6, 0.006] : null }); nota(S, t + q * p, { f: tono(b + m - 12), d, o: 'triangle', v: 0.1 }); if (u && o) for (const k of o) nota(S, t + q * p, { f: tono(b + k), d, o: 'triangle', v: 0.07, eco: 0.3 }); });
+const golpe = (S, t, d, f, v) => { nota(S, t, { f, f2: f * 0.35, d: 0.16, v, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: 2600, f2: 400, d: 0.12, v, pan: d.pan }); };
+const chapa = (S, t, d, f, v) => { for (const [k, q] of [[1, 1], [2.7, 0.6], [5.1, 0.3]]) nota(S, t, { f: f * k, d: 0.3 / Math.sqrt(k), v: v * q, pan: d.pan, eco: 0.25 }); };
+const crujir = (S, t, d, n, a, b, v) => { for (let i = 0; i < n; i++) soplo(S, t + i * az(0.02, 0.06), { f: az(a, b), q: 2, d: 0.05, v, pan: d.pan }); };
+const FX = {
+    semaforo(S, t, d) { const f = 392 * az(0.995, 1.005); nota(S, t, { f, d: 0.32, o: 'square', v: 0.08, fil: [2600, 900], eco: 0.3 }); nota(S, t, { f: f / 2, d: 0.3, o: 'triangle', v: 0.15 }); },
+    ya(S, t) { const f = 784 * az(0.995, 1.005); for (const k of [1, 1.5]) nota(S, t, { f: f * k, d: 0.8, o: 'square', v: 0.07 / k, fil: [4200, 900], eco: 0.45 }); nota(S, t, { f: f / 2, d: 0.7, o: 'triangle', v: 0.15 }); soplo(S, t, { tipo: 'highpass', f: 2500, d: 0.3, v: 0.1 }); },
+    /* embrague y petardazo del escape */
+    marcha(S, t, d) { soplo(S, t, { f: az(1600, 2200), q: 1.6, d: 0.035, v: 0.2 }); nota(S, t + 0.03, { f: az(150, 185), f2: 70, d: 0.08, v: 0.2 }); if (d.sube !== false) for (let i = 0; i < 2; i++) soplo(S, t + 0.07 + i * az(0.05, 0.08), { tipo: 'lowpass', f: 900, f2: 200, d: 0.05, v: 0.24 }); },
+    /* el motor del otro, que se queda atrás: baja de tono al pasar */
+    pasa(S, t, d) { const f = az(210, 270); nota(S, t, { f: f * 1.25, f2: f * 0.7, d: 0.5, a: 0.09, o: 'sawtooth', v: 0.12, fil: [2200, 500], pan: d.pan, vib: [31, 0.03] }); soplo(S, t, { f: 1500, f2: 480, q: 0.8, d: 0.42, a: 0.09, v: 0.18, pan: d.pan }); },
+    adelanta(S, t, d) { const b = 81 + ((d.k || 0) % 8); for (const [m, q] of [[0, 0], [7, 0.06]]) nota(S, t + q, { f: tono(b + m) * az(0.998, 1.002), d: q ? 0.2 : 0.06, o: 'square', v: 0.04, fil: [5200, 1800], eco: 0.3 }); },
+    /* un poste, un pino… que pasa rozando */
+    zum(S, t, d) { soplo(S, t, { f: az(700, 1100), f2: 300, q: 0.9, d: 0.13, a: 0.035, v: 0.13, pan: d.pan }); },
+    roce(S, t, d) { chapa(S, t, d, az(500, 800), 0.1); soplo(S, t, { tipo: 'highpass', f: 2600, d: 0.22, v: 0.24, pan: d.pan }); golpe(S, t, d, 190, 0.2); },
+    /* caída según contra qué: golpe, arrastre por el suelo y chatarra */
+    arrastre(S, t, d) { soplo(S, t, { f: 2400, f2: 700, q: 0.8, d: 1, a: 0.02, v: 0.27 }); soplo(S, t, { tipo: 'lowpass', f: 700, f2: 120, d: 0.9, v: 0.3 }); for (let i = 0; i < 6; i++) chapa(S, t + 0.06 + i * az(0.09, 0.15), { pan: az(-0.4, 0.4) }, az(380, 1300), 0.08 * (1 - i * 0.12)); },
+    choque(S, t, d) { golpe(S, t, d, 170, 0.45); chapa(S, t, d, az(280, 420), 0.14); },
+    madera(S, t, d) { golpe(S, t, d, 140, 0.42); crujir(S, t, d, 7, 500, 1500, 0.28); },
+    piedra(S, t, d) { golpe(S, t, d, 100, 0.5); crujir(S, t, d, 6, 300, 1100, 0.28); },
+    goma(S, t, d) { for (let i = 0; i < 3; i++) nota(S, t + i * 0.11, { f: az(110, 140) - i * 12, f2: 60, d: 0.14, v: 0.35 - i * 0.09, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: 700, f2: 200, d: 0.18, v: 0.3 }); },
+    pinchazo(S, t, d) { golpe(S, t, d, 160, 0.3); soplo(S, t + 0.05, { tipo: 'highpass', f: 3200, d: 0.8, v: 0.16, a: 0.01 }); },
+    lona(S, t, d) { soplo(S, t, { f: 500, f2: 1700, q: 0.7, d: 0.25, a: 0.02, v: 0.36 }); golpe(S, t, d, 210, 0.2); crujir(S, t, d, 3, 1500, 3000, 0.16); },
+    levanta(S, t) { for (const [f, q] of [[70, 0], [80, 0.14], [92, 0.28]]) nota(S, t + q, { f: f * az(0.97, 1.03), f2: f * 1.25, d: 0.13, o: 'sawtooth', v: 0.16, fil: [900, 400] }); nota(S, t + 0.44, { f: 90, f2: 190, d: 0.4, o: 'sawtooth', v: 0.15, fil: [1500, 500], vib: [24, 0.05] }); },
+    control(S, t) { toque(S, t, uno([[[0, 0], [4, 1], [7, 2], [12, 3.2]], [[7, 0], [7, 0.7], [9, 1.4], [12, 2.6]], [[4, 0], [7, 0.8], [12, 1.6], [16, 2.8]]]), 65 + Math.floor(az(-1, 4)), 0.1, [4, 7]); for (let i = 0; i < 5; i++) nota(S, t + 0.45 + i * 0.05, { f: tono(88 + i * 2), d: 0.18, v: 0.05, eco: 0.4 }); },
+    meta(S, t) { toque(S, t, uno([[[0, 0], [4, 1], [7, 2], [12, 3], [7, 4.5], [12, 5.5], [16, 7]], [[7, 0], [7, 0.6], [7, 1.2], [12, 2], [11, 3.2], [14, 4], [12, 5]], [[0, 0], [2, 0.7], [4, 1.4], [7, 2.1], [9, 2.8], [12, 4], [16, 5]]]), 62 + Math.floor(az(-2, 4)), 0.14, [4, 7]); FX.publico(S, t, {}); },
+    publico(S, t) { for (let i = 0; i < 5; i++) soplo(S, t + i * 0.12, { f: az(700, 1300), q: 1.1, d: az(1.2, 1.9), a: 0.35, v: 0.1, pan: az(-0.7, 0.7), eco: 0.4 }); for (let i = 0; i < 3; i++) nota(S, t + az(0.1, 0.8), { f: az(1900, 2500), f2: az(2300, 2900), d: 0.25, v: 0.03, pan: az(-0.7, 0.7), eco: 0.5 }); },
+    sinTiempo(S, t) { toque(S, t, uno([[[7, 0], [5, 1], [4, 2], [0, 3.2]], [[12, 0], [8, 1], [7, 2], [3, 3.2]], [[7, 0], [6, 1], [3, 2], [0, 3.2]]]), 53 + Math.floor(az(0, 4)), 0.24); },
+    tic(S, t, d) { nota(S, t, { f: (d.n || 0) % 2 ? 1500 : 1900, d: 0.045, o: 'square', v: 0.055 }); soplo(S, t, { f: 3400, q: 4, d: 0.02, v: 0.13 }); }
+};
+const suena = Orquesta.efectos({ FX, minimo: { adelanta: 90, pasa: 140, zum: 95, roce: 150, marcha: 120, tic: 300, publico: 2500 }, siempre: ['ya', 'control', 'meta', 'sinTiempo', 'arrastre'] });
+const sonar = (que, d) => suena(que, d);
+const CONTRA = { moto: 'choque', pino: 'madera', roca: 'piedra', casita: 'madera', cartel: 'choque', cactus: 'pinchazo', piedra: 'piedra', calavera: 'madera', farola: 'choque', edificio: 'piedra', semaforo: 'choque', palmera: 'madera', sombrilla: 'lona', faro: 'piedra', grada: 'choque', neumaticos: 'goma', bandera: 'lona' };
+
+/* ---------- MÚSICA: una por etapa, nueva en cada carrera; corre más con el reloj en rojo ---------- */
+const temaAhora = () => (e ? ETAPAS[e.etapa].tema : 'montana');
+const musica = (function () {
+    let clave = null, vez = 0; const o = Orquesta.banda({ estilo: () => EstilosMotos[temaAhora()], ritmo: () => (e && e.estado === 'carrera' && e.tiempo <= 10 ? 1.08 : 1) });
+    return { nueva() { vez++; }, arrancar() { const c = vez + '|' + temaAhora(); if (c !== clave) { clave = c; o.parar(); o.nueva(); } o.arrancar(); }, parar() { o.parar(); }, cancion: () => o.cancion() };
+})();
+
+/* ---------- EL MOTOR ----------
+   Tres osciladores (el tono, su octava baja y su quinta) por un recorte suave
+   que les da grano, y un filtro que se abre con las vueltas. Con ellos, el aire
+   en la cara, el traqueteo de la cuneta y el chillido de la frenada, que salen
+   del mismo ruido. Se crean una vez y se silencian al parar (crear y destruir
+   nodos en cada pausa deja chasquidos). Las vueltas son las de la aguja. */
+const motor = (function () {
+    let n = null;
+    function crear() {
+        const S = Orquesta.mesa(); if (!S || (n && n.S === S)) return; const c = S.c;
+        try {
+            const G = (v, d) => { const g = c.createGain(); g.gain.value = v; g.connect(d); return g; }, F = (tipo, f, q, d) => { const b = c.createBiquadFilter(); b.type = tipo; b.frequency.value = f; b.Q.value = q; b.connect(d); return b; };
+            const g = G(0, S.efectos), f = F('lowpass', 900, 1.2, g), k = c.createWaveShaper(), cur = new Float32Array(257); for (let i = 0; i < 257; i++) { const x = i / 128 - 1; cur[i] = Math.tanh(x * 2.6); } k.curve = cur; k.connect(f);
+            const osc = (tipo, v, des) => { const o = c.createOscillator(); o.type = tipo; o.detune.value = des; o.connect(G(v, k)); o.start(); return o; }, o1 = osc('sawtooth', 0.34, 0), o2 = osc('square', 0.3, 14), o3 = osc('sawtooth', 0.16, -9);
+            const r = c.createBufferSource(); r.buffer = S.ruido; r.loop = true; const rama = (tipo, fr, q) => { const v = G(0, S.efectos), b = F(tipo, fr, q, v); r.connect(b); return { v, b }; }, aire = rama('bandpass', 700, 0.7), suelo = rama('lowpass', 260, 1), goma = rama('bandpass', 2300, 9); r.start();
+            n = { S, g, f, o1, o2, o3, aire, suelo, goma };
+        } catch (x) { n = null; }
+    }
+    return {
+        poner(vel, marcha, on, d) {
+            if (!EST.audio.ctx || !EST.audio.efectos) { if (n) this.callar(); return; }
+            if (!n || n.S.c !== EST.audio.ctx) crear(); if (!n) return;
+            d = d || {}; const t = EST.audio.ctx.currentTime, pv = vel / VMAX, vu = Math.min(1.1, marcha === 'baja' ? vel / VBAJA : 0.25 + 0.75 * pv), fr = (vel < 1 ? 38 : 45) + 150 * vu + (vel < 1 ? Math.sin(t * 7) * 2 : 0) + (d.cuneta ? az(-9, 9) : 0), a = (p, v, k) => p.setTargetAtTime(v, t, k);
+            try { a(n.o1.frequency, fr, 0.05); a(n.o2.frequency, fr * 0.5, 0.05); a(n.o3.frequency, fr * 1.5, 0.05); a(n.f.frequency, 420 + 1900 * vu, 0.08); a(n.g.gain, on ? 0.055 + 0.025 * vu : 0, 0.06); a(n.aire.v.gain, on ? 0.11 * pv * pv : 0, 0.1); a(n.aire.b.frequency, 380 + 900 * pv, 0.1); a(n.suelo.v.gain, on && d.cuneta ? 0.5 * Math.min(1, pv * 3) : 0, 0.05); a(n.goma.v.gain, on && d.freno && vel > 90 * KMH ? 0.12 : 0, 0.05); } catch (x) {}
+        },
+        callar() { if (n && EST.audio.ctx) try { for (const g of [n.g, n.aire.v, n.suelo.v, n.goma.v]) { g.gain.cancelScheduledValues(EST.audio.ctx.currentTime); g.gain.setTargetAtTime(0, EST.audio.ctx.currentTime, 0.04); } } catch (x) {} },
+        volumen: () => (n ? [n.g, n.aire.v, n.suelo.v, n.goma.v].reduce((s, g) => s + g.gain.value, 0) : 0), tono: () => (n ? n.o1.frequency.value : 0)
+    };
+})();
+/* Un ruido suelto a ratos, según el sitio */
+const SUELTOS = { montana(S, t) { const p = az(-0.7, 0.7); for (let i = 0; i < 3; i++) nota(S, t + i * 0.34, { f: az(520, 560), f2: 430, d: 0.22, v: 0.05, pan: p, eco: 0.6, fil: [900, 500], o: 'triangle' }); }, canon(S, t) { const f = az(1500, 1800), p = az(-0.7, 0.7); nota(S, t, { f, f2: f * 0.6, d: 0.9, o: 'triangle', v: 0.05, vib: [9, 0.04], pan: p, eco: 0.8 }); }, ciudad(S, t) { const p = az(-0.7, 0.7); for (const q of [0, 0.22]) for (const f of [392, 494]) nota(S, t + q, { f, d: q ? 0.4 : 0.13, o: 'square', v: 0.018, fil: [1500, 700], pan: p, eco: 0.6 }); }, costa(S, t) { const p = az(-0.7, 0.7), f = az(1000, 1250); for (let i = 0; i < 3; i++) nota(S, t + i * 0.24, { f: f * 1.2, f2: f * 0.8, d: 0.19, o: 'triangle', v: 0.05, pan: p, eco: 0.5 }); }, circuito: FX.publico };
+let sueltoEn = 0; function vivirAmbiente() { if (!EST.audio.efectos || !e || reloj < sueltoEn) return; const nuevo = sueltoEn === 0; sueltoEn = reloj + az(5, 11); if (nuevo) return; const S = Orquesta.mesa(); if (S && S.activos < 40) SUELTOS[temaAhora()](S, S.c.currentTime + 0.01, {}); }
+
+/* ==========================================================
+   MOTO A FONDO — pantalla, mandos, sonido y flujo
+   Motor (física y reglas) en motor-motos.js; la pista en pista.js; dibujos
+   en arte.js; la carretera y el marcador en dibujo.js; efectos, motor y
+   música en sonido.js y estilos.js. Aquí no se decide nada de la carrera.
+
+   La carretera se pinta en un lienzo pequeño (640 × 384) a lo «Hang-On»:
+   cada tramo de la pista se proyecta como un trapecio y las curvas se
+   acumulan tramo a tramo; luego se amplía sin suavizar al lienzo de la
+   pantalla. Textos y marcador van encima, a la resolución de la pantalla.
+   ========================================================== */
 /* ---------- ESTADO DE LA PANTALLA ---------- */
 let gameState = 'menu';        // menu, playing, paused, gameover
 let e = null;
@@ -3732,7 +4506,6 @@ let finEn = null;              // { t, gano }: tras META o sin tiempo, la moto r
 const teclas = {};
 let mandoPalanca = {};
 let frenoPulsado = 0;
-const segs = [];               // la proyección de cada tramo visible (n → datos)
 
 /* ---------- RÉCORDS ---------- */
 const RANKING = EST.ranking({ clave: 'motosTop10', nombre: 'nombre', puntos: 'puntuacion' });
@@ -3746,97 +4519,6 @@ function puestoDe(p) {
     if (!RANKING.entra(p)) return 0;
     return RANKING.lista().filter(x => Number(x.puntuacion) >= p).length + 1;
 }
-
-/* ==========================================================
-   SONIDO: efectos breves, el motor (un zumbido que sube con las vueltas)
-   y música propia, rápida, en menor
-   ========================================================== */
-const sonar = {
-    semaforo() { EST.efecto('sem', 200, [[440, 0.25, 'square', 0.06]]); },
-    ya() { EST.efecto('ya', 300, [[880, 0.6, 'square', 0.07]]); },
-    marcha() { EST.efecto('marcha', 120, [[180, 0.05, 'square', 0.05, 0, 90]]); },
-    adelanta() { EST.efecto('adel', 90, [[1319, 0.05, 'square', 0.03], [1760, 0.06, 'square', 0.03, 0.05]]); },
-    roce() { EST.ruido(0.15, 0.15, 3000, 600); },
-    caida() { EST.ruido(0.9, 0.35, 1600, 80); EST.efecto('caida', 300, [[300, 0.5, 'sawtooth', 0.05, 0, 60]]); },
-    control() { EST.efecto('control', 600, [[784, 0.1, 'square', 0.06], [988, 0.1, 'square', 0.06, 0.1], [1175, 0.1, 'square', 0.06, 0.2], [1568, 0.35, 'square', 0.06, 0.3]]); },
-    meta() { EST.efecto('meta', 900, [[523, 0.12, 'square', 0.06], [659, 0.12, 'square', 0.06, 0.12], [784, 0.12, 'square', 0.06, 0.24], [1047, 0.6, 'square', 0.06, 0.36]]); },
-    sinTiempo() { EST.efecto('sinT', 900, [[392, 0.25, 'square', 0.06], [330, 0.25, 'square', 0.06, 0.25], [262, 0.6, 'square', 0.06, 0.5]]); },
-    tic() { EST.efecto('tic', 300, [[1760, 0.04, 'square', 0.04]]); }
-};
-const MELODIA = 'A4 - C5 E5 A5 - G5 E5 F5 - E5 D5 E5 - - - A4 - C5 E5 G5 - F5 E5 D5 - C5 B4 C5 - D5 E5'.split(' ');
-const BAJO = 'A2 A2 A3 A2 A2 A2 A3 A2 F2 F2 F3 F2 F2 F2 F3 F2 D2 D2 D3 D2 E2 E2 E3 E2 A2 A2 A3 A2 E2 E2 G#2 E2'.split(' ');
-const TRANSPONER = [0, 2, -2, 3, 5];
-function frecuencia(nota, desplazar) {
-    const m = /^([A-G])(#?)(\d)$/.exec(nota); if (!m) return 0;
-    const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] ? 1 : 0) + (+m[3] + 1) * 12 + (desplazar || 0);
-    return 440 * Math.pow(2, (base - 69) / 12);
-}
-const musica = (function () {
-    let timer = null, paso = 0, proximo = 0;
-    const BPM = 152;
-    function programar(t) {
-        const tr = e ? TRANSPONER[e.etapa] || 0 : 0;
-        const dur = 30 / BPM;
-        const n = MELODIA[paso % MELODIA.length], b = BAJO[paso % BAJO.length];
-        if (n !== '-') EST.voz(EST.audio.busMusica, frecuencia(n, tr), t, dur * 0.8, 'square', 0.025);
-        EST.voz(EST.audio.busMusica, frecuencia(b, tr), t, dur * 0.6, 'sawtooth', 0.06);
-        if (paso % 4 === 0) EST.voz(EST.audio.busMusica, 60, t, 0.08, 'sine', 0.2, 40);
-        if (paso % 2 === 1) EST.voz(EST.audio.busMusica, 4000, t, 0.02, 'square', 0.01);
-        paso++;
-    }
-    function bucle() {
-        if (!EST.audio.ctx || !EST.audio.musica) { timer = null; return; }
-        const ahora = EST.audio.ctx.currentTime;
-        if (proximo < ahora) proximo = ahora + 0.05;
-        while (proximo < ahora + 0.15) { programar(proximo); proximo += 30 / BPM; }
-        timer = setTimeout(bucle, 25);
-    }
-    return {
-        arrancar() {
-            if (timer !== null || !EST.audio.musica || !EST.contexto()) return;
-            proximo = EST.audio.ctx.currentTime + 0.08;
-            bucle();
-        },
-        parar() { if (timer !== null) { clearTimeout(timer); timer = null; } }
-    };
-})();
-/* El motor: dos osciladores desafinados por un filtro. Se crean una vez y
-   se silencian al parar (crear y destruir nodos en cada pausa deja
-   chasquidos). La frecuencia sigue a las vueltas: sube en cada marcha y
-   cae al cambiar a la alta. */
-const motor = (function () {
-    let nodos = null;
-    function crear() {
-        const c = EST.audio.ctx;
-        if (!c || nodos) return;
-        try {
-            const o1 = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
-            o1.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = 18;
-            f.type = 'lowpass'; f.frequency.value = 900;
-            g.gain.value = 0;
-            o1.connect(f); o2.connect(f); f.connect(g); g.connect(EST.audio.busEfectos);
-            o1.start(); o2.start();
-            nodos = { o1, o2, f, g };
-        } catch (x) { nodos = null; }
-    }
-    return {
-        poner(vel, marcha, on) {
-            if (!EST.audio.ctx || !EST.audio.efectos) { if (nodos) this.callar(); return; }
-            if (!nodos) crear();
-            if (!nodos) return;
-            const t = EST.audio.ctx.currentTime;
-            const vueltas = marcha === 'baja' ? vel / VBAJA : 0.25 + 0.75 * vel / VMAX;
-            const fr = 45 + 150 * Math.min(1.1, vueltas);
-            try {
-                nodos.o1.frequency.setTargetAtTime(fr, t, 0.05);
-                nodos.o2.frequency.setTargetAtTime(fr * 0.5, t, 0.05);
-                nodos.f.frequency.setTargetAtTime(500 + 1400 * vueltas, t, 0.08);
-                nodos.g.gain.setTargetAtTime(on ? 0.05 : 0, t, 0.06);
-            } catch (x) {}
-        },
-        callar() { if (nodos && EST.audio.ctx) try { nodos.g.gain.setTargetAtTime(0, EST.audio.ctx.currentTime, 0.04); } catch (x) {} }
-    };
-})();
 
 /* ==========================================================
    LOGROS
@@ -3966,282 +4648,6 @@ function medir() {
 }
 
 /* ==========================================================
-   DIBUJO DE LA CARRETERA
-   ========================================================== */
-const NT = PISTA.curva.length;
-const curvaDe = (i) => (i < 0 || i >= NT ? 0 : PISTA.curva[i]);
-const temaDe = (i) => Arte.TEMAS[ETAPAS[PISTA.tema[Math.max(0, Math.min(NT - 1, i))]].tema];
-/* y en píxeles enteros: con y fraccionarias, el borde suavizado de dos
-   tramos seguidos dejaba una raya fina entre ellos */
-function trapecio(c, x1, y1, w1, x2, y2, w2, col) {
-    y1 = Math.round(y1); y2 = Math.round(y2);
-    if (y1 <= y2) return;
-    c.fillStyle = col;
-    c.beginPath(); c.moveTo(x1 - w1, y1); c.lineTo(x1 + w1, y1); c.lineTo(x2 + w2, y2); c.lineTo(x2 - w2, y2); c.closePath(); c.fill();
-}
-let base = 0;
-/* Proyecta los tramos visibles. Las curvas: cada tramo se desplaza lo que
-   acumula la curva de los anteriores (dx crece con la curva, x con dx),
-   así una curva cerrada dobla la carretera cada vez más hacia el fondo. */
-function proyectar() {
-    const camZ = e.z - PZ, camX = e.x * ANCHO;
-    base = Math.floor(camZ / SEG);
-    const pct = (camZ - base * SEG) / SEG;
-    let x = 0, dx = -curvaDe(base) * pct * CK;
-    segs.length = 0;
-    for (let n = 0; n < DIBUJAR; n++) {
-        const i = base + n;
-        const z1 = Math.max(30, i * SEG - camZ), z2 = Math.max(31, (i + 1) * SEG - camZ);
-        const s1 = D / z1, s2 = D / z2;
-        segs.push({ i, s1, s2,
-            x1: W / 2 - s1 * (camX - x) * XK, x2: W / 2 - s2 * (camX - x - dx) * XK,
-            y1: HY + s1 * CAM_H * YK, y2: HY + s2 * CAM_H * YK,
-            w1: s1 * ANCHO * XK, w2: s2 * ANCHO * XK });
-        x += dx; dx += curvaDe(i) * CK;
-    }
-}
-/* Dónde cae en pantalla un punto de la pista (z absoluta, x de carretera) */
-function enPantalla(z, xr) {
-    const q = z / SEG, n = Math.floor(q) - base;
-    if (n < 0 || n >= segs.length) return null;
-    const p = segs[n], f = q - Math.floor(q);
-    const s = p.s1 + (p.s2 - p.s1) * f, w = p.w1 + (p.w2 - p.w1) * f;
-    return { X: p.x1 + (p.x2 - p.x1) * f + xr * w, Y: p.y1 + (p.y2 - p.y1) * f, s, w };
-}
-function pintarCielo(c) {
-    const T = Arte.TEMAS[ETAPAS[e.etapa].tema];
-    const g = c.createLinearGradient(0, 0, 0, HY); g.addColorStop(0, T.cielo[0]); g.addColorStop(1, T.cielo[1]);
-    c.fillStyle = g; c.fillRect(0, 0, W, HY + 1);
-    const fx = -((Math.round(fondoX) % 640) + 640) % 640;
-    const poner = (tema, a) => {
-        const f = Arte.fondo(tema);
-        c.globalAlpha = a;
-        c.drawImage(f, fx, HY - 80); c.drawImage(f, fx + 640, HY - 80);
-        c.globalAlpha = 1;
-    };
-    poner(ETAPAS[e.etapa].tema, 1);
-    if (fondoAntes) poner(fondoAntes.tema, Math.max(0, 1 - fondoAntes.t / 1.5));
-}
-function pintarCarretera(c) {
-    for (let n = segs.length - 1; n >= 0; n--) {
-        const p = segs[n];
-        if (p.y2 >= H) continue;
-        const T = temaDe(p.i), alt = ((Math.floor(p.i / 3) % 2) + 2) % 2;
-        const y1 = Math.min(H + 40, p.y1);
-        c.fillStyle = T.hierba[alt];
-        c.fillRect(0, Math.round(p.y2), W, Math.round(y1) - Math.round(p.y2));
-        trapecio(c, p.x1, p.y1, p.w1 * 1.12, p.x2, p.y2, p.w2 * 1.12, T.borde[alt]);
-        trapecio(c, p.x1, p.y1, p.w1, p.x2, p.y2, p.w2, T.asfalto[alt]);
-        if (alt === 0 && p.w2 > 6) for (const f of [-0.54, -0.18, 0.18, 0.54]) trapecio(c, p.x1 + f * p.w1, p.y1, p.w1 * 0.014, p.x2 + f * p.w2, p.y2, p.w2 * 0.014, T.raya);
-        /* la línea de salida y la de cada control, a cuadros */
-        if (p.i === 3 || PISTA.etapas.some(et => et.hasta / SEG - 1 === p.i)) {
-            const cuadros = 16, ancho1 = p.w1 * 2 / cuadros, ancho2 = p.w2 * 2 / cuadros;
-            for (let k = 0; k < cuadros; k++) {
-                c.fillStyle = k % 2 ? '#141018' : '#ffffff';
-                const a1 = p.x1 - p.w1 + k * ancho1, a2 = p.x2 - p.w2 + k * ancho2;
-                c.beginPath(); c.moveTo(a1, Math.round(p.y1)); c.lineTo(a1 + ancho1, Math.round(p.y1)); c.lineTo(a2 + ancho2, Math.round(p.y2)); c.lineTo(a2, Math.round(p.y2)); c.fill();
-            }
-        }
-    }
-}
-/* Las cosas de la pista, las motos, el fantasma y el otro móvil: de lejos
-   a cerca, para que lo cercano tape a lo lejano */
-function pintarCosas(c) {
-    const lista = [];
-    const camZ = e.z - PZ;
-    for (const o of Moto._.objetosEntre(Math.max(0, base + 1), base + DIBUJAR - 1)) lista.push({ z: o.seg * SEG, x: o.x, cosa: o.tipo });
-    for (const r of Moto._.rivalesCerca(e, -PZ + 60, DIBUJAR * SEG - SEG)) lista.push({ z: r.z, x: r.x, moto: r.color, inclina: r.inclina });
-    const fa = fantasmaAhora();
-    if (fa && fa.z - camZ > 60) lista.push({ z: fa.z, x: fa.x, moto: 'jugador', alfa: 0.4, fantasma: true });
-    if (red && red.otro) {
-        const o = otroAhora();
-        if (o.z - camZ > 60) lista.push({ z: o.z, x: o.x, moto: 'otro', inclina: o.i, caido: o.c, etiqueta: true });
-    }
-    lista.push({ z: e.z, yo: true });
-    lista.sort((a, b) => b.z - a.z);
-    for (const s of lista) {
-        if (s.yo) { pintarJugador(c); continue; }
-        /* lo que ya pasa por debajo de la cámara no se pinta: saldría
-           enorme tapando la pantalla un fotograma */
-        if (s.z - camZ < 250) continue;
-        const p = enPantalla(s.z, s.x);
-        if (!p || p.Y < HY - 2) continue;
-        const m = p.s / ESC_P;
-        if (s.cosa) {
-            if (s.cosa === 'control' || s.cosa === 'meta' || s.cosa === 'salida') {
-                const spr = Arte.portico(s.cosa), w = 2.3 * p.w, h = w * spr.height / spr.width;
-                c.drawImage(spr, Math.round(p.X - w / 2), Math.round(p.Y - h), Math.round(w), Math.round(h));
-                if (s.cosa === 'salida' && e.estado === 'cuenta') luces(c, p.X, p.Y - h, w / spr.width);
-                continue;
-            }
-            const spr = Arte.cosa(s.cosa), w = spr.width * m * 2.2, h = spr.height * m * 2.2;
-            if (w < 1 || p.X + w / 2 < 0 || p.X - w / 2 > W) continue;
-            c.drawImage(spr, Math.round(p.X - w / 2), Math.round(p.Y - h), Math.round(w), Math.round(h));
-        } else {
-            const spr = s.caido ? Arte.motoCaida(s.moto) : Arte.moto(s.moto, Math.floor(reloj * 12) % 2);
-            const w = spr.width * m * MOTO_K, h = spr.height * m * MOTO_K;
-            if (w < 1 || p.X + w / 2 < 0 || p.X - w / 2 > W) continue;
-            c.save();
-            if (s.alfa) c.globalAlpha = s.alfa;
-            c.translate(Math.round(p.X), Math.round(p.Y));
-            if (s.inclina && !s.caido) c.rotate(Math.max(-0.5, Math.min(0.5, s.inclina * 0.5)));
-            c.drawImage(spr, -Math.round(w / 2), -Math.round(h), Math.round(w), Math.round(h));
-            c.restore();
-            if (s.etiqueta && w > 6) { c.fillStyle = '#3fe0ff'; c.fillRect(Math.round(p.X) - 2, Math.round(p.Y - h) - 5, 5, 2); c.fillRect(Math.round(p.X) - 1, Math.round(p.Y - h) - 3, 3, 1); c.fillRect(Math.round(p.X), Math.round(p.Y - h) - 2, 1, 1); }
-        }
-    }
-}
-/* El semáforo de la salida, en el pórtico: se encienden de uno en uno */
-function luces(c, x, y, k) {
-    const n = Math.ceil(e.cuenta);
-    for (let i = 0; i < 3; i++) {
-        const on = i < 4 - n;
-        for (const lado of [-1, 1]) {
-            c.fillStyle = on ? Arte.LUZ[0] : '#3a1010';
-            c.beginPath(); c.arc(x + lado * 81 * k, y + (33 + i * 9) * k, 4 * k, 0, Math.PI * 2); c.fill();
-        }
-    }
-}
-function pintarJugador(c) {
-    let x = W / 2, y = PY;
-    if (e.cuneta && e.vel > 1) y += Math.round(Math.sin(reloj * 50));
-    if (e.caida > 0) {
-        const spr = Arte.motoCaida('jugador');
-        c.drawImage(spr, Math.round(x - spr.width * MOTO_K / 2 + Math.sin(e.caida * 9) * 3), y - Math.round(spr.height * MOTO_K), Math.round(spr.width * MOTO_K), Math.round(spr.height * MOTO_K));
-        return;
-    }
-    if (e.inv > 0 && Math.floor(reloj * 14) % 2 === 0) return;
-    const spr = Arte.moto('jugador', e.vel > 1 ? Math.floor(reloj * 14) % 2 : 0);
-    c.save();
-    c.translate(x, y);
-    c.rotate(e.inclina * 0.5 + (e.tambaleo > 0 ? Math.sin(reloj * 40) * 0.15 * e.tambaleo : 0));
-    c.drawImage(spr, -Math.round(spr.width * MOTO_K / 2), -Math.round(spr.height * MOTO_K), Math.round(spr.width * MOTO_K), Math.round(spr.height * MOTO_K));
-    c.restore();
-}
-function pintarEfectos(c, dt) {
-    for (const f of efectos) {
-        if (f.tipo === 'polvo') {
-            f.t += dt;
-            f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 60 * dt;
-            c.fillStyle = f.col; c.globalAlpha = Math.max(0, 1 - f.t / f.dur);
-            c.fillRect(Math.round(f.x), Math.round(f.y), 2, 2);
-            c.globalAlpha = 1;
-        }
-    }
-    efectos = efectos.filter(f => f.t < f.dur);
-}
-function polvo(n, col) {
-    for (let i = 0; i < n; i++) efectos.push({ tipo: 'polvo', t: 0, dur: 0.35 + Math.random() * 0.3, x: W / 2 + (Math.random() - 0.5) * 12, y: PY - 2, vx: (Math.random() - 0.5) * 60, vy: -Math.random() * 40, col: Array.isArray(col) ? col[i % col.length] : col });
-}
-function texto(txt, col, grande) { efectos.push({ tipo: 'texto', t: 0, dur: grande ? 1.4 : 0.9, txt, col, grande, y: grande ? 92 : 130 }); }
-
-/* ---------- MARCADOR ---------- */
-let fuenteCache = null;
-function fuente() {
-    if (!fuenteCache) fuenteCache = getComputedStyle(document.body).getPropertyValue('--fuente').trim() || 'monospace';
-    return fuenteCache;
-}
-const miles = (n) => Math.round(n).toLocaleString('es-ES');
-function tiempoTexto(t) {
-    const m = Math.floor(t / 60), s = t - m * 60;
-    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1).replace('.', ',');
-}
-/* Vueltas para la aguja: la misma cuenta que el sonido del motor, para que
-   lo que se ve y lo que se oye suban y caigan a la vez (en baja llega al
-   rojo a 150; al meter la alta cae a un cuarto). */
-function rpmMoto() {
-    const v = e.marcha === 'baja' ? e.vel / VBAJA : 0.25 + 0.75 * e.vel / VMAX;
-    return 1000 + 6500 * Math.min(1.08, v);
-}
-function pintarHUD() {
-    const k = canvas.width / W;
-    const p = Math.max(10, Math.round(7 * k)), g = Math.max(16, Math.round(15 * k));
-    ctx.textBaseline = 'top';
-    const sombra = (t, x, y, col, al, tam) => {
-        ctx.font = 'bold ' + (tam || p) + 'px ' + fuente();
-        ctx.textAlign = al || 'left'; ctx.fillStyle = '#000'; ctx.fillText(t, x + 2, y + 2); ctx.fillStyle = col; ctx.fillText(t, x, y);
-    };
-    const m = Math.round(4 * k), cw = canvas.width;
-    // izquierda: TOP y PUNTOS
-    sombra('TOP', m, m, '#ff6b6b');
-    sombra(miles(Math.max(marcaTop, e.puntos)), m + Math.round(22 * k), m, '#ffffff');
-    sombra('PUNTOS', m, m + p + 3, '#ffd23f');
-    sombra(miles(e.puntos), m + Math.round(38 * k), m + p + 3, '#ffffff');
-    // centro: TIEMPO
-    const quedan = Math.ceil(e.tiempo - 1e-9);
-    const poco = quedan <= 10 && e.estado === 'carrera';
-    sombra('TIEMPO', cw / 2, m, '#ffd23f', 'center');
-    sombra(String(quedan), cw / 2, m + p + 2, poco ? (Math.floor(reloj * 4) % 2 ? '#ff3a3a' : '#ffffff') : '#ffffff', 'center', g);
-    // derecha: ETAPA y lo que falta para el control
-    const et = PISTA.etapas[e.etapa];
-    sombra('ETAPA ' + (e.etapa + 1) + '/5', cw - m, m, '#9fe0ff', 'right');
-    sombra(et.nombre.toUpperCase(), cw - m, m + p + 3, '#ffffff', 'right', Math.max(8, Math.round(5.5 * k)));
-    const bw = Math.round(70 * k), bh = Math.max(4, Math.round(3 * k)), bx = cw - m - bw, by = m + p * 2 + 8;
-    const hecho = Math.max(0, Math.min(1, (e.z - et.desde) / (et.hasta - et.desde)));
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
-    ctx.fillStyle = '#3fe04a'; ctx.fillRect(bx, by, bw * hecho, bh);
-    // abajo a la izquierda: el salpicadero (el común con Ruta 66, en su
-    // versión de esquina). Se pinta en píxeles CSS: el lienzo va en píxeles
-    // de pantalla y con ellos los trazos de 1,5 px salían finísimos a 3×.
-    const alta = e.marcha === 'alta';
-    const s = dprLienzo;
-    const hs = Math.max(50, Math.round(canvas.height / s * 0.19));
-    ctx.save(); ctx.scale(s, s);
-    Salpicadero.pintarCompacto(ctx, m / s, (canvas.height - m) / s, hs, {
-        rpm: rpmMoto(), rpmMax: 8000, rojo: 6800, marcha: alta ? 'ALTA' : 'BAJA', kmh: e.vel / KMH,
-        aviso: e.cambio === 'manual' && !alta && e.vel >= VBAJA - 1 && e.estado === 'carrera' && Math.floor(reloj * 3) % 2 ? 'ESPACIO: ALTA' : '',
-        t: reloj
-    });
-    ctx.restore();
-    // con otro móvil: quién va delante
-    if (red && red.otro && e.estado !== 'cuenta') {
-        const o = otroAhora();
-        const delante = e.z >= o.z;
-        const metros = Math.round(Math.abs(e.z - o.z) * 77.78 / 12000);
-        sombra(delante ? '1.º' : '2.º', cw - m, canvas.height - m - g - p - 4, delante ? '#3fe04a' : '#ff9f9f', 'right', g);
-        sombra((delante ? '+' : '−') + metros + ' m', cw - m, canvas.height - m - p - 2, '#ffffff', 'right');
-    }
-    // textos que suben
-    for (const f of efectos) {
-        if (f.tipo !== 'texto') continue;
-        const a = Math.max(0, 1 - f.t / f.dur);
-        ctx.globalAlpha = a;
-        sombra(f.txt, cw / 2, (f.y - f.t * 18) * k, f.col, 'center', Math.round((f.grande ? 11 : 8) * k));
-        ctx.globalAlpha = 1;
-    }
-    // la cuenta atrás de la salida
-    if (e.estado === 'cuenta') {
-        const n = Math.ceil(e.cuenta);
-        sombra(String(n), cw / 2, canvas.height * 0.44, '#ffd23f', 'center', Math.round(30 * k));
-        if (!document.body.classList.contains('tactil') && !ajustes.vistoAcel) sombra('↑ ACELERA · ← → GIRA · ↓ FRENA', cw / 2, canvas.height * 0.62, '#ffffff', 'center');
-    }
-    if (cartel) {
-        const a = Math.max(0, Math.min(1, cartel.t / 0.25, (cartel.dur - cartel.t) / 0.3));
-        ctx.globalAlpha = a;
-        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, canvas.height * 0.3, cw, canvas.height * 0.3);
-        sombra(cartel.titulo, cw / 2, canvas.height * 0.33, cartel.col || '#ffd23f', 'center', Math.round(15 * k));
-        (cartel.texto || '').split('\n').forEach((l, i) => sombra(l, cw / 2, canvas.height * 0.33 + (19 + i * 10) * k, '#ffffff', 'center', Math.round(7.5 * k)));
-        ctx.globalAlpha = 1;
-    }
-}
-function pintar(dt) {
-    if (!e) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); return; }
-    const c = bctx;
-    c.imageSmoothingEnabled = false;
-    proyectar();
-    pintarCielo(c);
-    pintarCarretera(c);
-    pintarCosas(c);
-    pintarEfectos(c, dt || 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const sx = temblor > 0 ? (Math.random() - 0.5) * temblor * 6 * escala : 0;
-    const sy = temblor > 0 ? (Math.random() - 0.5) * temblor * 6 * escala : 0;
-    ctx.drawImage(buf, Math.round(sx), Math.round(sy), canvas.width, canvas.height);
-    pintarHUD();
-}
-
-/* ==========================================================
    BUCLE
    ========================================================== */
 function arrancar() {
@@ -4280,12 +4686,19 @@ function fotograma(ahora) {
     fondoX += curvaDe(Math.floor(e.z / SEG)) * (e.vel / VMAX) * dt * 12;
     if (fondoAntes && (fondoAntes.t += dt) > 1.5) fondoAntes = null;
     if (temblor > 0) temblor = Math.max(0, temblor - dt * 2.5);
-    if (e.cuneta && e.vel > 30 * KMH && Math.random() < dt * 30) polvo(2, ['#c8b080', '#8a7050']);
+    frenando = !finEn && e.estado === 'carrera' && e.caida <= 0 && entrada().freno && e.vel > 1;
+    const tierra = Arte.TEMAS[ETAPAS[e.etapa].tema].arcen[0];
+    if (e.cuneta && e.vel > 30 * KMH && Math.random() < dt * 40) { polvo(2, [tierra, '#8a7050']); humo(1, tierra, 8); }
+    if (frenando && e.vel > 110 * KMH && Math.random() < dt * 40) humo(1, '#e8e8f0', 5);
+    if (e.caida > 0 && e.vel > 20 * KMH && Math.random() < dt * 60) { chispas(3, W / 2 + (Math.random() - 0.5) * 30, PY - 3); humo(1, '#b8b0a8', 7); }
+    silbidos(); vivirAmbiente();
+    const et = PISTA.etapas[e.etapa], sig = ETAPAS[e.etapa + 1]; if (sig && e.z > (et.desde + et.hasta) / 2) Arte.preparar(sig.tema, sig.cosas);
+    Arte.calentar(e.estado === 'cuenta' ? 11 : 1);
     if (cartel) { cartel.t += dt; if (cartel.t >= cartel.dur) { const luego = cartel.luego; cartel = null; if (luego) luego(); } }
     for (const f of efectos) if (f.tipo === 'texto') f.t += dt;
-    if (e.estado === 'carrera' && e.tiempo <= 10 && reloj - ultimoTic > 1) { ultimoTic = reloj; sonar.tic(); }
+    if (e.estado === 'carrera' && e.tiempo <= 10 && reloj - ultimoTic > 1) { ultimoTic = reloj; sonar('tic', { n: Math.ceil(e.tiempo) }); }
     if (e.vel >= VMAX - 1) lograr('tope');
-    motor.poner(e.vel, e.marcha, !finEn && e.caida <= 0);
+    motor.poner(e.vel, e.marcha, !finEn && e.caida <= 0, { cuneta: e.cuneta, freno: frenando });
     if (red) mandarPos(ahora);
     pintar(dt);
     if (finEn && finEn.t > 2.6 && !cartel) { const g = finEn.gano; finEn = null; mostrarFin(g); return; }
@@ -4293,22 +4706,29 @@ function fotograma(ahora) {
 }
 
 const MOTIVO = { moto: '¡AL SUELO!', pino: '¡CONTRA EL PINO!', roca: '¡CONTRA LA ROCA!', casita: '¡CONTRA LA CASA!', cartel: '¡CONTRA EL CARTEL!', cactus: '¡PINCHAZO!', piedra: '¡CONTRA LA PIEDRA!', calavera: '¡CONTRA EL POSTE!', farola: '¡CONTRA LA FAROLA!', edificio: '¡CONTRA EL EDIFICIO!', semaforo: '¡CONTRA EL SEMÁFORO!', palmera: '¡CONTRA LA PALMERA!', sombrilla: '¡CONTRA LA SOMBRILLA!', faro: '¡CONTRA EL FARO!', grada: '¡CONTRA LA GRADA!', neumaticos: '¡A LOS NEUMÁTICOS!', bandera: '¡CONTRA LA BANDERA!' };
+/* Lo que pasa rozando a toda velocidad silba por su lado */
+let silboZ = 0;
+function silbidos() {
+    if (Math.abs(e.z - silboZ) > 4000) silboZ = e.z; if (e.vel > 150 * KMH && e.caida <= 0) for (const o of Moto._.objetosEntre(Math.floor(silboZ / SEG) + 1, Math.floor(e.z / SEG) + 1)) if (o.seg * SEG <= e.z && o.seg * SEG > silboZ && o.x && Math.abs(o.x - e.x) < 2.3) sonar('zum', { pan: Math.max(-0.8, Math.min(0.8, (o.x - e.x) * 0.5)) });
+    silboZ = e.z;
+}
+let racha = 0, rachaEn = 0;
 function tratarEventos() {
     for (const ev of e.eventos) {
         switch (ev.tipo) {
-            case 'semaforo': sonar.semaforo(); break;
+            case 'semaforo': sonar('semaforo'); break;
             case 'ya':
-                sonar.ya(); texto('¡YA!', '#3fe04a', true);
+                sonar('ya'); texto('¡YA!', '#3fe04a', true);
                 musica.arrancar();
                 ajustes.vistoAcel = true; guardarAjustes();
                 break;
-            case 'marcha': sonar.marcha(); texto(ev.marcha === 'alta' ? 'ALTA' : 'BAJA', ev.marcha === 'alta' ? '#ff9a9a' : '#9ab8ff'); break;
-            case 'adelanta': sonar.adelanta(); texto('+' + ev.puntos, '#ffe07a'); contar('adelantadas', 1, 500, 'adelanta500'); if (e.adelantados >= 50) lograr('adelanta50'); break;
-            case 'roce': sonar.roce(); temblor = Math.max(temblor, 0.25); break;
-            case 'caida': sonar.caida(); temblor = 0.8; polvo(12, ['#c8c8d4', '#ffd23f', '#8a7050']); texto(MOTIVO[ev.motivo] || '¡AL SUELO!', '#ff5252', true); lograr('caida'); break;
-            case 'levanta': break;
+            case 'marcha': sonar('marcha', { sube: ev.marcha === 'alta' }); llamaEn = reloj; texto(ev.marcha === 'alta' ? 'ALTA' : 'BAJA', ev.marcha === 'alta' ? '#ff9a9a' : '#9ab8ff'); break;
+            case 'adelanta': racha = reloj - rachaEn < 2.5 ? racha + 1 : 0; rachaEn = reloj; sonar('pasa', { pan: Math.max(-0.8, Math.min(0.8, (ev.x - e.x) * 1.4)) }); sonar('adelanta', { k: racha }); texto('+' + ev.puntos, '#ffe07a'); contar('adelantadas', 1, 500, 'adelanta500'); if (e.adelantados >= 50) lograr('adelanta50'); break;
+            case 'roce': sonar('roce'); chispas(8, W / 2, PY - 18); temblor = Math.max(temblor, 0.25); break;
+            case 'caida': sonar(CONTRA[ev.motivo] || 'choque'); sonar('arrastre'); temblor = 0.8; polvo(16, ['#c8c8d4', '#ffd23f', '#8a7050']); chispas(12, W / 2, PY - 6); humo(6, '#c8c0b8', 9); texto(MOTIVO[ev.motivo] || '¡AL SUELO!', '#ff5252', true); lograr('caida'); break;
+            case 'levanta': sonar('levanta'); break;
             case 'control': {
-                sonar.control();
+                sonar('control'); musica.arrancar();
                 const r = cerrarEtapa(ev.etapa, ev.tEtapa);
                 const linea2 = 'Etapa en ' + tiempoTexto(ev.tEtapa) + (r.nueva ? (r.antes !== null ? ' · ¡TU MEJOR!' : '') : r.antes !== null ? ' · mejor ' + tiempoTexto(r.antes) : '');
                 cartel = { t: 0, dur: 2.6, titulo: '¡CONTROL!  +' + ev.extra + ' s', texto: linea2 + '\n+' + miles(ev.bono) + ' puntos · ahora: ' + PISTA.etapas[e.etapa].nombre };
@@ -4322,7 +4742,7 @@ function tratarEventos() {
                 break;
             }
             case 'meta': {
-                sonar.meta(); musica.parar();
+                sonar('meta'); musica.parar();
                 const r = cerrarEtapa(ev.etapa, ev.tEtapa);
                 cartel = { t: 0, dur: 2.6, titulo: '¡META!', col: '#3fe04a', texto: 'Carrera en ' + tiempoTexto(e.carrera) + (r.nueva && r.antes !== null ? ' · ¡última etapa récord!' : '') + '\nTiempo de sobra: +' + miles(ev.bono) + ' puntos' };
                 lograr('meta');
@@ -4332,7 +4752,7 @@ function tratarEventos() {
                 break;
             }
             case 'sinTiempo':
-                sonar.sinTiempo(); musica.parar();
+                sonar('sinTiempo'); musica.parar();
                 cartel = { t: 0, dur: 2.4, titulo: 'SE ACABÓ EL TIEMPO', col: '#ff6b6b', texto: 'Etapa ' + (e.etapa + 1) + ': ' + PISTA.etapas[e.etapa].nombre };
                 acabarCarrera(false);
                 break;
@@ -4360,7 +4780,8 @@ function empezarPartida() {
     $('finRed').dataset.queda = '';
     if (red) { red.otro = null; red.yo = null; red.el = null; red.yoOtra = false; red.elOtra = false; red.desdeRed = false; if (red.papel === 'anfitrion') enlace.enviar({ tipo: 'empezar', dif: selectedDifficulty }); }
     efectos = []; cartel = null; finEn = null; temblor = 0; logrosPartida = []; fondoX = 0; fondoAntes = null;
-    marcaTop = mejorTop();
+    marcaTop = mejorTop(); musica.nueva(); sueltoEn = 0; silboZ = 0; llamaEn = -9; frenando = false;
+    Arte.olvidar(); Arte.preparar(ETAPAS[0].tema, ETAPAS[0].cosas, true);
     empezarGrabacion();
     cargarFantasma(0);
     for (const k in teclas) teclas[k] = false;
@@ -4371,7 +4792,7 @@ function empezarPartida() {
     esperaGiro = vertical();
     comprobarGiro();
     if (esperaGiro) return;
-    sonar.semaforo();
+    sonar('semaforo');
     arrancar();
 }
 function mostrarFin(gano) {
@@ -4735,8 +5156,12 @@ if (codigoInvitacion) {
     $('invitacion').style.display = '';
 }
 
+/* Con el menú quieto se van pintando los dibujos de la primera etapa, a ratos
+   cortos, para que la cuenta atrás no cargue con todo */
+(function prepara() { if (gameState !== 'menu') return; Arte.preparar(ETAPAS[0].tema, ETAPAS[0].cosas, true); if (document.hidden || Arte.calentar(12)) setTimeout(prepara, document.hidden ? 1000 : 28); })();
+
 /* Para las pruebas */
-window.__moto = { partida: () => e, estado: () => gameState, red: () => red, bucle: () => bucleId !== null, escala: () => escala,
+window.__moto = { sonados: suena.sonados, cancion: () => musica.cancion(), voces: Orquesta.voces, FX, motor, partida: () => e, estado: () => gameState, red: () => red, bucle: () => bucleId !== null, escala: () => escala,
     girado: () => girado, logros: () => logros, fantasma: () => fantasma, cartel: () => cartel, segs: () => segs,
     /* llevar la carrera a una etapa y a un sitio (solo pruebas y capturas) */
     ir(etapa, metros) {
