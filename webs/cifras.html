@@ -710,7 +710,7 @@ body {
         <div class="est-titulo cifras">Cifras y <span>Letras</span></div>
         <p class="est-lema">Números y palabras contra el reloj</p>
 
-        <p class="invitacion" id="invitacion" style="display:none;">Te han invitado a un duelo: escribe tu nombre y pulsa <b>UNIRME</b>.</p>
+        <p class="invitacion" id="invitacion" style="display:none;">Te han invitado a una partida: escribe tu nombre y pulsa <b>UNIRME</b>.</p>
 
         <fieldset class="est-grupo">
             <legend>PRUEBA</legend>
@@ -769,11 +769,11 @@ body {
         </div>
 
         <fieldset class="est-grupo">
-            <legend>DUELO CON OTRO MÓVIL</legend>
+            <legend>VARIOS MÓVILES (DE 2 A 4)</legend>
             <input type="text" class="est-campo" id="nombreRed" maxlength="15" autocomplete="off" placeholder="Tu nombre">
-            <p class="est-nota">Los dos, las mismas fichas o las mismas letras a la vez. Quien crea el duelo pone la prueba (cifras, letras o mixta) y la dificultad. En letras, las eligen por turnos. Con wifi: juntos o cada uno en su casa.</p>
+            <p class="est-nota">Todos, las mismas fichas o las mismas letras a la vez. Se entra de uno en uno. Quien crea la partida pone la prueba (cifras, letras o mixta) y la dificultad. En letras, las eligen por turnos. Con wifi: juntos o cada uno en su casa.</p>
             <div class="fila-btns">
-                <button class="secundario" id="btnCrear" type="button">CREAR DUELO</button>
+                <button class="secundario" id="btnCrear" type="button">CREAR PARTIDA</button>
                 <button class="secundario" id="btnUnirme" type="button">UNIRME</button>
             </div>
         </fieldset>
@@ -861,6 +861,7 @@ body {
         <div class="mini-panel" id="rondaPanel" aria-hidden="true"></div>
         <div class="gran-res" id="rondaRes">498</div>
         <p id="rondaDetalle"></p>
+        <ol id="rondaClasif" hidden></ol>
         <p class="pasos-tit" id="rondaTusTit">Lo tuyo:</p>
         <ol class="pasos" id="rondaTus"></ol>
         <p class="pasos-tit" id="rondaSolTit">Una solución:</p>
@@ -869,6 +870,7 @@ body {
         <div class="fila-btns">
             <button class="secundario" id="btnRondaRepite" type="button">↺ REPETIR ESTE</button>
             <button class="secundario" id="btnRondaMenu" type="button">← MENÚ</button>
+            <button class="secundario" id="btnSala" type="button" style="display:none;">👥 LA SALA</button>
         </div>
     </div>
 </div>
@@ -968,7 +970,7 @@ body {
                 <li><b>Entreno:</b> sin reloj, con <b>PISTA</b> y la opción de repetir. En letras, al acabar se ven todas las palabras que salían.</li>
                 <li><b>Dificultad:</b> fácil (60 s), normal (45 s) y difícil (30 s). En cifras cambia cuántas cuentas hacen falta; en letras, lo cómodas que son las letras. Se pida lo que se pida, siempre hay una palabra de 7 letras (6 en difícil) y siempre hay forma de llegar al exacto.</li>
                 <li><b>Del día:</b> unas cifras y unas letras iguales para todos (normal, 45 s). Un intento de cada al día.</li>
-                <li><b>Duelo:</b> con otro móvil, lo mismo a la vez. En letras, las eligen por turnos y la palabra más larga se lleva sus puntos (si empatan, los dos).</li>
+                <li><b>Varios móviles</b> (de 2 a 4): lo mismo a la vez, con su marcador. En cifras, el exacto da 10 y, si nadie llega, 7 a quien más se acerque. En letras, las elegís por turnos y la palabra más larga se lleva sus puntos (si hay empate, todos los que empatan). Si a alguien se le corta, los demás seguís y puede volver.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea el duelo pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo.</li>
             </ul>
             <h3>ORDENADOR</h3>
@@ -3109,6 +3111,218 @@ const Enlace = (() => {
        leer su código sin depender de cómo guarde cada juego el suyo. */
     let ultimo = null;
     return { crear, codigoEnURL, get _ultimo() { return ultimo; } };
+})();
+
+/* ---- enlace/sala.js ---- */
+/* ==========================================================
+   SALA · de dos a cuatro móviles en la misma partida
+   En estrella: quien crea la partida (el asiento 0) abre un Enlace con cada
+   uno de los otros y reenvía lo que dice cada cual a los demás. El Enlace no
+   se ha tocado: aquí hay uno por móvil. Los juegos de dos siguen usándolo
+   directamente.
+
+   Decidido con el usuario (23-12): si a alguien se le corta, la partida
+   sigue y su sitio le espera. Si se va quien la creó, se acaba.
+
+   Uso:
+     const sala = Sala.crear({
+         juego: 'quiz', max: 4,
+         nombre: () => 'Ana',              // el de este móvil
+         alEmpezar({ yo, nombres }) {},    // en todos, al pulsar EMPEZAR
+         alMensaje(de, datos) {},          // de: asiento de quien lo dice
+         alRapido(de, datos) {},           // opcional
+         alCambio() {},                    // alguien se corta, vuelve o se va
+         alVolver(asiento) {},             // solo quien creó: ponerlo al día
+         alCorte() {},                     // solo los demás: sin conexión
+         alOcupado(si) {},                 // quien creó está reconectando a otro
+         alCerrar() {}                     // se acabó la sala
+     });
+     sala.crear();  sala.unirme(codigo);  sala.enviar({...});  sala.enviarA(k, {...});
+     sala.enviarRapido({...});  sala.abrir();  sala.salir();
+     La revancha: sala.pedirOtra() en cada móvil; cuando la piden todos los que
+     están, empieza sola. alPiden({ mia, faltan, quien }) avisa de cada petición.
+     Para todos los juegos: Sala.campoNombre(input) recuerda el nombre de uno a otro,
+     y Sala.clasificacion(ol, [{ nombre, yo, puesto, texto }]) pinta el final.
+     Con el aviso de corte a la vista, el body lleva la clase sala-avisa.
+     sala.yo  sala.anfitrion  sala.asientos  sala.presentes()  sala.empezada
+   ========================================================== */
+const Sala = (() => {
+    const LARGO_NOMBRE = 15;
+    let conEstilos = false;
+    function estilos() {
+        if (conEstilos) return; conEstilos = true;
+        const e = document.createElement('style');
+        e.textContent = `
+.sala-capa { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+    background: rgba(var(--c-8-6-26, 8, 6, 26), 0.94); color: var(--texto, var(--c-f2f2f7, #f2f2f7)); font-family: var(--fuente, system-ui, sans-serif); }
+/* un display de clase gana al atributo hidden: ya se pagó en el enlace */
+.sala-capa[hidden], .sala-capa [hidden], .sala-aviso[hidden] { display: none !important; }
+.sala-caja { width: 100%; max-width: 400px; max-height: 100%; overflow-y: auto; text-align: center; border: 2px solid var(--borde, rgba(var(--c-255-255-255, 255, 255, 255), 0.16)); border-radius: 16px; background: var(--c-15113a, #15113a); padding: 14px; }
+.sala-caja h2 { margin: 0 0 4px; font-size: 1.1rem; letter-spacing: 1px; outline: none; overflow-wrap: anywhere; }
+.sala-caja ol { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.sala-caja li { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border: 2px solid var(--borde, rgba(var(--c-255-255-255, 255, 255, 255), 0.16)); border-radius: 12px; text-align: left; font-size: 0.95rem; }
+.sala-caja li b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sala-caja li span { font-size: 0.72rem; color: var(--apagado, var(--c-a9a7c0, #a9a7c0)); }
+.sala-caja li i { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: var(--sala-color); }
+.sala-caja li.libre { border-style: dashed; color: var(--apagado, var(--c-a9a7c0, #a9a7c0)); }
+.sala-caja li.libre i { background: transparent; border: 2px dashed currentColor; box-sizing: border-box; }
+.sala-caja p { margin: 6px 0; font-size: 0.8rem; line-height: 1.45; color: var(--apagado, var(--c-a9a7c0, #a9a7c0)); }
+.sala-caja button, .sala-aviso button { padding: 12px 10px; min-height: 48px; border: 2px solid var(--borde, rgba(var(--c-255-255-255, 255, 255, 255), 0.16)); border-radius: 12px; background: transparent; color: inherit; font: inherit; font-size: 0.85rem; font-weight: bold; cursor: pointer; touch-action: manipulation; }
+.sala-caja button { width: 100%; margin-top: 8px; }
+.sala-caja button.sala-si, .sala-aviso button.sala-si { border-color: var(--acento, var(--c-00ffc8, #00ffc8)); color: var(--acento, var(--c-00ffc8, #00ffc8)); background: rgba(var(--c-0-255-200, 0, 255, 200), 0.12); }
+.sala-aviso { position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); z-index: 1050; display: flex; align-items: center; gap: 8px; max-width: 480px; margin: 0 auto; padding: 8px 8px 8px 14px; border: 2px solid var(--amarillo, #ffd23f); border-radius: 14px; background: var(--c-15113a, #15113a); color: var(--texto, var(--c-f2f2f7, #f2f2f7)); font-family: var(--fuente, system-ui, sans-serif); font-size: 0.8rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
+.sala-aviso span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sala-aviso button { min-height: 44px; padding: 8px 10px; font-size: 0.72rem; }
+/* El aviso de corte no tapa el juego: la partida encoge (y se vuelve a medir, ver pintar) */
+body.sala-avisa #pJuego, body.sala-avisa .capa.activa { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 82px) !important; box-sizing: border-box; }
+.sala-clasif { list-style: none; margin: 10px 0; padding: 0; }
+.sala-clasif[hidden] { display: none; }
+.sala-clasif li { display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-bottom: 1px dashed var(--borde, rgba(127, 127, 127, 0.4)); font-size: 0.88rem; text-align: left; }
+.sala-clasif li.yo { color: var(--acento); font-weight: bold; }
+.sala-clasif i { font-style: normal; flex: 0 0 1.6em; }
+.sala-clasif span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sala-clasif b { text-align: right; font-size: 0.8rem; }
+`;
+        document.head.appendChild(e);
+    }
+    const COLORES = ['#4aa8ff', '#ffb13d', '#5fd38a', '#e58cff'];
+    const limpio = (t) => String(t == null ? '' : t).trim().slice(0, LARGO_NOMBRE);
+
+    /* El nombre se escribe una vez y vale en todos los juegos de varios móviles */
+    const CLAVE_NOMBRE = 'sala.nombre';
+    function campoNombre(el) {
+        try { const v = localStorage.getItem(CLAVE_NOMBRE); if (v && !el.value) el.value = v.slice(0, LARGO_NOMBRE); } catch (e) {}
+        el.addEventListener('change', () => { try { localStorage.setItem(CLAVE_NOMBRE, limpio(el.value)); } catch (e) {} });
+    }
+    function clasificacion(ol, filas) {
+        estilos(); ol.className = 'sala-clasif'; ol.hidden = !filas.length; ol.textContent = '';
+        filas.forEach(f => { const li = document.createElement('li'), m = document.createElement('i'), n = document.createElement('span'), b = document.createElement('b'); if (f.yo) li.className = 'yo'; m.textContent = f.puesto == null ? '⏳' : ['🥇', '🥈', '🥉', '4.º'][f.puesto]; n.textContent = f.nombre + (f.yo ? ' (tú)' : ''); b.textContent = f.texto; li.append(m, n, b); ol.appendChild(li); });
+    }
+    const lista = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]);
+
+    function crear(op) {
+        const max = Math.min(4, op.max || 4);
+        /* asientos: { nombre, estado } — 'aqui' | 'cortado' | 'ido'. Quien se corta
+           conserva el suyo; quien se va lo deja libre para la partida siguiente */
+        let asientos = [], enlaces = [], yo = -1, anf = false, empezada = false, viva = false, capa = null, aviso = null, ocupado = false, abierta = false; const piden = new Set();
+        const llama = (n, ...a) => { if (op[n]) op[n](...a); };
+        const presentes = () => asientos.map((a, k) => (a && a.estado === 'aqui' ? k : -1)).filter(k => k >= 0);
+        const nombres = () => asientos.map(a => (a ? a.nombre : ''));
+
+        /* ---------- la pantalla ---------- */
+        function montar() {
+            if (capa) return; estilos();
+            capa = document.createElement('div'); capa.className = 'sala-capa'; capa.hidden = true; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-modal', 'true'); capa.setAttribute('aria-labelledby', 'sala-titulo');
+            capa.innerHTML = '<div class="sala-caja"><h2 id="sala-titulo" tabindex="-1"></h2><p data-s="nota" aria-live="polite"></p><ol></ol><button type="button" class="sala-si" data-s="empezar"></button><button type="button" data-s="otro">➕ AÑADIR A OTRO</button><button type="button" data-s="salir">SALIR</button></div>';
+            document.body.appendChild(capa);
+            const b = (s) => capa.querySelector('[data-s="' + s + '"]');
+            b('empezar').addEventListener('click', empezar); b('otro').addEventListener('click', anadir); b('salir').addEventListener('click', () => { salir(); llama('alCerrar'); });
+            aviso = document.createElement('div'); aviso.className = 'sala-aviso'; aviso.hidden = true; aviso.setAttribute('role', 'status');
+            aviso.innerHTML = '<span></span><button type="button" class="sala-si">VOLVER A CONECTAR</button>'; document.body.appendChild(aviso);
+            aviso.querySelector('button').addEventListener('click', () => { const k = asientos.findIndex(a => a && a.estado === 'cortado'); if (k > 0) reconectar(k); });
+        }
+        function pintar() {
+            if (!capa) return;
+            const q = (s) => capa.querySelector(s), cuantos = presentes().length, ol = q('ol'); ol.textContent = '';
+            q('h2').textContent = anf ? 'TU PARTIDA' : 'PARTIDA DE ' + (asientos[0] ? asientos[0].nombre.toUpperCase() : '…');
+            for (let k = 0; k < max; k++) {
+                const a = asientos[k], hay = a && a.estado !== 'ido'; if (!hay && !anf) continue;
+                const li = document.createElement('li'), i = document.createElement('i'), n = document.createElement('b'), s = document.createElement('span');
+                li.style.setProperty('--sala-color', COLORES[k]); if (!hay) li.className = 'libre';
+                n.textContent = hay ? a.nombre : 'Libre'; s.textContent = !hay ? '' : k === yo ? 'TÚ' : a.estado === 'cortado' ? '📡 cortado' : 'listo'; li.append(i, n, s); ol.appendChild(li);
+            }
+            q('[data-s="empezar"]').hidden = !anf || cuantos < 2; q('[data-s="empezar"]').textContent = '▶ EMPEZAR CON ' + cuantos;
+            q('[data-s="otro"]').hidden = !anf || hueco() < 0;
+            q('[data-s="nota"]').textContent = anf ? (cuantos < 2 ? 'Todavía no hay nadie más.' : hueco() < 0 ? 'Estáis todos.' : 'Podéis ser hasta ' + max + '. Se entra de uno en uno.') : 'Esperando a que empiece ' + (asientos[0] ? asientos[0].nombre : '') + '…';
+            const c = asientos.find(a => a && a.estado === 'cortado'); aviso.hidden = !(anf && c && !abierta && !ocupado); const v = !aviso.hidden; if (document.body.classList.contains('sala-avisa') !== v) { document.body.classList.toggle('sala-avisa', v); window.dispatchEvent(new Event('resize')); }
+            if (c) aviso.querySelector('span').textContent = '📡 A ' + c.nombre + ' se le ha cortado';
+        }
+        function abrir() { montar(); abierta = true; capa.hidden = false; pintar(); capa.querySelector('h2').focus(); }
+        function cerrarCapa() { abierta = false; if (capa) capa.hidden = true; pintar(); }
+
+        /* ---------- quien crea ---------- */
+        function hueco() { for (let k = 1; k < max; k++) if (!asientos[k] || asientos[k].estado === 'ido') return k; return -1; }
+        function sinRepetir(n, k) { n = limpio(n) || 'Jugador ' + (k + 1); const otros = asientos.filter((a, j) => a && j !== k && a.estado !== 'ido').map(a => a.nombre.toLowerCase()); if (!otros.includes(n.toLowerCase())) return n; for (let v = 2; ; v++) { const m = n.slice(0, LARGO_NOMBRE - 4) + ' (' + v + ')'; if (!otros.includes(m.toLowerCase())) return m; } }
+        const reparte = () => { for (let k = 1; k < enlaces.length; k++) if (enlaces[k] && asientos[k] && asientos[k].estado !== 'ido') enlaces[k].enviar({ s: 'lista', yo: k, max, a: asientos.map(a => (a ? [a.nombre, a.estado] : null)) }); };
+        function cambio() { reparte(); pintar(); llama('alCambio'); mirarOtra(); }
+        /* ---------- la revancha ---------- */
+        function mirarOtra(quien) { if (!piden.size) return; const p = presentes(); llama('alPiden', { mia: piden.has(yo), faltan: p.filter(k => !piden.has(k)).map(k => asientos[k].nombre), quien: quien == null || quien === yo ? null : asientos[quien].nombre }); if (anf && p.length > 1 && p.every(k => piden.has(k))) empezar(); }
+        function pedirOtra() { if (!viva || piden.has(yo)) return; piden.add(yo); if (anf) avisaOtra(0); else enlaces[0].enviar({ s: 'otra' }); mirarOtra(yo); }
+        const avisaOtra = (k) => { for (let j = 1; j < enlaces.length; j++) if (j !== k && enlaces[j] && asientos[j] && asientos[j].estado !== 'ido') enlaces[j].enviar({ s: 'otra', de: k }); };
+        function ocupar(si) { if (ocupado === si) return; ocupado = si; pintar(); if (empezada) llama('alOcupado', si); }
+        /* El asiento de un enlace se mira cada vez: al empezar otra partida se quitan
+           los sitios de quienes se fueron y los demás se corren */
+        const sitios = new Map();
+        function abrirEnlace(k0) {
+            const mio = () => sitios.get(e);
+            const e = Enlace.crear({
+                juego: op.juego + '.sala', rival: 'el otro',
+                alConectar(info) {
+                    const k = mio(), antes = asientos[k];
+                    if (antes && antes.estado !== 'ido') { antes.estado = 'aqui'; cambio(); if (empezada) { enlaces[k].enviar({ s: 'empezar', yo: k, n: nombres(), vuelve: true }); llama('alVolver', k); } ocupar(false); return; }
+                    asientos[k] = { nombre: sinRepetir('', k), estado: 'aqui' }; ocupar(false); cambio(); abrir();
+                },
+                alMensaje(m) { delOtro(mio(), m); },
+                alRapido(d) { const k = mio(); llama('alRapido', k, d); enlaces.forEach((x, j) => { if (x && j !== k && x.conectado) x.enviarRapido({ de: k, d }); }); },
+                /* sin alAbandonar: la capa de corte del enlace taparía la partida de los demás */
+                alCorte(motivo) { const k = mio(); if (!viva || !asientos[k]) return; asientos[k].estado = motivo === 'adios' ? 'ido' : 'cortado'; if (motivo === 'adios') enlaces[k] = null; cambio(); },
+                alCancelar() { const k = mio(); ocupar(false); if (!asientos[k] || asientos[k].estado === 'ido') enlaces[k] = null; if (presentes().length < 2 && !empezada && asientos.length < 2) { salir(); llama('alCerrar'); } else pintar(); }
+            });
+            enlaces[k0] = e; sitios.set(e, k0); return e;
+        }
+        function crearSala() { salir(); montar(); viva = anf = true; yo = 0; asientos = [{ nombre: limpio(op.nombre()) || 'Jugador 1', estado: 'aqui' }]; abrirEnlace(1).anfitrion(); }
+        function anadir() { const k = hueco(); if (!anf || k < 0) return; abrirEnlace(k).anfitrion(); }
+        function reconectar(k) { if (!enlaces[k]) return; ocupar(true); enlaces[k].reconectar(); }
+        function empezar() {
+            if (!anf || presentes().length < 2) return;
+            /* los sitios vacíos se quitan: los asientos van seguidos. A quien está cortado
+               se le guarda el suyo */
+            const queda = asientos.map((a, k) => k).filter(k => asientos[k] && asientos[k].estado !== 'ido');
+            if (queda.length !== asientos.length) { const e = queda.map(k => enlaces[k]), a = queda.map(k => asientos[k]); asientos = a; enlaces = e; e.forEach((x, k) => { if (x) sitios.set(x, k); }); }
+            empezada = true; reparte(); for (let k = 1; k < asientos.length; k++) enlaces[k].enviar({ s: 'empezar', yo: k, n: nombres() }); arranca();
+        }
+        function delOtro(k, m) {
+            if (!viva || !m || typeof m !== 'object') return;
+            if (m.s === 'nombre') { if (asientos[k]) { asientos[k].nombre = sinRepetir(m.n, k); cambio(); } return; }
+            if (m.s === 'otra') { if (!piden.has(k)) { piden.add(k); avisaOtra(k); mirarOtra(k); } return; }
+            if (m.s === 'd') { for (let j = 1; j < enlaces.length; j++) if (j !== k && enlaces[j] && asientos[j] && asientos[j].estado !== 'ido') enlaces[j].enviar({ s: 'd', de: k, d: m.d }); llama('alMensaje', k, m.d); }
+        }
+
+        /* ---------- los demás ---------- */
+        function unirme(codigo) {
+            salir(); montar(); viva = true; anf = false;
+            const e = Enlace.crear({
+                juego: op.juego + '.sala', rival: 'quien creó la partida',
+                alConectar(info) { if (info.nueva) e.enviar({ s: 'nombre', n: limpio(op.nombre()) }); },
+                alMensaje(m) {
+                    if (!viva || !m || typeof m !== 'object') return;
+                    if (m.s === 'lista' && Array.isArray(m.a)) { yo = m.yo | 0; asientos = m.a.slice(0, 4).map(a => (Array.isArray(a) ? { nombre: limpio(a[0]) || '—', estado: ['aqui', 'cortado', 'ido'].includes(a[1]) ? a[1] : 'aqui' } : null)); if (!empezada && !abierta) abrir(); else pintar(); llama('alCambio'); mirarOtra(); return; }
+                    if (m.s === 'otra') { const k = m.de | 0; if (asientos[k]) { piden.add(k); mirarOtra(k); } return; }
+                    if (m.s === 'empezar' && Array.isArray(m.n)) { yo = m.yo | 0; if (m.vuelve && empezada) return; empezada = true; arranca(); return; }
+                    if (m.s === 'd') { const k = m.de | 0; if (k >= 0 && k < asientos.length && k !== yo) llama('alMensaje', k, m.d); }
+                },
+                alRapido(m) { if (m && typeof m === 'object') llama('alRapido', m.de | 0, m.d); },
+                alCorte() { cerrarCapa(); llama('alCorte'); },
+                alCancelar() { if (yo < 0) { salir(); llama('alCerrar'); } },
+                alAbandonar() { enlaces = []; salir(); llama('alCerrar'); }
+            });
+            enlaces[0] = e; e.invitado(codigo);
+        }
+
+        /* ---------- todos ---------- */
+        function arranca() { piden.clear(); cerrarCapa(); if (asientos.length > 2) try { EST.olvidarOtro(); } catch (e) {} llama('alEmpezar', { yo, nombres: nombres() }); }
+        function enviar(d) { if (!viva) return; if (anf) { for (let k = 1; k < enlaces.length; k++) if (enlaces[k] && asientos[k] && asientos[k].estado !== 'ido') enlaces[k].enviar({ s: 'd', de: 0, d }); } else if (enlaces[0]) enlaces[0].enviar({ s: 'd', d }); }
+        function enviarA(k, d) { if (anf && enlaces[k]) enlaces[k].enviar({ s: 'd', de: 0, d }); }
+        function enviarRapido(d) { if (anf) enlaces.forEach(e => { if (e && e.conectado) e.enviarRapido({ de: 0, d }); }); else if (enlaces[0]) enlaces[0].enviarRapido(d); }
+        function salir() { viva = false; enlaces.forEach(e => { if (e) e.cerrar(); }); enlaces = []; asientos = []; yo = -1; anf = empezada = ocupado = false; sitios.clear(); piden.clear(); cerrarCapa(); }
+        return {
+            crear: crearSala, unirme, empezar, enviar, enviarA, enviarRapido, abrir, salir, presentes, reconectar, pedirOtra,
+            get yo() { return yo; }, get anfitrion() { return anf; }, get asientos() { return asientos.map(a => (a ? { nombre: a.nombre, estado: a.estado } : null)); }, get viva() { return viva; }, get empezada() { return empezada; }, get llena() { return hueco() < 0; },
+            _enlaces: () => enlaces
+        };
+    }
+    return { crear, COLORES, campoNombre, clasificacion, lista };
 })();</script>
 <script>
 /* ==========================================================
@@ -4303,7 +4517,7 @@ function prepararRonda(tipo, segundos) {
     $('relojArco').style.strokeDashoffset = '0';
     $('estado').textContent = '';
     const d = p.modo === 'duelo' ? duelo.estado() : null;
-    $('rival').textContent = d ? d.nombres[1 - d.yo] + ': pensando…' : p.modo === 'maquina' ? '🤖 La máquina (' + NOMBRE_MAQ[p.maquina] + ') espera las letras' : '';
+    $('rival').textContent = d ? duelo.quienes() : p.modo === 'maquina' ? '🤖 La máquina (' + NOMBRE_MAQ[p.maquina] + ') espera las letras' : '';
     ultimoSeg = -1;
     presentaT = 0;
 }
@@ -4383,7 +4597,7 @@ function pintarMarcador() {
     const p = partida;
     const total = p.rondas;
     $('dRonda').textContent = p.modo === 'partida' || p.modo === 'maquina' ? Math.min(p.ronda, total) + '/' + total : p.modo === 'racha' ? String(p.racha) : p.modo === 'dia' ? '🗓️' : String(p.ronda);
-    if (p.modo === 'duelo') { const d = duelo.estado(); $('dPuntos').textContent = d ? d.marcador[d.yo] + '–' + d.marcador[1 - d.yo] : '0–0'; }
+    if (p.modo === 'duelo') { const d = duelo.estado(); $('dPuntos').textContent = !d ? '0' : d.nombres.length > 2 ? d.marcador[d.yo] : d.marcador[d.yo] + '–' + d.marcador[1 - d.yo]; }
     else if (p.modo === 'maquina') $('dPuntos').textContent = p.puntos + '–' + p.rival;
     else $('dPuntos').textContent = p.modo === 'racha' ? String(p.exactos) : fmt(p.puntos);
 }
@@ -4571,8 +4785,10 @@ function mostrarRonda() {
     lector($('rondaTitulo').textContent + ' ' + u.valor + '. ' + $('rondaDetalle').textContent);
 }
 /* SIGUIENTE / VER RESULTADO / OTRO, según el modo. «bien»: en racha, si sigue */
+function sinSala() { $('btnSala').style.display = 'none'; Sala.clasificacion($('rondaClasif'), []); }
 function botonesRonda(bien) {
     const p = partida;
+    sinSala();
     const sigue = $('btnRondaSigue'), repite = $('btnRondaRepite');
     repite.style.display = p.modo === 'entreno' ? '' : 'none';
     repite.textContent = p.tipo === 'letras' ? '↺ REPETIR ESTAS' : '↺ REPETIR ESTE';
@@ -4700,7 +4916,7 @@ function arrancarLetras() {
         $('rival').textContent = '🤖 La máquina está buscando…';
     } else if (p.modo === 'duelo') {
         const d = duelo.estado();
-        $('rival').textContent = d ? d.nombres[1 - d.yo] + ': pensando…' : '';
+        $('rival').textContent = d ? duelo.quienes() : '';
     }
     sonido.revela();
     pintarPanel();
@@ -4752,7 +4968,7 @@ function pintarElige() {
     document.querySelectorAll('#botonesK button').forEach((b) => { b.disabled = !puedo; });
     let t;
     if (fase === 'presenta') t = 'Salen las letras…';
-    else if (!yo) { const d = duelo.estado(); t = 'Elige ' + (d ? d.nombres[1 - d.yo] : 'tu rival') + '… (quedan ' + quedan + ')'; }
+    else if (!yo) { const d = duelo.estado(); t = 'Elige ' + (d ? d.nombres[d.elige] : 'tu rival') + '… (quedan ' + quedan + ')'; }
     else if (diez) t = '¿Cuántas vocales quieres? (las otras, consonantes)';
     else {
         t = quedan === 1 ? 'Te queda 1 letra por elegir' : 'Te quedan ' + quedan + ' letras por elegir';
@@ -5092,53 +5308,85 @@ function entrarDiaPortal() {
 }
 
 /* ==========================================================
-   DUELO CON OTRO MÓVIL
-   Quien crea pone la prueba y la dificultad y manda cada ronda.
-   Cifras: fichas y objetivo, que el otro comprueba que salen de la bolsa.
-   Exacto: 10; si nadie llega, 7 para el más cercano (7 los dos si quedan
-   igual). Letras: las dos tiras del panel; elige uno por ronda (el que
-   crea, las impares) y cada petición viaja al otro móvil. La palabra más
-   larga se lleva sus letras en puntos; si empatan, los dos. Cada móvil
-   comprueba la palabra del otro con su diccionario.
+   DUELO ENTRE VARIOS MÓVILES (de dos a cuatro, con la sala: enlace/sala.js)
+   Quien crea hace el reto y lo manda; todos lo juegan a la vez con su reloj.
+   Cifras: el exacto, 10; si nadie llega, 7 para los más cercanos. Letras: las
+   mismas tiras del panel; elige uno por ronda (por turnos) y cada petición
+   viaja a los demás. La palabra más larga se lleva sus letras en puntos; si
+   empatan, todos los que empatan. Cada móvil comprueba las palabras de los
+   otros con su diccionario. Quien creó la partida da por cerrada cada ronda con
+   lo de los que están: a quien se corta no se le espera.
+   red: { yo, nombres, marcador, ronda, m (el reto), pedidas, r: { asiento: lo suyo },
+          cierre: { quien, puntos } | null, quieren: Set, elige, prueba, dif, formato }
    ========================================================== */
 const duelo = (() => {
-    let enlace = null, red = null, cfg = { prueba: 'cifras', dif: 'n', formato: 9 };
-    function usar() {
-        if (enlace) return enlace;
-        enlace = Enlace.crear({ juego: 'cifras', alConectar, alMensaje, alAbandonar: irMenu, rival: 'tu rival' });
-        return enlace;
+    let red = null, cfg = { prueba: 'cifras', dif: 'n', formato: 9 }, congelado = null;
+    const esta = (k) => sala.presentes().includes(k);
+    const sala = Sala.crear({
+        juego: 'cifras', max: 4,
+        nombre: () => $('nombreRed').value,
+        alEmpezar({ yo, nombres }) {
+            EST.guardar(CLAVE.nombreRed, $('nombreRed').value.trim().slice(0, 15));
+            red = { yo, nombres, marcador: nombres.map(() => 0), ronda: red ? red.ronda : 0, base: red ? red.ronda : 0, m: null, pedidas: [], r: {}, cierre: null, quieren: new Set(), elige: 0, prueba: cfg.prueba, dif: cfg.dif, formato: cfg.formato };
+            gameState = 'menu';
+            empezarPartida({ prueba: red.prueba, modo: 'duelo', dif: red.dif, formato: red.formato });
+            if (sala.anfitrion) nuevaRonda();
+            else { $('plato').dataset.tipo = 'cifras'; $('estado').textContent = 'Esperando el reto…'; }
+        },
+        alMensaje,
+        alCambio() {
+            if (!red) return;
+            sala.asientos.forEach((a, k) => { if (a && k < red.nombres.length) red.nombres[k] = a.nombre; });
+            if (!partida || partida.modo !== 'duelo' || !red.m) return;
+            if (sala.anfitrion) {
+                // quien elegía las letras se ha cortado: elige el siguiente
+                if (partida.tipo === 'letras' && fase === 'elige' && !esta(red.elige)) { let k = red.elige; for (let v = 0; v < red.nombres.length && !esta(k); v++) k = (k + 1) % red.nombres.length; sala.enviar({ tipo: 'elige', ronda: red.ronda, k }); ponerElige(k); }
+                cerrarSiEstan(); otraSiQuieren();
+            }
+            $('rival').textContent = quienes();
+            if (red.r[red.yo]) mostrar();
+        },
+        alVolver(k) { if (red && red.m) sala.enviarA(k, { tipo: 'aldia', m: red.m, pedidas: red.pedidas, elige: red.elige, marcador: red.marcador, r: paraMandar(), cierre: red.cierre }); },
+        // Sin conexión, o reconectando a otro, el reloj de este móvil no corre
+        alCorte: () => congelar(true),
+        alOcupado: congelar,
+        alCerrar: irMenu
+    });
+    function congelar(si) {
+        if (si && gameState === 'playing' && partida && fase !== 'acabada') { pausar(); if (gameState === 'paused') { partida.pausaDesde = null; congelado = true; } }
+        else if (!si && congelado) { congelado = null; seguir(); }
     }
-    function alConectar(info) {
-        if (!info.nueva && red) { EST.avisar('Conexión recuperada'); return; }
-        red = { yo: enlace.papel === 'anfitrion' ? 0 : 1, ronda: 0, nombres: ['Jugador 1', 'Jugador 2'], marcador: [0, 0], mio: null, suyo: null, quiero: 0, pedido: 0, elige: 0, prueba: cfg.prueba, dif: cfg.dif, formato: cfg.formato };
-        const n = $('nombreRed').value.trim().slice(0, 15);
-        if (n) red.nombres[red.yo] = n;
-        EST.guardar(CLAVE.nombreRed, n);
-        enlace.enviar({ tipo: 'nombre', nombre: red.nombres[red.yo] });
-        empezarPartida({ prueba: red.prueba, modo: 'duelo', dif: red.dif, formato: red.formato });
-        if (red.yo === 0) nuevaRonda();
-        else { $('plato').dataset.tipo = 'cifras'; $('estado').textContent = 'Esperando el reto…'; }
+    const lista = (ks) => Sala.lista(ks.map((k) => red.nombres[k]));
+    /* La línea de debajo del plató: qué hacen los demás */
+    function quienes() {
+        if (!red) return '';
+        const hay = sala.presentes().filter((k) => k !== red.yo), ya = hay.filter((k) => red.r[k]);
+        if (!hay.length) return 'No hay nadie más conectado';
+        if (hay.length === 1) return red.nombres[hay[0]] + (ya.length ? ': ha terminado' : ': pensando…');
+        return ya.length ? (ya.length === hay.length ? 'Los demás ya han terminado' : 'Ya han terminado ' + ya.length + ' de ' + hay.length) : 'Todos pensando…';
     }
     function nuevaRonda() {
-        const ronda = red.ronda + 1;
-        const clase = tipoDeRonda(red.prueba, ronda);
+        const ronda = red.ronda + 1, n = red.nombres.length;
+        const clase = tipoDeRonda(red.prueba, ronda - red.base);
+        let m, g;
         if (clase === 'cifras') {
-            const g = M.generar((Math.random() * 4294967296) >>> 0, red.dif);
-            const m = { tipo: 'ronda', clase, ronda, fichas: g.fichas, objetivo: g.objetivo, dif: red.dif, prueba: red.prueba };
-            enlace.enviar(m);
-            arrancar(m, g);
+            g = M.generar((Math.random() * 4294967296) >>> 0, red.dif);
+            m = { tipo: 'ronda', clase, ronda, fichas: g.fichas, objetivo: g.objetivo, dif: red.dif, prueba: red.prueba, base: red.base };
         } else {
-            const g = L.generar((Math.random() * 4294967296) >>> 0, red.dif, red.prueba === 'letras' ? red.formato : 9);
-            const m = { tipo: 'ronda', clase, ronda, reto: { semilla: g.semilla, formato: g.formato, vocales: g.vocales, consonantes: g.consonantes }, elige: ronda % 2 === 1 ? 0 : 1, dif: red.dif, prueba: red.prueba };
-            enlace.enviar(m);
-            arrancar(m, g);
+            g = L.generar((Math.random() * 4294967296) >>> 0, red.dif, red.prueba === 'letras' ? red.formato : 9);
+            let elige = (ronda - red.base - 1) % n;
+            for (let v = 0; v < n && !esta(elige); v++) elige = (elige + 1) % n;
+            m = { tipo: 'ronda', clase, ronda, reto: { semilla: g.semilla, formato: g.formato, vocales: g.vocales, consonantes: g.consonantes }, elige, dif: red.dif, prueba: red.prueba, base: red.base };
         }
+        sala.enviar(m);
+        arrancar(m, g);
     }
     function arrancar(m, g) {
-        red.ronda = m.ronda; red.mio = null; red.suyo = null; red.quiero = 0; red.dif = m.dif; red.prueba = m.prueba; red.puntuada = null;
+        Object.assign(red, { ronda: m.ronda, base: m.base, m, pedidas: [], r: {}, cierre: null, quieren: new Set(), dif: m.dif, prueba: m.prueba });
+        if (gameState === 'paused') { gameState = 'playing'; partida.pausaDesde = null; congelado = null; }
         partida.dif = m.dif;
         partida.prueba = m.prueba;
-        partida.ronda = m.ronda;
+        partida.ronda = m.ronda - red.base;
         $('btnRondaSigue').disabled = false;
         if (m.clase === 'letras') {
             red.elige = m.elige;
@@ -5146,71 +5394,107 @@ const duelo = (() => {
             empezarRondaLetras(g || Object.assign({ dif: m.dif }, m.reto));
         } else empezarRonda(g || { fichas: m.fichas, objetivo: m.objetivo, solucion: M.resolver(m.fichas, m.objetivo) });
     }
+    function ponerElige(k) { red.elige = k; if (partida.tipo === 'letras' && fase === 'elige') pintarElige(); }
     function alAcabar() {
         if (!red) return;
         const u = partida.ultima;
+        if (red.cierre) { mostrar(); return; }
         if (u.tipo === 'letras') {
-            red.mio = { palabra: u.palabra, v: u.v };
-            enlace.enviar({ tipo: 'fin', ronda: red.ronda, palabra: u.palabra });
+            red.r[red.yo] = { palabra: u.palabra, v: u.v };
+            sala.enviar({ tipo: 'fin', ronda: red.ronda, palabra: u.palabra });
         } else {
-            red.mio = { v: u.valor, d: u.distancia, pasos: partida.r.historia.map((h) => [h.a, h.op, h.b, h.v]) };
-            enlace.enviar({ tipo: 'fin', ronda: red.ronda, v: red.mio.v, d: red.mio.d, pasos: red.mio.pasos });
+            const x = red.r[red.yo] = { v: u.valor, d: u.distancia, pasos: partida.r.historia.map((h) => [h.a, h.op, h.b, h.v]) };
+            sala.enviar({ tipo: 'fin', ronda: red.ronda, v: x.v, d: x.d, pasos: x.pasos });
         }
+        cerrarSiEstan();
         mostrar();
     }
-    function puntuar() {
-        if (partida.tipo === 'letras') return puntuarDos(red.mio.v.puntos, red.suyo.v.puntos);
-        const a = red.mio.d, b = red.suyo.d;
-        let pa = 0, pb = 0;
-        if (a === 0) pa = 10;
-        if (b === 0) pb = 10;
-        if (a && b) { if (a <= b) pa = 7; if (b <= a) pb = 7; }
-        return [pa, pb];
+    /* Los puntos de la ronda, por asiento, de los que la han acabado */
+    function puntuar(quien) {
+        const p = red.nombres.map(() => 0);
+        if (partida.tipo === 'letras') { const mejor = Math.max(0, ...quien.map((k) => red.r[k].v.puntos)); quien.forEach((k) => { if (mejor && red.r[k].v.puntos === mejor) p[k] = mejor; }); return p; }
+        const cerca = Math.min(...quien.map((k) => red.r[k].d));
+        quien.forEach((k) => { if (red.r[k].d === cerca) p[k] = cerca === 0 ? 10 : 7; });
+        return p;
     }
+    /* Solo quien creó la partida: están las de todos los que siguen conectados */
+    function cerrarSiEstan() {
+        if (!sala.anfitrion || !red || !red.m || red.cierre) return;
+        if (!sala.presentes().every((k) => red.r[k])) return;
+        const quien = red.nombres.map((_, k) => k).filter((k) => red.r[k]), puntos = puntuar(quien);
+        const m = { tipo: 'cierre', ronda: red.ronda, quien, puntos, marcador: red.marcador.map((v, k) => v + puntos[k]) };
+        sala.enviar(m);
+        cerrar(m);
+    }
+    function cerrar(m) {
+        red.cierre = { quien: m.quien, puntos: m.puntos };
+        red.marcador = m.marcador;
+        pintarMarcador();
+        if (!partida.acabada) { partida.acabada = true; fase = 'acabada'; if (raf) { cancelAnimationFrame(raf); raf = 0; } }   // volvía de un corte: esta se le ha pasado
+        mostrar();
+    }
+    const cuenta = (v) => (v.ok ? MAYUS(v.mostrar) + ' (' + v.n + ')' : v.mostrar ? MAYUS(v.mostrar) + ' (no vale)' : 'nada');
+    const cuentaDe = (k) => (!red.r[k] ? '—' : partida.tipo === 'letras' ? cuenta(red.r[k].v) : red.r[k].v + (red.r[k].d ? ' (a ' + red.r[k].d + ')' : ' ✓'));
     function mostrar() {
-        const otro = red.nombres[1 - red.yo];
-        const u = red.mio, letras = partida.tipo === 'letras';
+        const letras = partida.tipo === 'letras', u = red.r[red.yo], n = red.nombres.length;
         const sigue = $('btnRondaSigue');
         $('btnRondaRepite').style.display = 'none';
+        $('btnSala').style.display = sala.anfitrion ? '' : 'none';
         $('rondaTusTit').textContent = 'Lo tuyo:';
         if (letras) {
             pintarMiniPanel(partida.letras);
             $('rondaRes').className = 'gran-res palabra-res';
-            $('rondaRes').textContent = u.v.mostrar ? MAYUS(u.v.mostrar) : '—';
+            $('rondaRes').textContent = u && u.v.mostrar ? MAYUS(u.v.mostrar) : '—';
             $('rondaTusTit').style.display = 'none'; $('rondaTus').textContent = '';
         } else {
             $('rondaPanel').textContent = '';
             $('rondaRes').className = 'gran-res';
-            $('rondaRes').textContent = u.v;
-            llenarPasos($('rondaTus'), u.pasos);
-            $('rondaTusTit').style.display = u.pasos.length ? '' : 'none';
+            $('rondaRes').textContent = u ? u.v : '—';
+            llenarPasos($('rondaTus'), u ? u.pasos : []);
+            $('rondaTusTit').style.display = u && u.pasos.length ? '' : 'none';
         }
-        if (!red.suyo) {
-            $('rondaTitulo').textContent = '⏳ ESPERANDO A ' + otro.toUpperCase();
-            $('rondaDetalle').textContent = (letras ? textoValidacion(u.v, u.palabra, partida.ultima.motivo).det : 'Te quedas con ' + u.v + (u.d ? ' (a ' + u.d + ')' : ' (¡exacto!)')) + '. ' + otro + ' aún está con ello.';
+        const clasif = $('rondaClasif');
+        if (!red.cierre) {
+            const faltan = sala.presentes().filter((k) => !red.r[k]);
+            $('rondaTitulo').textContent = faltan.length ? '⏳ ESPERANDO A ' + lista(faltan).toUpperCase() : '⏳ CONTANDO…';
+            $('rondaDetalle').textContent = (letras ? textoValidacion(u.v, u.palabra, partida.ultima.motivo).det : 'Te quedas con ' + u.v + (u.d ? ' (a ' + u.d + ')' : ' (¡exacto!)')) + '.' + (faltan.length === 1 ? ' ' + red.nombres[faltan[0]] + ' aún está con ello.' : '');
             $('rondaSolTit').style.display = 'none'; $('rondaSol').textContent = '';
+            Sala.clasificacion(clasif, []);
             sigue.style.display = 'none';
         } else {
-            if (!red.puntuada) { const [pa, pb] = puntuar(); red.marcador[red.yo] += pa; red.marcador[1 - red.yo] += pb; red.puntuada = [pa, pb]; pintarMarcador(); }
-            const [pa, pb] = red.puntuada;
-            $('rondaTitulo').textContent = pa > pb ? '🏆 ¡TE LA LLEVAS!' : pa < pb ? '🥈 SE LA LLEVA ' + otro.toUpperCase() : '🤝 ¡IGUALADOS!';
+            const { quien, puntos } = red.cierre, mejor = Math.max(...puntos), ganan = quien.filter((k) => mejor && puntos[k] === mejor);
+            const yo = ganan.includes(red.yo);
+            $('rondaTitulo').textContent = !ganan.length || (ganan.length === quien.length && quien.length > 1) ? '🤝 ¡IGUALADOS!' : ganan.length === 1 ? (yo ? '🏆 ¡TE LA LLEVAS!' : '🥈 SE LA LLEVA ' + red.nombres[ganan[0]].toUpperCase()) : (yo ? '🏆 EMPATAS EN CABEZA' : '🥈 SE LA LLEVAN ' + lista(ganan).toUpperCase());
             $('rondaSolTit').style.display = '';
+            const obj = letras ? '' : 'Objetivo ' + partida.reto.objetivo;
+            if (n === 2) {
+                const o = 1 - red.yo;
+                $('rondaDetalle').textContent = (obj ? obj + ' · ' : '') + 'Tú: ' + cuentaDe(red.yo) + ' +' + puntos[red.yo] + ' · ' + red.nombres[o] + ': ' + cuentaDe(o) + ' +' + puntos[o] + ' · Marcador ' + red.marcador[red.yo] + '–' + red.marcador[o];
+                Sala.clasificacion(clasif, []);
+            } else {
+                $('rondaDetalle').textContent = obj;
+                Sala.clasificacion(clasif, red.nombres.map((nombre, k) => ({ nombre, k, p: red.marcador[k] })).sort((a, b) => b.p - a.p)
+                    .map((f, _, l) => ({ nombre: f.nombre, yo: f.k === red.yo, puesto: l.filter((o) => o.p > f.p).length, texto: cuentaDe(f.k) + ' +' + puntos[f.k] + ' · ' + f.p })));
+            }
             if (letras) {
-                const s = red.suyo.v, yo = u.v;
-                const cuenta = (v) => (v.ok ? MAYUS(v.mostrar) + ' (' + v.n + ')' : v.mostrar ? MAYUS(v.mostrar) + ' (no vale)' : 'nada');
-                $('rondaDetalle').textContent = 'Tú: ' + cuenta(yo) + ' +' + pa + ' · ' + otro + ': ' + cuenta(s) + ' +' + pb + ' · Marcador ' + red.marcador[red.yo] + '–' + red.marcador[1 - red.yo];
-                const sol = partida.ultima.sol;
-                const max = partida.ultima.max;
+                const sol = L.soluciones(partida.letras, L.MINIMO), max = sol.length ? L.largo(sol[0]) : 0;
                 $('rondaSolTit').textContent = sol.length ? 'Las más largas:' : 'No salía ninguna de 5 o más.';
                 llenarPalabras($('rondaSol'), sol.filter((k) => L.largo(k) >= max - 1).slice(0, 8), max);
             } else {
-                $('rondaDetalle').textContent = 'Objetivo ' + partida.reto.objetivo + ' · Tú: ' + u.v + (u.d ? ' (a ' + u.d + ')' : ' ✓') + ' +' + pa + ' · ' + otro + ': ' + red.suyo.v + (red.suyo.d ? ' (a ' + red.suyo.d + ')' : ' ✓') + ' +' + pb + ' · Marcador ' + red.marcador[red.yo] + '–' + red.marcador[1 - red.yo];
-                $('rondaSolTit').textContent = red.suyo.pasos.length ? 'Lo de ' + otro + ':' : 'La solución más corta:';
-                llenarPasos($('rondaSol'), red.suyo.pasos.length ? red.suyo.pasos : partida.reto.solucion.pasos);
+                // las cuentas del rival (a dos) o de quien ha estado más cerca (a más)
+                const de = n === 2 ? 1 - red.yo : ganan.find((k) => k !== red.yo), pasos = de != null && red.r[de] ? red.r[de].pasos : [];
+                $('rondaSolTit').textContent = pasos.length ? 'Lo de ' + red.nombres[de] + ':' : 'La solución más corta:';
+                llenarPasos($('rondaSol'), pasos.length ? pasos : partida.reto.solucion.pasos);
             }
-            sigue.style.display = ''; sigue.textContent = 'OTRA RONDA'; sigue.disabled = false;
+            sigue.style.display = '';
+            pintarOtra();
         }
         EST.abrir('capaRonda');
+    }
+    function pintarOtra() {
+        const b = $('btnRondaSigue'), mia = red.quieren.has(red.yo), faltan = sala.presentes().filter((k) => !red.quieren.has(k));
+        b.disabled = mia;
+        b.textContent = !mia ? 'OTRA RONDA' : faltan.length === 1 ? 'ESPERANDO A ' + red.nombres[faltan[0]].toUpperCase() + '…' : 'ESPERANDO A ' + faltan.length + '…';
     }
     function pasosValidos(p) {
         if (!Array.isArray(p) || p.length > 5) return null;
@@ -5222,76 +5506,106 @@ const duelo = (() => {
         }
         return r;
     }
-    const enMiRondaDeLetras = (m) => red && partida && partida.tipo === 'letras' && (m.ronda | 0) === red.ronda && red.elige !== red.yo;
-    function alMensaje(m) {
-        if (!red || !m || typeof m !== 'object') return;
-        if (m.tipo === 'nombre') {
-            let n = String(m.nombre || '').trim().slice(0, 15) || 'Rival';
-            if (n.toLowerCase() === red.nombres[red.yo].toLowerCase()) n += ' (2)';
-            red.nombres[1 - red.yo] = n;
+    /* Lo que ha hecho otro en esta ronda, comprobado aquí; null si no cuadra */
+    function loSuyo(m) {
+        if (partida.tipo === 'letras') {
+            const pal = String(m.palabra || '').toLowerCase().slice(0, 10);
+            if (!/^[a-zñ]*$/.test(pal) || partida.letras.length !== partida.reto.formato) return null;
+            return { palabra: pal, v: L.validar(pal, partida.letras) };
+        }
+        const v = m.v, d = m.d, pasos = pasosValidos(m.pasos);
+        if (!Number.isInteger(v) || v <= 0 || !Number.isInteger(d) || d < 0 || d !== Math.abs(v - partida.reto.objetivo) || !pasos) return null;
+        return { v, d, pasos };
+    }
+    const paraMandar = () => red.nombres.map((_, k) => { const x = red.r[k]; return !x ? null : partida.tipo === 'letras' ? { palabra: x.palabra } : x; });
+    function retoDe(m) {
+        const dif = ['f', 'n', 'd'].includes(m.dif) ? m.dif : 'n';
+        const prueba = MODOS[m.prueba] ? m.prueba : 'cifras', base = Math.max(0, Math.min((m.ronda | 0) - 1, m.base | 0));
+        if (m.clase === 'letras') {
+            const r = m.reto;
+            if (!L.retoValido(r) || !Number.isInteger(r.semilla) || !Number.isInteger(m.elige) || m.elige < 0 || m.elige >= red.nombres.length) return null;
+            return { clase: 'letras', ronda: m.ronda | 0, base, dif, prueba, elige: m.elige, reto: { semilla: r.semilla >>> 0, formato: r.formato, vocales: r.vocales.slice(), consonantes: r.consonantes.slice(), dif } };
+        }
+        return M.retoValido(m.fichas, m.objetivo) ? { clase: 'cifras', ronda: m.ronda | 0, fichas: m.fichas.slice(), objetivo: m.objetivo, base, dif, prueba } : null;
+    }
+    const enMiRondaDeLetras = (de, m) => partida && partida.tipo === 'letras' && (m.ronda | 0) === red.ronda && red.elige !== red.yo && de === red.elige;
+    function alMensaje(de, m) {
+        if (!red || !partida || !m || typeof m !== 'object') return;
+        const deQuienCrea = de === 0 && red.yo !== 0;
+        if (m.tipo === 'ronda') {
+            if (!deQuienCrea || (m.ronda | 0) <= red.ronda) return;
+            const q = retoDe(m);
+            if (q) arrancar(q);
             return;
         }
-        if (m.tipo === 'ronda') {
-            if (red.yo !== 1 || (m.ronda | 0) <= red.ronda) return;
-            const dif = ['f', 'n', 'd'].includes(m.dif) ? m.dif : 'n';
-            const prueba = MODOS[m.prueba] ? m.prueba : 'cifras';
-            if (m.clase === 'letras') {
-                const r = m.reto;
-                if (!L.retoValido(r) || !Number.isInteger(r.semilla) || (m.elige !== 0 && m.elige !== 1)) return;
-                arrancar({ clase: 'letras', ronda: m.ronda | 0, dif, prueba, elige: m.elige, reto: { semilla: r.semilla >>> 0, formato: r.formato, vocales: r.vocales.slice(), consonantes: r.consonantes.slice(), dif } });
-            } else {
-                if (!M.retoValido(m.fichas, m.objetivo)) return;
-                arrancar({ clase: 'cifras', ronda: m.ronda | 0, fichas: m.fichas.slice(), objetivo: m.objetivo, dif, prueba });
-            }
+        if (m.tipo === 'aldia') {
+            if (!deQuienCrea || !m.m) return;
+            congelar(false);
+            if (Array.isArray(m.marcador)) { red.marcador = red.nombres.map((_, k) => Math.max(0, m.marcador[k] | 0)); pintarMarcador(); }
+            if ((m.m.ronda | 0) <= red.ronda) return;      // la página es la misma: lo que se perdió ya le ha llegado en orden
+            const q = retoDe(m.m);
+            if (!q) return;
+            arrancar(q);
+            if (Number.isInteger(m.elige) && m.elige >= 0 && m.elige < red.nombres.length) red.elige = m.elige;
+            if (q.clase === 'letras' && Array.isArray(m.pedidas)) m.pedidas.forEach((x) => { if (q.reto.formato === 10) pedirVocales(x | 0, true); else pedir(!!x, true); });
+            red.pedidas = Array.isArray(m.pedidas) ? m.pedidas.slice() : [];
+            if (Array.isArray(m.r)) red.nombres.forEach((_, k) => { const x = m.r[k] && k !== red.yo ? loSuyo(m.r[k]) : null; if (x) red.r[k] = x; });
+            pintarElige(); $('rival').textContent = quienes();
+            if (m.cierre && Array.isArray(m.cierre.puntos)) cerrar({ quien: red.nombres.map((_, k) => k).filter((k) => red.r[k]), puntos: red.nombres.map((_, k) => m.cierre.puntos[k] | 0), marcador: red.marcador });
             return;
         }
         if (m.tipo === 'pide') {
             // solo vale la siguiente letra, del que elige, en esta ronda
-            if (!enMiRondaDeLetras(m) || (m.i | 0) !== partida.letras.length) return;
-            pedir(!!m.v, true);
+            if (!enMiRondaDeLetras(de, m) || (m.i | 0) !== partida.letras.length) return;
+            if (pedir(!!m.v, true)) red.pedidas.push(!!m.v);
             return;
         }
         if (m.tipo === 'vocales') {
-            if (!enMiRondaDeLetras(m)) return;
-            pedirVocales(m.k | 0, true);
+            if (!enMiRondaDeLetras(de, m)) return;
+            if (pedirVocales(m.k | 0, true)) red.pedidas.push(m.k | 0);
             return;
         }
+        if ((m.ronda | 0) !== red.ronda) return;
+        if (m.tipo === 'elige') { if (deQuienCrea && Number.isInteger(m.k) && m.k >= 0 && m.k < red.nombres.length) ponerElige(m.k); return; }
         if (m.tipo === 'otra') {
-            red.pedido = Math.max(red.pedido, m.ronda | 0);
-            if (red.yo === 0 && red.quiero === red.ronda + 1 && red.pedido >= red.quiero) { nuevaRonda(); }
-            else if (red.quiero !== red.ronda + 1) EST.avisar(red.nombres[1 - red.yo] + ' quiere otra ronda');
+            if (!red.cierre) return;
+            red.quieren.add(de);
+            if (!red.quieren.has(red.yo) && red.nombres.length === 2) EST.avisar(red.nombres[de] + ' quiere otra ronda');
+            pintarOtra(); otraSiQuieren();
             return;
         }
         if (m.tipo === 'fin') {
-            if ((m.ronda | 0) !== red.ronda || red.suyo) return;
-            if (partida.tipo === 'letras') {
-                const pal = String(m.palabra || '').toLowerCase().slice(0, 10);
-                if (!/^[a-zñ]*$/.test(pal) || partida.letras.length !== partida.reto.formato) return;
-                red.suyo = { palabra: pal, v: L.validar(pal, partida.letras) };
-            } else {
-                const v = m.v, d = m.d, pasos = pasosValidos(m.pasos);
-                if (!Number.isInteger(v) || v <= 0 || !Number.isInteger(d) || d < 0 || d !== Math.abs(v - partida.reto.objetivo) || !pasos) return;
-                red.suyo = { v, d, pasos };
-            }
-            $('rival').textContent = red.nombres[1 - red.yo] + ': ha terminado';
-            if (red.mio) mostrar();
+            if (red.r[de] || red.cierre) return;
+            const x = loSuyo(m);
+            if (!x) return;
+            red.r[de] = x;
+            $('rival').textContent = quienes();
+            cerrarSiEstan();
+            if (!red.cierre && red.r[red.yo]) mostrar();
+            return;
         }
+        if (m.tipo === 'cierre' && deQuienCrea && !red.cierre && Array.isArray(m.quien) && Array.isArray(m.puntos) && Array.isArray(m.marcador))
+            cerrar({ quien: m.quien.filter((k) => red.r[k]), puntos: red.nombres.map((_, k) => Math.max(0, m.puntos[k] | 0)), marcador: red.nombres.map((_, k) => Math.max(0, m.marcador[k] | 0)) });
+    }
+    function otraSiQuieren() {
+        if (sala.anfitrion && red && red.cierre && sala.presentes().length > 1 && sala.presentes().every((k) => red.quieren.has(k))) nuevaRonda();
     }
     function otra() {
-        if (!red) return;
-        red.quiero = red.ronda + 1;
-        enlace.enviar({ tipo: 'otra', ronda: red.quiero });
-        if (red.yo === 0 && red.pedido >= red.quiero) { nuevaRonda(); return; }
-        $('btnRondaSigue').disabled = true;
-        $('btnRondaSigue').textContent = 'ESPERANDO A ' + red.nombres[1 - red.yo].toUpperCase() + '…';
+        if (!red || red.quieren.has(red.yo)) return;
+        if (sala.presentes().length < 2) { EST.avisar('No hay nadie más conectado', true); return; }
+        red.quieren.add(red.yo);
+        sala.enviar({ tipo: 'otra', ronda: red.ronda });
+        pintarOtra();
+        otraSiQuieren();
     }
-    function salir() { if (enlace) enlace.cerrar(); red = null; }
+    function salir() { red = null; congelado = null; sala.salir(); }
     return {
-        crear(c) { cfg = { prueba: MODOS[c.prueba] ? c.prueba : 'cifras', dif: ['f', 'n', 'd'].includes(c.dif) ? c.dif : 'n', formato: c.formato === 10 ? 10 : 9 }; usar().anfitrion(); },
-        unirme(c) { usar().invitado(c); },
-        enviarPedido(i, v) { if (red) enlace.enviar({ tipo: 'pide', ronda: red.ronda, i, v }); },
-        enviarVocales(k) { if (red) enlace.enviar({ tipo: 'vocales', ronda: red.ronda, k }); },
-        alAcabar, otra, salir, alMensaje, estado: () => red
+        crear(c) { cfg = { prueba: MODOS[c.prueba] ? c.prueba : 'cifras', dif: ['f', 'n', 'd'].includes(c.dif) ? c.dif : 'n', formato: c.formato === 10 ? 10 : 9 }; sala.crear(); },
+        unirme(c) { sala.unirme(c); },
+        abrirSala() { sala.abrir(); },
+        enviarPedido(i, v) { if (red) { red.pedidas.push(v); sala.enviar({ tipo: 'pide', ronda: red.ronda, i, v }); } },
+        enviarVocales(k) { if (red) { red.pedidas.push(k); sala.enviar({ tipo: 'vocales', ronda: red.ronda, k }); } },
+        alAcabar, otra, salir, quienes, sala, alMensaje, estado: () => red
     };
 })();
 
@@ -5330,6 +5644,8 @@ btn('btnOtra', () => { const p = partida; if (!p) return; empezarPartida({ prueb
 btn('btnMenuFin', irMenu);
 btn('btnSaveName', guardarNombre);
 btn('btnCrear', () => duelo.crear(opciones));
+btn('btnSala', () => duelo.abrirSala());
+window.sala = duelo.sala;   // para las pruebas de varios móviles
 btn('btnUnirme', () => { $('invitacion').style.display = 'none'; duelo.unirme(codigoInvitacion); codigoInvitacion = null; });
 btn('btnAyuda', () => EST.abrir('capaAyuda'));
 btn('btnCerrarAyuda', () => EST.cerrar('capaAyuda'));
@@ -5383,6 +5699,7 @@ marcarGrupo('grpDif', opciones.dif);
 marcarGrupo('grpFormato', opciones.formato);
 marcarGrupo('grpMaquina', opciones.maquina);
 $('nombreRed').value = String(EST.leer(CLAVE.nombreRed, '') || '').slice(0, 15);
+Sala.campoNombre($('nombreRed'));
 
 document.addEventListener('keydown', (ev) => {
     if (ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA')) return;
@@ -5441,7 +5758,7 @@ window.__cifras = {
     empezarLetras: (modo, dif, formato, reto, maquina) => { empezarPartida({ prueba: 'letras', modo, dif, formato: formato || 9, maquina: maquina || 'n' }); if (reto) { partida.ronda = 0; siguienteRonda(reto); } },
     empezarMixta: (dif) => empezarPartida({ prueba: 'mixta', modo: 'partida', dif: dif || 'n' }),
     acabar: (puntos, exactos) => { if (!partida) return; if (raf) { cancelAnimationFrame(raf); raf = 0; } partida.puntos = puntos; partida.exactos = exactos != null ? exactos : puntos; partida.modo = partida.modo === 'racha' ? 'racha' : 'partida'; EST.cerrar('capaRonda'); finPartida(); },
-    duelo: () => duelo.estado(), alMensajeDuelo: (m) => duelo.alMensaje(m), semillaDe, retoLetrasDelDia
+    duelo: () => duelo.estado(), alMensajeDuelo: (m, de) => duelo.alMensaje(de || 0, m), semillaDe, retoLetrasDelDia
 };
 })();
 </script>
