@@ -400,8 +400,8 @@ body {
             background-color: var(--c-0d0c1d, #0d0c1d);
             padding: 8px;
             margin-top: 6px;
-            border: 3px solid var(--c-3d0000, #3d0000);
-            box-shadow: 0 0 20px rgba(var(--c-0-255-0, 0, 255, 0), 0.35);
+            border: 2px solid rgba(140, 150, 230, 0.35);
+            box-shadow: 0 6px 22px rgba(0, 0, 20, 0.45);
             border-radius: 10px;
             flex: 1 1 auto;
             min-height: 0;
@@ -427,7 +427,8 @@ body {
             max-width: 100%;
             max-height: 100%;
             display: block;
-            border: 4px solid var(--c-4a0000, #4a0000);
+            border: 4px solid #59508c;
+            border-radius: 6px;
             background-color: var(--c-000000, #000000);
             box-shadow: inset 0 0 10px rgba(var(--c-0-0-0, 0, 0, 0), 0.8);
         }
@@ -451,13 +452,14 @@ body {
         .info-box {
             background-color: var(--c-1e1e3f, #1e1e3f);
             padding: 8px;
-            border: 2px solid var(--c-3d0000, #3d0000);
-            border-radius: 5px;
+            border: 2px solid rgba(140, 150, 230, 0.35);
+            border-radius: 8px;
             text-align: center;
         }
         .info-box h3 { font-size: 0.65rem; margin: 0 0 5px; color: var(--c-ffcc00, #ffcc00); letter-spacing: 1px; }
         #nextPieceCanvas, #nextPieceCanvas2 {
-            border: 1px solid var(--c-4a0000, #4a0000);
+            border: 1px solid rgba(140, 150, 230, 0.35);
+            border-radius: 5px;
             background-color: var(--c-0d0c1d, #0d0c1d);
             margin: 0 auto;
             display: block;
@@ -469,7 +471,7 @@ body {
         /* Contra otro móvil: su tablero en pequeño bajo la siguiente pieza */
         #cajaRival { display: none; }
         #cajaRival.vista { display: block; }
-        #rivalCanvas { display: block; margin: 0 auto; width: 60px; height: 120px; border: 1px solid var(--c-4a0000, #4a0000); background: var(--c-000000, #000000); }
+        #rivalCanvas { display: block; margin: 0 auto; width: 60px; height: 120px; border: 1px solid rgba(140, 150, 230, 0.5); background: #171330; }
         #rivalNombre { font-size: 0.6rem; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--texto); }
         #rivalPuntos { font-size: 0.7rem; color: var(--c-ffcc00, #ffcc00); }
         /* Filas que te van a subir al fijar la pieza siguiente */
@@ -511,9 +513,9 @@ body {
         .touch-btn {
             width: 58px;
             height: 52px;
-            border: 2px solid var(--c-00ff00, #00ff00);
-            background: rgba(var(--c-0-60-0, 0, 60, 0), 0.55);
-            color: var(--c-00ff00, #00ff00);
+            border: 2px solid rgba(123, 224, 255, 0.75);
+            background: rgba(16, 28, 70, 0.6);
+            color: #9fe8ff;
             font-size: 15px;
             line-height: 1;
             border-radius: 8px;
@@ -525,7 +527,7 @@ body {
         }
 
         .touch-btn.wide { width: 88px; }
-        .touch-btn:active { background: rgba(var(--c-0-255-0, 0, 255, 0), 0.35); }
+        .touch-btn:active { background: rgba(123, 224, 255, 0.35); }
 
         .cluster-label {
             font-size: 0.5rem;
@@ -3109,6 +3111,374 @@ const EST = (() => {
 })();
 /* ==== FIN ESTÁNDAR JS ==== */
 </script>
+<script>/* PINCELES COMUNES: colores, azar con semilla, lienzos y piezas de decorado
+   (montes, árboles, palmeras, rocas, nubes). Los usan los juegos que se pintan
+   por código; salieron de tirachinas/paisajes.js, que conserva los suyos.
+   Se mete en cada juego desde su construir.js. */
+const Pinceles = (() => {
+    /* ---------- COLOR Y AZAR ---------- */
+    const rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const mezcla = (a, b, t) => { const p = rgb(a), q = rgb(b); return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+    const alfa = (h, a) => 'rgba(' + rgb(h).join(',') + ',' + a + ')';
+    const claro = (h, t) => mezcla(h, '#ffffff', t), oscuro = (h, t) => mezcla(h, '#0a0a1e', t);
+    /* Azar con semilla: el mismo nivel tiene siempre el mismo paisaje */
+    function dado(s) { let a = (s * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function ondas(sem) {
+        const h = (i) => { const x = Math.sin(i * 127.1 + sem * 311.7) * 43758.5453; return x - Math.floor(x); };
+        const n = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h(i) * (1 - u) + h(i + 1) * u; };
+        return (x) => n(x) * 0.6 + n(x * 2.1 + 7) * 0.27 + n(x * 4.3 + 3) * 0.13;
+    }
+    function lienzo(w, h, esc) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.ceil(w * esc)); c.height = Math.max(1, Math.ceil(h * esc));
+        const g = c.getContext('2d'); g.scale(esc, esc); g.lineJoin = 'round'; g.lineCap = 'round';
+        return { c, g, w, h };
+    }
+    function vertical(g, y0, y1, ...cs) { const q = g.createLinearGradient(0, y0, 0, y1); cs.forEach((c, i) => q.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), c)); return q; }
+    function poligono(g, pts, relleno) { g.fillStyle = relleno; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill(); }
+
+    /* ---------- PIEZAS DEL DECORADO ---------- */
+    function silueta(g, W, H, f, relleno, paso) {
+        g.fillStyle = relleno; g.beginPath(); g.moveTo(0, H);
+        for (let x = 0; x <= W + 6; x += paso || 5) g.lineTo(x, H - f(x));
+        g.lineTo(W + 6, H); g.closePath(); g.fill();
+    }
+    /* Montaña con una cara al sol y otra en sombra, partidas por la cresta */
+    function monte(g, r, x, y, w, h, luz, som, nieve) {
+        const lado = (k) => { const l = []; for (let i = 0; i <= 8; i++) { const t = i / 8; l.push([x + k * w * Math.pow(t, 0.92) + (i && i < 8 ? (r() - 0.5) * w * 0.09 : 0), y - h * (1 - t) + (i && i < 8 ? (r() - 0.5) * h * 0.05 : 0)]); } return l; };
+        const iz = lado(-1), de = lado(1), cresta = [];
+        for (let i = 0; i <= 8; i++) { const t = i / 8; cresta.push([x + (i ? (r() - 0.62) * w * 0.34 * t : 0) - w * 0.1 * t, y - h * (1 - t)]); }
+        poligono(g, iz.concat(cresta.slice().reverse()), som); poligono(g, cresta.concat(de.slice().reverse()), luz);
+        /* vetas que bajan por la cara iluminada */
+        g.strokeStyle = som; g.globalAlpha = 0.35; g.lineWidth = Math.max(0.8, w * 0.012);
+        for (let i = 0; i < 6; i++) { const t = 0.2 + r() * 0.5, a = x + w * t * (0.15 + r() * 0.7), b = y - h * (1 - t); g.beginPath(); g.moveTo(a, b); g.lineTo(a + w * 0.07 * (r() + 0.4), b + h * 0.14); g.lineTo(a + w * 0.05, b + h * 0.24); g.stroke(); }
+        g.globalAlpha = 1;
+        if (nieve) {
+            const t = 0.36, borde = []; const x0 = x - w * Math.pow(t, 0.92), x1 = x + w * Math.pow(t, 0.92);
+            for (let i = 0; i <= 8; i++) borde.push([x0 + (x1 - x0) * i / 8, y - h * (1 - t) + (i % 2 ? h * (0.07 + r() * 0.05) : -h * 0.03)]);
+            g.save(); g.beginPath(); iz.concat(de.slice().reverse()).forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.clip();
+            poligono(g, [[x, y - h - 4]].concat(borde.slice().reverse()), nieve[0]);
+            poligono(g, [[x, y - h - 4], ...cresta.slice(0, 4), borde[3], borde[2], borde[1], borde[0]], nieve[1]);
+            g.restore();
+        }
+    }
+    function arbol(g, r, x, y, h, col, tronco) {
+        g.strokeStyle = tronco || '#6b4526'; g.lineWidth = h * 0.09; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + h * 0.02, y - h * 0.3, x, y - h * 0.5); g.stroke();
+        const bolas = []; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; bolas.push([x + Math.cos(a) * h * 0.21 * (0.8 + r() * 0.4), y - h * 0.68 + Math.sin(a) * h * 0.17, h * (0.15 + r() * 0.06)]); }
+        for (const [d, c] of [[0, oscuro(col, 0.28)], [-0.05, col], [-0.1, claro(col, 0.16)]]) { g.fillStyle = c; const k = d === 0 ? 1 : d === -0.05 ? 0.86 : 0.5; for (const b of bolas) { g.beginPath(); g.arc(b[0] - d * h * 0.7, b[1] + d * h, b[2] * k, 0, 7); g.fill(); } }
+        g.fillStyle = col; g.beginPath(); g.arc(x, y - h * 0.68, h * 0.17, 0, 7); g.fill();
+    }
+    function pino(g, r, x, y, h, col, nieve) {
+        g.fillStyle = '#5a3d26'; g.fillRect(x - h * 0.03, y - h * 0.16, h * 0.06, h * 0.17);
+        for (let i = 0; i < 4; i++) {
+            const b = y - h * (0.1 + i * 0.2), a = h * (0.29 - i * 0.055), t = b - h * 0.34, puntas = [];
+            for (let k = 0; k <= 6; k++) puntas.push([x - a + a * 2 * k / 6, b + (k % 2 ? h * 0.035 : 0)]);
+            poligono(g, [[x, t], ...puntas.slice().reverse()], oscuro(col, 0.2));
+            poligono(g, [[x, t], ...puntas.slice(3).reverse()], col);
+            if (nieve) poligono(g, [[x, t], [x + a * 0.62, b - h * 0.1], [x + a * 0.3, b - h * 0.13], [x, b - h * 0.08], [x - a * 0.3, b - h * 0.14], [x - a * 0.55, b - h * 0.11]], nieve);
+        }
+    }
+    function palmera(g, r, x, y, h, col, tronco) {
+        const inc = (r() - 0.5) * h * 0.5, X = x + inc, Y = y - h;
+        g.strokeStyle = tronco || '#8a6238'; g.lineWidth = h * 0.065; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + inc * 0.15, y - h * 0.6, X, Y); g.stroke();
+        g.strokeStyle = 'rgba(60,35,15,0.35)'; g.lineWidth = 1; for (let i = 1; i < 9; i++) { const t = i / 9, px = x + inc * (0.3 * t * (1 - t) + t * t), py = y - h * (1.2 * t * (1 - t) + t * t); g.beginPath(); g.moveTo(px - h * 0.03, py); g.lineTo(px + h * 0.03, py - 1); g.stroke(); }
+        for (let i = 0; i < 8; i++) {
+            const a = -2.95 + i * 0.4 + (r() - 0.5) * 0.15, l = h * (0.42 + r() * 0.12), ex = X + Math.cos(a) * l, ey = Y + Math.sin(a) * l * 0.62 + l * 0.34, mx = X + Math.cos(a) * l * 0.55, my = Y + Math.sin(a) * l * 0.75 - l * 0.1;
+            g.fillStyle = i % 2 ? col : oscuro(col, 0.2); g.beginPath(); g.moveTo(X, Y); g.quadraticCurveTo(mx, my - h * 0.045, ex, ey); g.quadraticCurveTo(mx, my + h * 0.07, X, Y); g.fill();
+        }
+        g.fillStyle = '#6b4526'; for (const k of [-1, 0.4]) { g.beginPath(); g.arc(X + k * h * 0.035, Y + h * 0.035, h * 0.034, 0, 7); g.fill(); }
+    }
+    function roca(g, r, x, y, w, h, col) {
+        const p = [[x - w / 2, y], [x - w * 0.42, y - h * (0.5 + r() * 0.2)], [x - w * 0.12, y - h], [x + w * 0.24, y - h * (0.8 + r() * 0.15)], [x + w * 0.46, y - h * 0.4], [x + w / 2, y]];
+        poligono(g, p, oscuro(col, 0.18)); poligono(g, [p[2], p[3], p[4], p[5], [x + w * 0.05, y], [x + w * 0.02, y - h * 0.55]], col); poligono(g, [p[2], p[3], [x + w * 0.02, y - h * 0.55]], claro(col, 0.18));
+    }
+    function meseta(g, r, x, y, w, h, col) {
+        const pie = w * 0.16, l = []; l.push([x - w / 2 - pie, y], [x - w / 2 - pie * 0.2, y - h * 0.42], [x - w / 2, y - h * 0.45], [x - w / 2 + w * 0.03, y - h], [x + w / 2 - w * 0.03, y - h * (0.97 + r() * 0.03)], [x + w / 2, y - h * 0.45], [x + w / 2 + pie * 0.2, y - h * 0.42], [x + w / 2 + pie, y]);
+        g.save(); g.beginPath(); l.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.clip();
+        g.fillStyle = col; g.fillRect(x - w, y - h - 2, w * 2, h + 4);
+        for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? alfa(oscuro(col, 0.3), 0.35) : alfa(claro(col, 0.4), 0.3); g.fillRect(x - w, y - h * (0.93 - i * 0.16), w * 2, h * 0.045); }
+        g.fillStyle = alfa(oscuro(col, 0.6), 0.3); g.fillRect(x - w, y - h - 2, w * 0.72, h + 4);
+        g.strokeStyle = alfa(oscuro(col, 0.5), 0.3); g.lineWidth = Math.max(1, w * 0.012); for (let i = 0; i < 5; i++) { const a = x - w * 0.38 + w * 0.2 * i + r() * 6; g.beginPath(); g.moveTo(a, y - h); g.lineTo(a + 3, y - h * 0.5); g.stroke(); }
+        g.restore();
+    }
+    function cactus(g, x, y, h, col) {
+        for (const [c, k] of [[oscuro(col, 0.25), 1], [col, 0.6]]) { g.strokeStyle = c; g.lineWidth = h * 0.17 * k; const d = k < 1 ? h * 0.025 : 0; g.beginPath(); g.moveTo(x + d, y); g.lineTo(x + d, y - h); g.moveTo(x + d, y - h * 0.4); g.quadraticCurveTo(x - h * 0.3 + d, y - h * 0.4, x - h * 0.3 + d, y - h * 0.72); g.moveTo(x + d, y - h * 0.52); g.quadraticCurveTo(x + h * 0.28 + d, y - h * 0.52, x + h * 0.28 + d, y - h * 0.8); g.stroke(); }
+    }
+    /* Bruma al pie: separa los planos y deja limpio el sitio donde se juega */
+    function bruma(g, W, H, col, alto, a) { g.fillStyle = vertical(g, H - alto, H, alfa(col, 0), alfa(col, a)); g.fillRect(0, H - alto, W, alto); }
+
+    function nube(L, colores, sem) {
+        const g = L.g, r = dado(sem), W = L.w, H = L.h; g.fillStyle = '#fff';
+        g.beginPath(); for (let i = 0; i < 9; i++) { const t = i / 8, R = H * (0.16 + Math.sin(t * 3.14) * 0.2) * (0.85 + r() * 0.35), x = W * (0.13 + t * 0.74), y = H * 0.72 - R * 0.55; g.moveTo(x + R, y); g.arc(x, y, R, 0, 7); } g.fill(); g.beginPath(); g.ellipse(W / 2, H * 0.72, W * 0.42, H * 0.12, 0, 0, 7); g.fill();
+        g.globalCompositeOperation = 'source-atop'; g.fillStyle = vertical(g, H * 0.2, H * 0.85, ...colores); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+    }
+    /* Lienzos ya pintados, por nombre: se pinta una vez y luego se copia */
+    function almacen(max) {
+        const m = new Map();
+        const suelta = (L) => { L.c.width = L.c.height = 0; };   // Safari no suelta la memoria si no
+        return {
+            pide(clave, w, h, esc, pinta) { let L = m.get(clave); if (!L) { if (m.size >= max) this.vacia(); L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; m.set(clave, L); } return L; },
+            vacia() { m.forEach(suelta); m.clear(); }, cuantos: () => m.size
+        };
+    }
+    const poner = (c, L, x, y, k) => c.drawImage(L.c, x - L.w / 2 * (k || 1), y - L.h / 2 * (k || 1), L.w * (k || 1), L.h * (k || 1));
+    return { rgb, mezcla, alfa, claro, oscuro, dado, ondas, lienzo, vertical, poligono, silueta, monte, arbol, pino, palmera, roca, meseta, cactus, bruma, nube, almacen, poner };
+})();
+
+/* COMPOSITOR COMÚN: de un estilo y una semilla sale una canción (una lista de
+   notas), siempre la misma para la misma semilla. No suena ni sabe de
+   navegador: la toca comun/orquesta.js y se comprueba en Node. Nació en
+   tirachinas/musica-partida.js, que conserva el suyo.
+
+   Un estilo: { escala: semitonos desde la tónica (5, 6 o 7 notas), tonicas:
+   [midi…], bpm: [min, max], pasos: 16 (4/4) o 12 (3/4), lideres, acomp,
+   fondo, baterias, progs: [[grado × 4]…], puente: [[grado × 4]…] } */
+(function (raiz, fabrica) {
+    if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.Compositor = fabrica();
+})(typeof self !== 'undefined' ? self : this, function () {
+    'use strict';
+    function dado(s) { let a = (Math.imul(s | 0, 2654435761) ^ 0x5bd1e995) >>> 0; const f = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; f(); f(); return f; }
+
+    /* Ritmos de la melodía: [cuándo, cuánto], en semicorcheas */
+    const RITMOS = {
+        16: [[[0, 4], [4, 4], [8, 6], [14, 2]], [[0, 3], [3, 3], [6, 2], [8, 8]], [[0, 2], [2, 2], [4, 4], [8, 2], [10, 2], [12, 4]], [[0, 6], [6, 2], [8, 4], [12, 4]], [[2, 2], [4, 2], [6, 4], [10, 2], [12, 4]], [[0, 4], [6, 2], [8, 3], [11, 3], [14, 2]], [[0, 2], [4, 2], [6, 2], [8, 4], [14, 2]]],
+        12: [[[0, 4], [4, 4], [8, 4]], [[0, 8], [8, 4]], [[0, 2], [2, 2], [4, 4], [8, 4]], [[0, 6], [6, 2], [8, 4]], [[0, 4], [4, 2], [6, 2], [8, 2], [10, 2]]]
+    };
+    function componer(E, semilla, antes) {
+        const Z = E.escala.length, TECHO = Math.round(Z * 11 / 7), mod = (g) => ((g % Z) + Z) % Z, r = dado(semilla * 31 + Z), uno = (l) => l[Math.floor(r() * l.length)];
+        /* de los que se notan más (quién canta y qué acordes), nunca los de la partida anterior */
+        const otro = (l, no) => { const q = l.filter(x => JSON.stringify(x) !== JSON.stringify(no)); return uno(q.length ? q : l); };
+        const lider = otro(E.lideres, antes && antes.lider), prog = otro(E.progs, antes && antes.prog), puente = uno(E.puente), tonica = otro(E.tonicas, antes && antes.tonica), acomp = otro(E.acomp, antes && antes.acomp), bateria = otro(E.baterias, antes && antes.bateria);
+        const bpm = Math.round(E.bpm[0] + r() * (E.bpm[1] - E.bpm[0])), N = E.pasos, notas = [];
+        const nota = (g) => tonica + E.escala[mod(g)] + 12 * Math.floor(g / Z);
+        const en = (c, t, i, m, d, v) => notas.push({ t: c * N + t, i, m, d, v });
+        /* ---- melodía: un motivo de dos compases que se repite y se contesta ---- */
+        const anda = (acorde, ritmo, desde, fin) => {
+            const s = []; let g = desde;
+            ritmo.forEach(([t, d], i) => {
+                const fuerte = t % (N === 12 ? 4 : 8) === 0;
+                if (i) g += r() < 0.68 ? (r() < 0.5 ? 1 : -1) : r() < 0.5 ? 2 : -2;
+                if (g > TECHO) g -= 3; if (g < 2) g += 3;
+                if (fuerte) { /* en los tiempos fuertes, nota del acorde más cercana */ let mejor = g, dm = 99; for (let k = 1; k < TECHO + 2; k++) if ([0, 2, 4].includes(mod(k - acorde)) && Math.abs(k - g) < dm) { mejor = k; dm = Math.abs(k - g); } g = mejor; }
+                s.push([t, d, g]);
+            });
+            if (fin !== undefined) { const u = s[s.length - 1]; const oct = Math.round((u[2] - fin) / Z) * Z; u[2] = fin + oct; u[1] = N - u[0]; }
+            return s;
+        };
+        const parte = (acordes, inicio, cierre) => { const a = uno(RITMOS[N]), b = uno(RITMOS[N]), c0 = anda(acordes[0], a, inicio), c1 = anda(acordes[1], b, c0[c0.length - 1][2]), c2 = anda(acordes[2], a, c0[0][2]), c3 = anda(acordes[3], uno(RITMOS[N]).slice(0, 3), c2[c2.length - 1][2], cierre); return [c0, c1, c2, c3]; };
+        const A = parte(prog, 4 + Math.floor(r() * 4), prog[3] + 2), A2 = [A[0], A[1], A[2], anda(prog[3], uno(RITMOS[N]).slice(0, 3), A[2][0][2], prog[3])], B = parte(puente, Z + Math.floor(r() * 3), puente[3] + 4);
+        /* forma: dos compases de entrada, A A' B A' y un respiro sin melodía */
+        const forma = [['e', prog.slice(0, 2), null], ['A', prog, A], ['A', prog, A2], ['B', puente, B], ['A', prog, A2], ['r', prog, null]];
+        let c = 0;
+        for (const [nombre, acordes, mel] of forma) {
+            acordes.forEach((g, k) => {
+                const flojo = nombre === 'e' || nombre === 'r';
+                if (mel) for (const [t, d, x] of mel[k]) en(c, t, lider, nota(x) + (tonica < 54 ? 12 : 0), d * 0.92, t % 8 === 0 ? 1 : 0.8);
+                /* bajo */
+                const b = nota(g) - (nota(g) > 60 ? 24 : 12);
+                if (N === 12) { en(c, 0, 'bajo', b, 4, 1); if (r() < 0.4) en(c, 8, 'bajo', b + (E.escala.includes(((b + 7 - tonica) % 12 + 12) % 12) ? 7 : 0), 3, 0.7); }
+                else for (const [t, q, v] of { oompah: [[0, 0, 1], [8, 7, 0.9]], galope: [[0, 0, 1], [6, 0, 0.7], [8, 0, 0.9], [14, 7, 0.7]], calipso: [[0, 0, 1], [6, 7, 0.8], [12, 0, 0.9]], ostinato: [[0, 0, 1], [3, 0, 0.6], [6, 0, 0.8], [8, 0, 0.9], [11, 0, 0.6], [14, 0, 0.7]] }[acomp] || [[0, 0, 1], [8, 0, 0.8], [12, 7, 0.7]]) en(c, t, 'bajo', b + (q && !E.escala.includes(((b + q - tonica) % 12 + 12) % 12) ? 0 : q), t === 0 ? 5 : 2, v);
+                /* acompañamiento */
+                const tri = [nota(g), nota(g + 2), nota(g + 4)].map(m => (m > 67 ? m - 12 : m)), ac = (t, d, v) => tri.forEach(m => en(c, t, E.fondo, m, d, v * 0.62)), ar = (l, paso, v) => l.forEach((q, i) => en(c, i * paso, E.fondo, tri[q % 3] + (q > 2 ? 12 : 0), paso * 1.5, v));
+                if (N === 12) { if (acomp === 'vals') { ac(4, 3, 0.8); ac(8, 3, 0.7); } else ar([0, 1, 2, 3, 2, 1], 2, 0.6); }
+                else if (acomp === 'rasgueo') { for (const [t, v] of [[4, 1], [7, 0.6], [12, 1], [14, 0.6]]) ac(t, 2, v); }
+                else if (acomp === 'oompah') { ac(4, 2, 1); ac(12, 2, 1); }
+                else if (acomp === 'calipso') { for (const t of [3, 6, 10, 14]) ac(t, 2, 0.85); }
+                else if (acomp === 'galope') { for (const t of [2, 3, 6, 7, 10, 11, 14, 15]) if (t % 2 === 0) ac(t, 1.4, 0.7); else en(c, t, E.fondo, tri[0], 1, 0.4); }
+                else if (acomp === 'ostinato') ar([0, 2, 1, 2, 3, 2, 1, 2], 2, 0.6);
+                else ar([0, 1, 2, 3, 2, 1, 2, 1], 2, 0.62);
+                if (nombre === 'B' || nombre === 'r') tri.forEach(m => en(c, 0, 'colchon', m, N, 0.8));
+                /* batería: floja a la entrada, redoble al cerrar cada parte */
+                const golpe = (l, i, v) => l.forEach(t => { if (t < N) en(c, t, i, 0, 1, v); });
+                const cada = (n, i, v) => { for (let t = 0; t < N; t += n) en(c, t, i, 0, 1, v * (t % (n * 2) ? 0.6 : 1)); };
+                if (N === 12) { if (bateria === 'cascabel') { cada(2, 'cascabel', 0.7); golpe([0], 'bombo', 0.6); } else { golpe([0], 'bombo', 0.6); golpe([4, 8], 'escobilla', 0.8); } }
+                else if (bateria === 'ligera') { golpe([0, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'caja0', 0.7); cada(2, 'plato', 0.5); }
+                else if (bateria === 'palmas') { golpe([0, 6, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'palma', 0.9); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'tren') { golpe([0, 8], 'bombo', 0.8); for (let t = 0; t < N; t++) en(c, t, 'escobilla', 0, 1, t % 4 === 2 ? 0.8 : 0.32); }
+                else if (bateria === 'galope') { golpe([0, 8], 'bombo', 0.9); golpe([2, 3, 6, 7, 10, 11, 14, 15], 'bloque', 0.5); if (!flojo) golpe([4, 12], 'palma', 0.6); }
+                else if (bateria === 'bongos') { golpe([0, 3, 6, 10, 12], 'bongo', 0.8); golpe([4, 7, 14], 'bongo2', 0.7); cada(2, 'maraca', 0.45); golpe([0], 'bombo', 0.6); }
+                else if (bateria === 'clave') { golpe([0, 6, 12], 'bombo', 0.75); golpe(k % 2 ? [4, 8] : [0, 6, 12], 'bloque', 0.8); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'timbales') { golpe([0, 3, 6, 8, 11, 14], 'timbal', 0.85); if (!flojo) golpe([4, 12], 'caja0', 0.7); }
+                else { golpe([0, 8], 'bombo', 0.95); golpe([4, 12, 14], 'caja0', 0.75); cada(4, 'plato', 0.6); }
+                if (!flojo && k === acordes.length - 1 && N === 16) golpe([13, 14, 15], bateria === 'bongos' || bateria === 'clave' ? 'bongo2' : 'caja0', 0.45);
+                c++;
+            });
+        }
+        notas.sort((a, b) => a.t - b.t);
+        return { semilla, nombre: E.nombre, lider, acomp, bateria, prog, tonica, escala: E.escala, bpm, pasos: N, compases: c, total: c * N, segundos: c * N * 15 / bpm, notas };
+    }
+    return { componer };
+});
+
+/* ORQUESTA COMÚN: la mesa de mezclas, las voces (nota y soplo), los
+   instrumentos y la banda que toca lo que escribe comun/compositor.js. Todo
+   se fabrica con osciladores y ruido, sin grabaciones. Necesita EST (el menú
+   estándar), que lleva el contexto y los interruptores de música y efectos.
+   Nació en tirachinas/sonido.js, que conserva la suya.
+
+   Orquesta.nota(S, t, {...}), Orquesta.soplo(S, t, {...})   — S es la mesa
+   Orquesta.efectos({ FX, minimo, siempre })  → sonar(nombre, datos)
+   Orquesta.banda({ estilo(), ritmo() })  → { nueva, arrancar, parar, cancion }
+   Las funciones reciben la mesa para poder tocarlas en un
+   OfflineAudioContext y medir el volumen (medir-sonido.js). */
+const Orquesta = (() => {
+let mesaViva = null;
+const az = (a, b) => a + Math.random() * (b - a);
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function montarMesa(c, salEfectos, salMusica) {
+    const S = { c, activos: 0 }, G = (v, d) => { const g = c.createGain(); g.gain.value = v; if (d) g.connect(d); return g; };
+    /* Un compresor por canal: diez tablas rompiéndose a la vez no saturan */
+    const comp = (d, umbral) => { const k = c.createDynamicsCompressor(); k.threshold.value = umbral; k.ratio.value = 6; k.attack.value = 0.003; k.release.value = 0.16; k.connect(d); return k; };
+    /* Tras el compresor, un tope redondeado: el arranque de una explosión con
+       doce piezas rompiéndose se colaba 3 dB por encima (medido) */
+    const tope = c.createWaveShaper(), cur = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cur[i] = Math.tanh(x * 1.15) / 1.15 * 1.05; } tope.curve = cur; tope.connect(salEfectos);
+    S.efectos = comp(tope, -16);
+    /* La música, por debajo de los efectos: a 1 quedaba 8,6 dB por encima de la de antes */
+    S.musica = comp(G(0.62, salMusica), -18);
+    const n = Math.floor(c.sampleRate * 2); S.ruido = c.createBuffer(1, n, c.sampleRate); const d = S.ruido.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    /* Eco de sala: ruido que se apaga. Uno solo para todo */
+    const l = Math.floor(c.sampleRate * 1.1), ir = c.createBuffer(2, l, c.sampleRate); for (let k = 0; k < 2; k++) { const x = ir.getChannelData(k); let y = 0; for (let i = 0; i < l; i++) { y += ((Math.random() * 2 - 1) - y) * 0.45; x[i] = y * Math.pow(1 - i / l, 3.2); } }
+    const eco = (d2, v) => { const k = c.createConvolver(); k.buffer = ir; const o = G(v, d2); k.connect(o); return k; };
+    S.ecoE = eco(S.efectos, 0.5); S.ecoM = eco(S.musica, 0.4);
+    return S;
+}
+function mesa() {
+    const c = EST.contexto(); if (!c) return null;
+    if (!mesaViva || mesaViva.c !== c) { try { mesaViva = montarMesa(c, EST.audio.busEfectos, EST.audio.busMusica); } catch (e) { return null; } }
+    return mesaViva;
+}
+/* Salida de una voz: volumen, sitio en estéreo y un poco de eco */
+function salida(S, o) {
+    const v = S.c.createGain(), nodos = [v]; let f = v;
+    if (o.pan && S.c.createStereoPanner) { const p = S.c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, o.pan)); v.connect(p); f = p; nodos.push(p); }
+    f.connect(o.bus || S.efectos); if (o.eco) { const e = S.c.createGain(); e.gain.value = o.eco; f.connect(e); e.connect(o.bus && o.bus !== S.efectos ? S.ecoM : S.ecoE); nodos.push(e); }
+    return { v, nodos };
+}
+/* Desconectar al acabar: los nodos colgados se comen la memoria en una partida larga */
+/* Se guardan hasta que acaban: si no, Chrome puede recoger una nota antes de
+   que avise y el contador se queda alto para siempre (con 70 calla efectos) */
+const vivas = new Set();
+const limpiar = (S, src, nodos) => { S.activos++; vivas.add(src); src.onended = () => { S.activos--; vivas.delete(src); try { src.disconnect(); nodos.forEach(n => n.disconnect()); } catch (e) {} }; };
+function curva(g, t, a, d, v) { g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(v, t + a); g.exponentialRampToValueAtTime(0.0001, t + Math.max(a + 0.01, d)); }
+/* nota: { f, f2, d, o: onda, v, a: ataque, fil: [desde, hasta], vib: [Hz, cuánto], pan, eco, bus } */
+function nota(S, t, o) {
+    try {
+        const x = S.c.createOscillator(), s = salida(S, o); x.type = o.o || 'sine'; x.frequency.setValueAtTime(Math.max(20, o.f), t); if (o.f2) x.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t + (o.df || o.d));
+        curva(s.v.gain, t, o.a || 0.004, o.d, o.v);
+        if (o.fil) { const f = S.c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = o.q || 0.8; f.frequency.setValueAtTime(o.fil[0], t); f.frequency.exponentialRampToValueAtTime(Math.max(40, o.fil[1]), t + o.d); x.connect(f); f.connect(s.v); s.nodos.push(f); } else x.connect(s.v);
+        if (o.vib) { const l = S.c.createOscillator(), g = S.c.createGain(); l.frequency.value = o.vib[0]; g.gain.value = o.f * o.vib[1]; l.connect(g); g.connect(x.frequency); l.start(t); l.stop(t + o.d + 0.03); s.nodos.push(l, g); }
+        limpiar(S, x, s.nodos); x.start(t); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+/* soplo: ruido filtrado { tipo, f, f2, q, d, v, a, pan, eco, bus } */
+function soplo(S, t, o) {
+    try {
+        const x = S.c.createBufferSource(), f = S.c.createBiquadFilter(), s = salida(S, o); x.buffer = S.ruido; x.loop = true; f.type = o.tipo || 'bandpass'; f.Q.value = o.q || 1; f.frequency.setValueAtTime(o.f, t); if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.d);
+        curva(s.v.gain, t, o.a || 0.002, o.d, o.v); x.connect(f); f.connect(s.v); s.nodos.push(f); limpiar(S, x, s.nodos); x.start(t, Math.random() * 1.9); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+
+const TOCA = {
+    punteo(S, t, f, d, v, b) { nota(S, t, { f, d: 0.42, o: 'triangle', v: v * 0.15, fil: [f * 9, f * 1.6], bus: b, a: 0.003 }); nota(S, t, { f: f * 2, d: 0.13, v: v * 0.045, bus: b }); },
+    guitarra(S, t, f, d, v, b) { nota(S, t, { f, d: Math.max(0.3, d * 1.3), o: 'sawtooth', v: v * 0.1, fil: [f * 7, f * 1.3], bus: b, a: 0.003, eco: 0.18 }); nota(S, t, { f: f * 1.004, d: 0.25, o: 'triangle', v: v * 0.07, bus: b }); },
+    marimba(S, t, f, d, v, b) { nota(S, t, { f, d: 0.38, v: v * 0.2, bus: b, a: 0.002, eco: 0.15 }); nota(S, t, { f: f * 3.93, d: 0.07, v: v * 0.05, bus: b, a: 0.002 }); },
+    campana(S, t, f, d, v, b) { for (const [k, q, l] of [[1, 0.12, 1], [2.76, 0.03, 0.4], [5.4, 0.012, 0.18]]) nota(S, t, { f: f * k, d: 0.95 * l, v: v * q, bus: b, a: 0.002, eco: 0.35 }); },
+    caja(S, t, f, d, v, b) { nota(S, t, { f: f * 2, d: 0.6, v: v * 0.085, bus: b, a: 0.002, eco: 0.35 }); nota(S, t, { f: f * 6.1, d: 0.12, v: v * 0.016, bus: b }); nota(S, t, { f, d: 0.35, o: 'triangle', v: v * 0.05, bus: b }); },
+    acero(S, t, f, d, v, b) { nota(S, t, { f: f * 1.012, f2: f, df: 0.05, d: 0.5, v: v * 0.15, bus: b, a: 0.004, eco: 0.25 }); nota(S, t, { f: f * 2.003, d: 0.34, v: v * 0.07, bus: b }); nota(S, t, { f: f * 3.01, d: 0.16, v: v * 0.028, bus: b }); },
+    flauta(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, v: v * 0.15, bus: b, a: 0.045, vib: [5.2, 0.007], eco: 0.3 }); nota(S, t, { f: f * 2, d, v: v * 0.022, bus: b, a: 0.04 }); soplo(S, t, { f: f * 2, q: 4, d: 0.08, v: v * 0.05, a: 0.02, bus: b }); },
+    silbido(S, t, f, d, v, b) { nota(S, t, { f: f * 1.94, f2: f * 2, df: 0.05, d: d + 0.06, v: v * 0.085, bus: b, a: 0.03, vib: [5.8, 0.009], eco: 0.35 }); },
+    acordeon(S, t, f, d, v, b) { for (const k of [0.996, 1.005]) nota(S, t, { f: f * k, d: d + 0.05, o: 'square', v: v * 0.04, fil: [f * 5, f * 4], bus: b, a: 0.03 }); },
+    metal(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.05, o: 'sawtooth', v: v * 0.085, fil: [f * 6, f * 2], bus: b, a: 0.025, vib: [5, 0.005], eco: 0.22 }); nota(S, t, { f: f * 0.5, d, o: 'triangle', v: v * 0.05, bus: b, a: 0.02 }); },
+    bajo(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, o: 'triangle', v: v * 0.25, bus: b, a: 0.006, fil: [900, 260] }); nota(S, t, { f, d: d * 0.8, v: v * 0.12, bus: b }); },
+    colchon(S, t, f, d, v, b) { nota(S, t, { f, d: d * 1.15, o: 'triangle', v: v * 0.032, bus: b, a: d * 0.35, eco: 0.4 }); },
+    bombo(S, t, f, d, v, b) { nota(S, t, { f: 128, f2: 44, df: 0.09, d: 0.2, v: v * 0.38, bus: b, a: 0.002 }); },
+    timbal(S, t, f, d, v, b) { nota(S, t, { f: 118, f2: 70, df: 0.12, d: 0.32, v: v * 0.3, bus: b, a: 0.002, eco: 0.25 }); soplo(S, t, { tipo: 'lowpass', f: 700, d: 0.05, v: v * 0.1, bus: b }); },
+    caja0(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 1500, d: 0.11, v: v * 0.13, bus: b }); nota(S, t, { f: 210, f2: 140, d: 0.07, o: 'triangle', v: v * 0.11, bus: b }); },
+    plato(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 7200, d: 0.045, v: v * 0.07, bus: b }); },
+    maraca(S, t, f, d, v, b) { soplo(S, t, { f: 5600, q: 1.4, d: 0.05, v: v * 0.09, a: 0.012, bus: b }); },
+    escobilla(S, t, f, d, v, b) { soplo(S, t, { f: 3200, q: 0.7, d: 0.09, v: v * 0.09, a: 0.016, bus: b }); },
+    palma(S, t, f, d, v, b) { for (const q of [0, 0.011, 0.023]) soplo(S, t + q, { f: 1350, q: 1.3, d: q ? 0.09 : 0.02, v: v * 0.17, bus: b, eco: 0.2 }); },
+    bloque(S, t, f, d, v, b) { nota(S, t, { f: 980, f2: 900, d: 0.05, v: v * 0.1, bus: b, a: 0.001 }); },
+    bongo(S, t, f, d, v, b) { nota(S, t, { f: 235, f2: 185, d: 0.12, v: v * 0.19, bus: b, a: 0.002 }); },
+    bongo2(S, t, f, d, v, b) { nota(S, t, { f: 345, f2: 290, d: 0.09, v: v * 0.16, bus: b, a: 0.002 }); },
+    cascabel(S, t, f, d, v, b) { for (const k of [5200, 6900, 8300]) nota(S, t, { f: k * az(0.98, 1.02), d: 0.08, v: v * 0.014, bus: b }); }
+};
+/* ---------- EFECTOS ----------
+   minimo: ms entre dos iguales; siempre: los que suenan aunque haya mucho lío */
+function efectos(cfg) {
+    const ultimo = {}, sonados = [];
+    const sonar = (que, d) => {
+        d = d || {}; const f = cfg.FX[que]; if (!f) return;
+        const ahora = performance.now(), m = (cfg.minimo || {})[que]; if (m && (ultimo[que] || -1e9) + m > ahora) return;
+        ultimo[que] = ahora; sonados.push(que); if (sonados.length > 200) sonados.shift();   // también en silencio: lo miran las pruebas
+        if (!EST.audio.efectos) return;
+        const S = mesa(); if (!S || (S.activos > 70 && !(cfg.siempre || []).includes(que))) return;
+        f(S, S.c.currentTime + 0.004, d);
+    };
+    sonar.sonados = sonados; return sonar;
+}
+/* Fondo continuo muy flojo: [tipo de filtro, Hz, Q, volumen, Hz del vaivén] */
+function aire() {
+    let a = null;
+    return {
+        suena: () => !!a,
+        para() { if (!a) return; const { S, x, l, g } = a, c = S.c; a = null; try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setTargetAtTime(0, c.currentTime, 0.12); x.stop(c.currentTime + 0.7); l.stop(c.currentTime + 0.7); } catch (e) {} },
+        pon(def) {
+            if (a || !EST.audio.efectos) return; const S = mesa(); if (!S) return;
+            try {
+                const c = S.c, [tipo, f, q, v, lento] = def, x = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain(), lf = c.createGain(), t = c.currentTime;
+                x.buffer = S.ruido; x.loop = true; b.type = tipo; b.frequency.value = f; b.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.5); l.frequency.value = lento * az(0.85, 1.15); lg.gain.value = v * 0.6; lf.gain.value = f * 0.35;
+                l.connect(lg); lg.connect(g.gain); l.connect(lf); lf.connect(b.frequency); x.connect(b); b.connect(g); g.connect(S.efectos); x.onended = () => { try { [x, b, g, l, lg, lf].forEach(n => n.disconnect()); } catch (e) {} }; x.start(t); l.start(t); a = { S, x, l, g };
+            } catch (e) {}
+        }
+    };
+}
+/* ---------- LA BANDA ----------
+   Un solo temporizador. Solo despierta a mirar: las notas van con la hora del
+   reloj de audio, que no se desvía aunque el juego vaya cargado. Al acabar una
+   vuelta compone otra con el mismo estilo: no se repite ni dentro de la partida */
+const semillaNueva = () => 1 + Math.floor(Math.random() * 2147483000);
+function banda(cfg) {
+    let k = null, timer = null, ultima = null;
+    const callar = () => { if (!k || !k.g) return; const g = k.g, c = k.S.c; k.g = null; try { g.gain.setTargetAtTime(0, c.currentTime, 0.09); setTimeout(() => { try { g.disconnect(); } catch (e) {} }, 1800); } catch (e) {} };
+    const quieto = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+    function vuelta() {
+        timer = null; if (!k || !k.g || !EST.audio.musica) return;
+        const c = k.S.c, ahora = c.currentTime, C = k.c, paso = 15 / (C.bpm * (cfg.ritmo ? cfg.ritmo() : 1));
+        if (k.inicio === null) k.inicio = ahora + 0.1 - (k.i < C.notas.length ? C.notas[k.i].t * paso : 0);
+        else if (k.paso !== paso) k.inicio = ahora - (ahora - k.inicio) / k.paso * paso;   // cambia la velocidad sin saltar de compás
+        k.paso = paso;
+        while (k.i < C.notas.length) {
+            const n = C.notas[k.i], t = k.inicio + n.t * paso; if (t > ahora + 0.22) break;
+            k.i++; if (t < ahora - 0.05) continue;   // el móvil se durmió: lo pasado no se toca de golpe
+            TOCA[n.i](k.S, Math.max(ahora, t + az(0, 0.006)), hz(n.m), n.d * paso, n.v * az(0.88, 1), k.g);
+        }
+        if (k.i >= C.notas.length && ahora > k.inicio + C.total * paso - 0.25) { k.inicio += C.total * paso; k.c = Compositor.componer(cfg.estilo(), semillaNueva(), null); k.i = 0; ultima = k.c; }
+        timer = setTimeout(vuelta, 40);
+    }
+    return {
+        nueva() { callar(); k = { c: Compositor.componer(cfg.estilo(), semillaNueva(), ultima), i: 0, inicio: null, paso: 0, g: null }; ultima = k.c; },
+        arrancar() { if (timer !== null || !EST.audio.musica) return; const S = mesa(); if (!S) return; if (!k) this.nueva(); callar(); k.S = S; k.g = S.c.createGain(); k.g.connect(S.musica); k.inicio = null; vuelta(); },
+        parar() { quieto(); callar(); },
+        cancion: () => k && k.c
+    };
+}
+return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voces: () => (mesaViva ? mesaViva.activos : 0) };
+})();
+
+/* La música: cuatro aires que se turnan cada tres niveles. La compone comun/compositor.js */
+(function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.EstilosTetris = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
+    const MAYOR = [0, 2, 4, 5, 7, 9, 11], MENOR = [0, 2, 3, 5, 7, 8, 10], ARM = [0, 2, 3, 5, 7, 8, 11], DOR = [0, 2, 3, 5, 7, 9, 10];
+    const E = (nombre, escala, tonicas, bpm, lideres, acomp, fondo, baterias, progs, puente) => ({ nombre, escala, tonicas, bpm, pasos: 16, lideres, acomp, fondo, baterias, progs, puente });
+    const M = [[0, 5, 3, 4], [0, 3, 5, 4], [0, 6, 5, 4], [0, 5, 6, 4]], MP = [[5, 6, 0, 4], [3, 5, 6, 4]];
+    return {
+        plaza: E('Baile de bloques', MAYOR, [57, 60, 62], [116, 128], ['acordeon', 'marimba', 'punteo'], ['oompah', 'arpegio'], 'guitarra', ['palmas', 'ligera'], [[0, 5, 3, 4], [0, 3, 4, 0], [0, 4, 5, 3], [0, 1, 4, 0]], [[3, 4, 0, 5], [5, 3, 0, 4]]),
+        taller: E('Encajar y encajar', DOR, [52, 55, 57], [118, 130], ['punteo', 'marimba', 'caja'], ['ostinato', 'calipso'], 'marimba', ['tren', 'clave'], [[0, 3, 0, 4], [0, 6, 3, 0], [0, 2, 3, 4], [0, 5, 6, 0]], MP),
+        noche: E('Turno de noche', MENOR, [50, 52, 55], [120, 132], ['acero', 'campana', 'flauta'], ['arpegio', 'ostinato'], 'colchon', ['ligera', 'tren'], M, MP),
+        carrera: E('Sin huecos', ARM, [50, 52, 53], [126, 138], ['metal', 'acordeon', 'caja'], ['galope', 'ostinato'], 'colchon', ['galope', 'marcha'], M, MP)
+    };
+});
+</script>
     <script>
         // --- CONFIGURACIÓN DEL JUEGO ---
         const COLS = 10;
@@ -3120,6 +3490,7 @@ const EST = (() => {
         
         // Variable para modo de juego
         let isDoublesMode = false;
+        let soltada = false;   // la pieza que se fija viene de una caída instantánea
         
         // Canvas y Contextos
         const canvas = document.getElementById('gameCanvas');
@@ -3214,159 +3585,33 @@ const EST = (() => {
                                     ];
                                     
                                     // --- FUNCIONES DE AUDIO ---
-        /* El contexto y los canales MÚSICA / EFECTOS son del estándar (EST); aquí
-           cuelgan dos ganancias con el 0,3 de mezcla que tenía el volumen */
-        let audioContext = null;
-        let musicGain = null, sfxGain = null;
-                                    let isMusicPlaying = false;
-                                    
-                                    // Frecuencias exactas para la melodía original de Tetris (Korobeiniki)
-                                    const NOTE_FREQS = {
-                                        'E4': 329.63, 'F4': 349.23, 'G4': 392.00, 'A4': 440.00, 'B4': 493.88, 
-                                        'C5': 523.25, 'D5': 587.33, 'E5': 659.25, 'F5': 698.46, 'G5': 783.99, 
-                                        'A5': 880.00, 'B5': 987.77, 'R': 0 // R for Rest
-                                    };
-                                    
-                                    // Secuencia corregida basada en la melodía original de Korobeiniki
-                                    const MELODY_SEQUENCE = [
-                                    // Frase 1
-                                    NOTE_FREQS.E5, NOTE_FREQS.B4, NOTE_FREQS.C5, NOTE_FREQS.D5,
-                                    NOTE_FREQS.C5, NOTE_FREQS.B4, NOTE_FREQS.A4, NOTE_FREQS.A4,
-                                    NOTE_FREQS.C5, NOTE_FREQS.E5, NOTE_FREQS.D5, NOTE_FREQS.C5,
-                                    NOTE_FREQS.B4, NOTE_FREQS.B4, NOTE_FREQS.C5, NOTE_FREQS.D5,
-                                    
-                                    // Frase 2
-                                    NOTE_FREQS.E5, NOTE_FREQS.C5, NOTE_FREQS.A4, NOTE_FREQS.A4,
-                                    NOTE_FREQS.R, NOTE_FREQS.D5, NOTE_FREQS.F5, NOTE_FREQS.A5,
-                                    NOTE_FREQS.G5, NOTE_FREQS.F5, NOTE_FREQS.E5, NOTE_FREQS.C5,
-                                    NOTE_FREQS.E5, NOTE_FREQS.D5, NOTE_FREQS.C5, NOTE_FREQS.B4,
-                                    
-                                    // Frase 3
-                                    NOTE_FREQS.B4, NOTE_FREQS.C5, NOTE_FREQS.D5, NOTE_FREQS.E5,
-                                    NOTE_FREQS.C5, NOTE_FREQS.A4, NOTE_FREQS.A4, NOTE_FREQS.R
-                                    ];
-                                    
-                                    // Duraciones más auténticas (en beats)
-                                    const BASE_BEAT = 0.25; // Duración base inicial del beat
-                                    const MIN_BEAT = 0.1; // Valor mínimo de beat
-                                    const MELODY_DURATION = [
-                                    // Frase 1
-                                    2, 1, 1, 2,  
-                                    1, 1, 2, 1,  
-                                    1, 2, 1, 1,  
-                                    2, 1, 1, 2,  
-                                    
-                                    // Frase 2
-                                    2, 2, 2, 2,  
-                                    2, 1, 1, 2,  
-                                    1, 1, 2, 1,  
-                                    1, 1, 1, 2,  
-                                    
-                                    // Frase 3
-                                    1, 1, 2, 2,  
-                                    2, 2, 2, 2   
-                                    ];
-                                    
-                                    let melodyIndex = 0;
-                                    let melodyTimeout = null;
-                                    
-                                    
-        function initAudio() {
-            if (audioContext) return true;
-            const c = EST.contexto();
-            if (!c) return false;
-            audioContext = c;
-            musicGain = c.createGain(); musicGain.gain.value = 0.3; musicGain.connect(EST.audio.busMusica);
-            sfxGain = c.createGain(); sfxGain.gain.value = 0.3; sfxGain.connect(EST.audio.busEfectos);
-            return true;
-        }
+        /* ---------- SONIDO (sonido.js, se mete en la plantilla al montar) ---------- */
+        const { nota, soplo, az } = Orquesta, tono = Orquesta.hz, uno = (l) => l[Math.floor(Math.random() * l.length)];
+        const cristal = (S, t, m, d, v, pan) => { const f = tono(m) * az(0.997, 1.003); nota(S, t, { f, d, o: 'triangle', v, eco: 0.3, pan }); nota(S, t, { f: f * 3, d: d * 0.4, v: v * 0.2, pan }); };
+        const FX = {
+            girar(S, t, d) { const f = az(520, 600); nota(S, t, { f, f2: f * 1.35, d: 0.055, o: 'triangle', v: 0.12, pan: d.pan }); },
+            mover(S, t, d) { nota(S, t, { f: az(210, 245), d: 0.03, o: 'triangle', v: 0.11, pan: d.pan }); soplo(S, t, { f: 2400, q: 2, d: 0.014, v: 0.08, pan: d.pan }); },
+            posar(S, t, d) { nota(S, t, { f: az(150, 175), f2: 85, d: 0.08, o: 'triangle', v: 0.28, pan: d.pan }); soplo(S, t, { f: az(700, 900), q: 1.2, d: 0.04, v: 0.2, pan: d.pan }); },
+            soltar(S, t, d) { nota(S, t, { f: az(120, 140), f2: 48, d: 0.17, v: 0.5, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: 1400, f2: 250, d: 0.13, v: 0.36, pan: d.pan }); nota(S, t, { f: az(420, 480), d: 0.04, o: 'triangle', v: 0.1, pan: d.pan }); },
+            /* n líneas de golpe: cuantas más, más largo y más alto */
+            linea(S, t, d) { const n = d.n || 1, b = uno([72, 74, 76]); [0, 4, 7, 12, 16, 19, 24].slice(0, 2 + n).forEach((m, i, l) => cristal(S, t + i * 0.055, b + m, i === l.length - 1 ? 0.6 : 0.16, 0.15, d.pan)); soplo(S, t, { f: 1200, f2: 4200, q: 0.9, d: 0.16 + n * 0.05, v: 0.2, pan: d.pan }); if (n >= 4) { for (const m of [0, 7, 12]) nota(S, t + 0.34, { f: tono(b - 24 + m), d: 0.9, o: 'sawtooth', v: 0.06, fil: [3200, 700], eco: 0.4 }); nota(S, t + 0.34, { f: 110, f2: 50, d: 0.3, v: 0.4 }); } },
+            nivel(S, t) { const b = uno([67, 69, 71]), q = az(0.085, 0.115); uno([[0, 7, 12], [0, 4, 7, 12], [7, 12, 16]]).forEach((m, i, l) => { const u = i === l.length - 1; nota(S, t + 0.2 + i * q, { f: tono(b + m) * az(0.998, 1.002), d: u ? 0.7 : 0.15, o: 'square', v: 0.05, fil: [3600, 1400], eco: 0.4 }); cristal(S, t + 0.2 + i * q, b + m, u ? 0.7 : 0.15, 0.1); }); },
+            /* suben filas del otro */
+            basura(S, t, d) { for (let i = 0; i < Math.min(4, d.n || 1); i++) nota(S, t + i * 0.08, { f: az(85, 100) + i * 14, f2: 150 + i * 14, d: 0.1, o: 'sawtooth', v: 0.1, fil: [700, 300] }); soplo(S, t, { tipo: 'lowpass', f: 500, d: 0.3, v: 0.3 }); },
+            gana(S, t) { const b = uno([64, 65, 67]); uno([[[0, 0], [4, 1], [7, 2], [12, 3], [9, 4], [12, 5], [16, 6.4]], [[7, 0], [7, 0.7], [12, 1.4], [16, 2.6], [14, 3.6], [19, 4.8]]]).forEach(([m, q], i, l) => { const u = i === l.length - 1; cristal(S, t + q * 0.12, b + m, u ? 1 : 0.2, 0.16); nota(S, t + q * 0.12, { f: tono(b + m - 12), d: u ? 0.9 : 0.16, o: 'square', v: 0.045, fil: [3000, 1000], eco: 0.4 }); }); },
+            fin(S, t) { uno([[7, 5, 3, 0], [12, 8, 5, 0], [7, 3, 2, 0]]).forEach((m, i) => { cristal(S, t + i * 0.24, 52 + m, i === 3 ? 1.3 : 0.32, 0.17); nota(S, t + i * 0.24, { f: tono(40 + m), d: i === 3 ? 1.3 : 0.32, v: 0.18 }); }); for (let i = 0; i < 6; i++) nota(S, t + 0.05 + i * 0.1, { f: az(100, 150), f2: 50, d: 0.12, v: 0.18 }); }
+        };
+        const suena = Orquesta.efectos({ FX, minimo: { mover: 28, girar: 30, posar: 50, soltar: 50, linea: 80, nivel: 400, basura: 200, fin: 900, gana: 900 }, siempre: ['linea', 'nivel', 'fin', 'gana', 'basura', 'soltar'] });
+        /* en dobles, el jugador 2 está a la izquierda */
+        const sonar = (que, jugador, d) => { if (isPaused) return; suena(que, Object.assign({ pan: isDoublesMode ? (jugador === 2 ? -0.5 : 0.5) : 0 }, d)); };
+        /* Música: nueva en cada partida; corre más con el nivel, y cada tres niveles cambia de aire */
+        const nivelMayor = () => isDoublesMode ? Math.max(level, level2) : level, AIRES = ['plaza', 'taller', 'noche', 'carrera'];
+        const musica = (function () {
+            let clave = null, vez = 0; const cual = () => AIRES[Math.floor((nivelMayor() - 1) / 3) % 4], o = Orquesta.banda({ estilo: () => EstilosTetris[cual()], ritmo: () => 1 + Math.min(0.45, ((nivelMayor() - 1) % 3) * 0.05 + Math.floor((nivelMayor() - 1) / 3) * 0.05) });
+            return { nueva() { vez++; }, arrancar() { const c = vez + '|' + cual(); if (c !== clave) { clave = c; o.parar(); o.nueva(); } o.arrancar(); }, parar() { o.parar(); }, cancion: () => o.cancion() };
+        })();
+        function alCambiarMusica(on) { if (on && enPartida && !isPaused && !finMostrado) musica.arrancar(); else musica.parar(); }
 
-                                    function playSound(frequency, duration, type = 'square', volume = 0.1) {
-                                        if (!EST.audio.efectos || isPaused || !initAudio()) return;
-                                        
-                                        const oscillator = audioContext.createOscillator();
-                                        const gainNode = audioContext.createGain();
-                                        
-                                        oscillator.connect(gainNode);
-                                        gainNode.connect(sfxGain);
-                                        oscillator.onended = () => { oscillator.disconnect(); gainNode.disconnect(); };
-                                        
-                                        oscillator.type = type;
-                                        oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
-                                        
-                                        gainNode.gain.setValueAtTime(volume, audioContext.currentTime);
-                                        gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration); 
-                                        
-                                        oscillator.start(audioContext.currentTime);
-                                        oscillator.stop(audioContext.currentTime + duration);
-                                    }
-                                    
-                                    function playRotateSound() { playSound(440, 0.05, 'sine', 0.2); }
-                                    function playMoveSound() { playSound(100, 0.03, 'square', 0.1); }
-                                    function playDropSound() { playSound(200, 0.1, 'sawtooth', 0.3); }
-                                    function playLineClearSound() { playSound(880, 0.1, 'sine', 0.4); playSound(1320, 0.1, 'sine', 0.4); }
-                                    function playLevelUpSound() { playSound(600, 0.1, 'triangle', 0.3); setTimeout(() => playSound(800, 0.1, 'triangle', 0.3), 100); }
-                                    function playGameOverSound() { playSound(100, 1.5, 'triangle', 0.5); playSound(50, 1.5, 'triangle', 0.5); }
-                                    
-                                    function playMelodyNote() {
-                                        if (!audioContext || !EST.audio.musica || isPaused || (isGameOver && !isDoublesMode) || (isDoublesMode && isGameOver && isGameOver2)) {
-                                            return;
-                                        }
-                                        
-                                        if (melodyIndex >= MELODY_SEQUENCE.length) {
-                                            melodyIndex = 0; // Bucle de la melodía
-                                        }
-                                        
-                                        const freq = MELODY_SEQUENCE[melodyIndex];
-                                        const noteDurationSeconds = MELODY_DURATION[melodyIndex] * getCurrentBeat();
-                                        const durationMs = noteDurationSeconds * 1000; 
-                                        
-                                        if (freq > 0) { 
-                                            const oscillator = audioContext.createOscillator();
-                                            const noteGain = audioContext.createGain();
-                                            
-                                            oscillator.connect(noteGain);
-                                            noteGain.connect(musicGain);
-                                            oscillator.onended = () => { oscillator.disconnect(); noteGain.disconnect(); };
-                                            
-                                            oscillator.type = 'square';
-                                            oscillator.frequency.setValueAtTime(freq, audioContext.currentTime);
-                                            
-                                            const releaseTime = audioContext.currentTime + noteDurationSeconds * 0.9;
-                                            
-                                            noteGain.gain.setValueAtTime(0.15, audioContext.currentTime);
-                                            noteGain.gain.linearRampToValueAtTime(0.12, audioContext.currentTime + noteDurationSeconds * 0.1);
-                                            noteGain.gain.linearRampToValueAtTime(0.001, releaseTime);
-                                            
-                                            oscillator.start(audioContext.currentTime);
-                                            oscillator.stop(audioContext.currentTime + noteDurationSeconds);
-                                        }
-                                        
-                                        melodyIndex++;
-                                        melodyTimeout = setTimeout(playMelodyNote, durationMs);
-                                    }
-                                    
-        function startMusic() {
-            // Con la música apagada no se programa nada (antes sonaba al primer toque)
-            stopMusic();
-            if (!EST.audio.musica || !initAudio()) return;
-            isMusicPlaying = true;
-            melodyIndex = 0;
-            playMelodyNote();
-        }
-
-                                    function stopMusic() {
-                                        isMusicPlaying = false;
-                                        if (melodyTimeout) {
-                                            clearTimeout(melodyTimeout);
-                                            melodyTimeout = null;
-                                        }
-                                    }
-                                    
-        function alCambiarMusica(on) {
-            if (on && enPartida && !isPaused && !finMostrado) startMusic();
-            else stopMusic();
-        }
 
         // --- RÉCORDS (estándar) ---
         /* Misma clave y campos de siempre: los récords de antes siguen.
@@ -3435,12 +3680,6 @@ const EST = (() => {
 
                                             // --- FUNCIONES DEL JUEGO ---
                                             
-                                            function getCurrentBeat() {
-                                                // Cada nivel reduce 0.01 el beat, pero nunca baja de MIN_BEAT
-                                                const avgLevel = isDoublesMode ? Math.max(level, level2) : level;
-                                                return Math.max(MIN_BEAT, BASE_BEAT - (avgLevel - 1) * 0.01);
-                                            }
-                                            
                                             function createBoard() {
                                                 return Array.from({ length: ROWS }, () => Array(COLS).fill(0));
                                             }
@@ -3455,146 +3694,107 @@ const EST = (() => {
                                                 };
                                             }
                                             
-                                            function drawBlock(ctx, x, y, color, size) {
-                                                ctx.fillStyle = color;
-                                                ctx.fillRect(x * size, y * size, size, size);
-                                                
-                                                // Efecto de borde (luz)
-                                                ctx.strokeStyle = '#ffffff50'; // borde más claro
-                                                ctx.lineWidth = 1;
-                                                ctx.strokeRect(x * size, y * size, size, size);
-                                                
-                                                // Efecto de sombra (oscuridad)
-                                                ctx.fillStyle = '#00000050'; 
-                                                ctx.fillRect(x * size + 2, y * size + 2, size - 4, size - 4);
-                                            }
-                                            
-                                            function draw() {
-                                                ctx.fillStyle = '#000000';
-                                                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                                                
-                                                board.forEach((row, y) => {
-                                                    row.forEach((value, x) => {
-                                                        if (value) {
-                                                            drawBlock(ctx, x, y, value, BLOCK_SIZE);
-                                                        }
-                                                    });
-                                                });
-                                                
-                                                if (currentPiece && !isGameOver) {
-                                                    currentPiece.shape.forEach((row, dy) => {
-                                                        row.forEach((value, dx) => {
-                                                            if (value) {
-                                                                drawBlock(
-                                                                ctx, 
-                                                                currentPiece.x + dx, 
-                                                                currentPiece.y + dy, 
-                                                                currentPiece.color, 
-                                                                BLOCK_SIZE
-                                                                );
-                                                            }
-                                                        });
-                                                    });
-                                                }
-                                                
-                                                poner(scoreSpan, score);
-                                                poner(linesSpan, lines);
-                                                poner(levelSpan, level);
-                                            }
-                                            
-                                            function draw2() {
-                                                if (!isDoublesMode) return;
-                                                
-                                                ctx2.fillStyle = '#000000';
-                                                ctx2.fillRect(0, 0, canvas2.width, canvas2.height);
-                                                
-                                                board2.forEach((row, y) => {
-                                                    row.forEach((value, x) => {
-                                                        if (value) {
-                                                            drawBlock(ctx2, x, y, value, BLOCK_SIZE);
-                                                        }
-                                                    });
-                                                });
-                                                
-                                                if (currentPiece2 && !isGameOver2) {
-                                                    currentPiece2.shape.forEach((row, dy) => {
-                                                        row.forEach((value, dx) => {
-                                                            if (value) {
-                                                                drawBlock(
-                                                                ctx2, 
-                                                                currentPiece2.x + dx, 
-                                                                currentPiece2.y + dy, 
-                                                                currentPiece2.color, 
-                                                                BLOCK_SIZE
-                                                                );
-                                                            }
-                                                        });
-                                                    });
-                                                }
-                                                
-                                                poner(scoreSpan2, score2);
-                                                poner(linesSpan2, lines2);
-                                                poner(levelSpan2, level2);
-                                            }
-                                            
-                                            function drawNextPiece() {
-                                                nextCtx.fillStyle = '#0d0c1d'; 
-                                                nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
-                                                
-                                                if (nextPiece) {
-                                                    const shape = nextPiece.shape;
-                                                    const pieceWidth = shape[0].length;
-                                                    const pieceHeight = shape.length;
-                                                    
-                                                    const startX = Math.floor((nextCanvas.width / (BLOCK_SIZE/2) - pieceWidth) / 2);
-                                                    const startY = Math.floor((nextCanvas.height / (BLOCK_SIZE/2) - pieceHeight) / 2);
-                                                    
-                                                    shape.forEach((row, dy) => {
-                                                        row.forEach((value, dx) => {
-                                                            if (value) {
-                                                                drawBlock(
-                                                                nextCtx, 
-                                                                startX + dx, 
-                                                                startY + dy, 
-                                                                nextPiece.color, 
-                                                                BLOCK_SIZE / 2
-                                                                );
-                                                            }
-                                                        });
-                                                    });
-                                                }
-                                            }
-                                            
-                                            function drawNextPiece2() {
-                                                if (!isDoublesMode) return;
-                                                
-                                                nextCtx2.fillStyle = '#0d0c1d'; 
-                                                nextCtx2.fillRect(0, 0, nextCanvas2.width, nextCanvas2.height);
-                                                
-                                                if (nextPiece2) {
-                                                    const shape = nextPiece2.shape;
-                                                    const pieceWidth = shape[0].length;
-                                                    const pieceHeight = shape.length;
-                                                    
-                                                    const startX = Math.floor((nextCanvas2.width / (BLOCK_SIZE/2) - pieceWidth) / 2);
-                                                    const startY = Math.floor((nextCanvas2.height / (BLOCK_SIZE/2) - pieceHeight) / 2);
-                                                    
-                                                    shape.forEach((row, dy) => {
-                                                        row.forEach((value, dx) => {
-                                                            if (value) {
-                                                                drawBlock(
-                                                                nextCtx2, 
-                                                                startX + dx, 
-                                                                startY + dy, 
-                                                                nextPiece2.color, 
-                                                                BLOCK_SIZE / 2
-                                                                );
-                                                            }
-                                                        });
-                                                    });
-                                                }
-                                            }
-                                            
+        /* ---------- DIBUJO (dibujo.js, se mete en la plantilla al montar) ----------
+           El tablero mide 300 × 600 (30 por casilla); el lienzo tiene los píxeles
+           que se ven, con tope a 2,5. Dentro del tablero siguen los colores de
+           siempre: PIEL dice cómo se pinta cada uno. */
+        const { claro, oscuro, alfa, mezcla, dado, vertical } = Pinceles, TINTA = '#120c20';
+        const poco = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+        const PIEL = { '#00ffff': ['#3cc6e6', 'ola'], '#ff00ff': ['#b060ee', 'trebol'], '#00ff00': ['#56c24c', 'hoja'], '#ff0000': ['#ee4a50', 'llama'], '#ffff00': ['#ffc838', 'sol'], '#ffaa00': ['#ff8c32', 'gota'], '#0000ff': ['#4470f0', 'estrella'], '#808080': ['#868c9c', 'roca'] };
+        const dibujos = Pinceles.almacen(120);
+        const o_ = (g, x, y, a, b, c, gi) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, gi || 0, 0, 7); g.fill(); };
+        const luz_ = (g, x, y, r, c, a) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, alfa(c, a)); q.addColorStop(1, alfa(c, 0)); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+        /* un símbolo por pieza: se distinguen también sin el color */
+        const SIMBOLO = {
+            ola(g) { for (const y of [-2.6, 3.4]) { g.beginPath(); g.moveTo(-7.4, y); g.quadraticCurveTo(-3.7, y - 5, 0, y); g.quadraticCurveTo(3.7, y + 5, 7.4, y); g.stroke(); } },
+            trebol(g) { for (let i = 0; i < 3; i++) { const a = -1.571 + i * 2.094; g.beginPath(); g.arc(Math.cos(a) * 3.7, Math.sin(a) * 3.7, 3.3, 0, 7); g.fill(); } },
+            hoja(g) { g.beginPath(); g.moveTo(-6.6, 6.6); g.quadraticCurveTo(-7.4, -6, 6.6, -6.6); g.quadraticCurveTo(6, 7.4, -6.6, 6.6); g.fill(); },
+            llama(g) { g.beginPath(); g.moveTo(0, -8); g.quadraticCurveTo(7.6, 0, 5.4, 4.4); g.quadraticCurveTo(3.4, 8, 0, 8); g.quadraticCurveTo(-6.6, 7.4, -5, 1.4); g.quadraticCurveTo(-3.6, 1.6, -2.6, 0); g.quadraticCurveTo(-1, -4, 0, -8); g.fill(); },
+            sol(g) { g.beginPath(); g.arc(0, 0, 3.7, 0, 7); g.fill(); for (let i = 0; i < 8; i++) { const a = i * 0.785; g.beginPath(); g.moveTo(Math.cos(a) * 5.6, Math.sin(a) * 5.6); g.lineTo(Math.cos(a) * 8, Math.sin(a) * 8); g.stroke(); } },
+            gota(g) { g.beginPath(); g.moveTo(0, -8); g.bezierCurveTo(2, -3, 6, 0, 6, 3.2); g.arc(0, 2.6, 6, 0.1, 3.04); g.bezierCurveTo(-6, 0, -2, -3, 0, -8); g.fill(); },
+            estrella(g) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * 0.628 - 1.571, r = i % 2 ? 3.4 : 8; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.fill(); },
+            roca(g) { g.beginPath(); g.moveTo(-8, -3); g.lineTo(-1, 1); g.lineTo(2, -4); g.moveTo(-1, 1); g.lineTo(-3, 8); g.moveTo(3, 7); g.lineTo(8, 3); g.stroke(); }
+        };
+        function pintaFicha(g, piel) {
+            const [c, s] = piel; g.lineCap = g.lineJoin = 'round'; const caja = (m, r) => { g.beginPath(); if (g.roundRect) g.roundRect(-15 + m, -15 + m, 30 - 2 * m, 30 - 2 * m, r); else g.rect(-15 + m, -15 + m, 30 - 2 * m, 30 - 2 * m); };
+            caja(0.4, 5); g.fillStyle = TINTA; g.fill(); caja(1.6, 4); g.fillStyle = oscuro(c, 0.42); g.fill(); g.save(); caja(1.6, 4); g.clip(); g.fillStyle = vertical(g, -14, 9, claro(c, 0.42), c); g.beginPath(); g.rect(-14, -14, 28, 24.6); g.fill(); g.fillStyle = alfa('#ffffff', 0.5); g.fillRect(-14, -14, 28, 2.6); g.fillStyle = alfa('#ffffff', 0.22); g.fillRect(-14, -14, 2.8, 25); g.fillStyle = 'rgba(0,0,20,0.14)'; g.fillRect(11.2, -14, 3, 25); g.restore();
+            if (s === 'roca') { g.strokeStyle = 'rgba(20,20,40,0.5)'; g.lineWidth = 1.6; SIMBOLO.roca(g); return; }
+            caja(5.6, 4); g.fillStyle = vertical(g, -10, 10, oscuro(c, 0.14), claro(c, 0.1)); g.fill(); for (const [y, col] of [[-0.9, oscuro(c, 0.36)], [0.4, claro(c, 0.72)]]) { g.save(); g.translate(0, y - 0.4); g.scale(0.82, 0.82); g.fillStyle = g.strokeStyle = col; g.lineWidth = 2.4; SIMBOLO[s](g); g.restore(); }
+            o_(g, -8.6, -10, 3.4, 1.5, 'rgba(255,255,255,0.75)', -0.2);
+        }
+        /* ctx, casilla, color de dentro, lado en unidades de ese lienzo, y sus píxeles por unidad */
+        function drawBlock(c, x, y, color, size, res) {
+            const k = size / 30, L = dibujos.pide('f' + color + '|' + (k * res).toFixed(3), 30, 30, k * res, (g) => pintaFicha(g, PIEL[color] || PIEL['#808080'])); c.drawImage(L.c, x * size, y * size, size, size);
+        }
+
+        /* ---------- LOS FONDOS: uno por nivel, por turno ---------- */
+        const FONDOS = [
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#16305e', '#3a5a9a', '#f0a07a', '#ffd8a0'); g.fillRect(0, 0, 300, 600); luz_(g, 210, 330, 130, '#fff0c0', 0.6); o_(g, 210, 330, 24, 24, '#fff4d0'); Pinceles.monte(g, r, 70, 520, 130, 190, '#6a78a8', '#4c5a8c', ['#fff4ee', '#cfd4ea']); Pinceles.monte(g, r, 240, 520, 120, 130, '#7a84b0', '#58669a', ['#fff4ee', '#cfd4ea']); for (let i = 0; i < 18; i++) Pinceles.pino(g, r, r() * 300, 560 + r() * 40, 60 + r() * 60, '#2f6a5a'); },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#0c5a8a', '#0a3a66', '#061c40'); g.fillRect(0, 0, 300, 600); for (let i = 0; i < 5; i++) { const x = r() * 300; g.fillStyle = 'rgba(180,245,255,0.09)'; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 34, 0); g.lineTo(x - 50, 600); g.lineTo(x - 110, 600); g.fill(); } for (let i = 0; i < 14; i++) { const x = r() * 300, h = 80 + r() * 180; g.strokeStyle = i % 2 ? '#1f8a6a' : '#2aa88a'; g.lineWidth = 7; g.beginPath(); g.moveTo(x, 600); g.bezierCurveTo(x - 22, 600 - h * 0.4, x + 22, 600 - h * 0.6, x, 600 - h); g.stroke(); } for (let i = 0; i < 34; i++) { g.strokeStyle = 'rgba(200,245,255,0.4)'; g.lineWidth = 1; g.beginPath(); g.arc(r() * 300, r() * 600, 2 + r() * 5, 0, 7); g.stroke(); } for (const [x, y, c, s] of [[80, 150, '#ffb03a', 1], [220, 260, '#ff6a8a', -1], [110, 380, '#ffe45a', 1]]) { o_(g, x, y, 20, 11, c); g.beginPath(); g.moveTo(x - 16 * s, y); g.lineTo(x - 32 * s, y - 10); g.lineTo(x - 32 * s, y + 10); g.fill(); o_(g, x + 10 * s, y - 2, 2.6, 2.6, '#fff'); } },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#5a2a6e', '#d8505a', '#ffb05a', '#ffe0a0'); g.fillRect(0, 0, 300, 600); luz_(g, 90, 330, 150, '#fff0b0', 0.6); o_(g, 90, 330, 36, 36, '#fff2c0'); Pinceles.meseta(g, r, 220, 530, 110, 150, '#a8503a'); Pinceles.meseta(g, r, 40, 540, 90, 90, '#b85e42'); g.fillStyle = vertical(g, 520, 600, '#d88a4a', '#a85a30'); g.fillRect(0, 524, 300, 76); Pinceles.cactus(g, 90, 580, 80, '#3f8a4a'); Pinceles.cactus(g, 250, 590, 60, '#3a7a44'); },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#0a0c2a', '#241c5a', '#7a3a7a'); g.fillRect(0, 0, 300, 600); for (let i = 0; i < 90; i++) o_(g, r() * 300, r() * 360, 0.8, 0.8, 'rgba(255,255,255,' + (0.4 + r() * 0.6) + ')'); o_(g, 220, 100, 26, 26, '#fff2d0'); for (const [y, c, a, b] of [[600, '#3a2a68', 130, 240], [600, '#221a48', 60, 170]]) for (let x = -8; x < 306;) { const w = 24 + r() * 28, h = a + r() * (b - a); g.fillStyle = c; g.fillRect(x, y - h, w, h); for (let i = 5; i < w - 6; i += 8) for (let j = 8; j < h; j += 12) if (r() < 0.4) { g.fillStyle = r() < 0.7 ? '#ffd68a' : '#8ae0ff'; g.fillRect(x + i, y - h + j, 4, 6); } x += w + 2; } },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#2a1650', '#1a0e38', '#0c0720'); g.fillRect(0, 0, 300, 600); for (let i = 0; i < 26; i++) { const x = r() * 300, arriba = i % 2, y = arriba ? 0 : 600, t = 40 + r() * 110, w = 9 + r() * 14, c = ['#8a5cf0', '#4cc0f0', '#e070e0'][i % 3], s = arriba ? 1 : -1; for (const [d, col] of [[0, oscuro(c, 0.3)], [1, c]]) { g.fillStyle = alfa(col, 0.85); g.beginPath(); g.moveTo(x + (d ? 0 : -w), y); g.lineTo(x + w, y); g.lineTo(x + w * 0.7, y + s * t * 0.8); g.lineTo(x, y + s * t); g.lineTo(x + (d ? 0 : -w * 0.7), y + s * t * 0.8); g.fill(); } luz_(g, x, y + s * t, 26, c, 0.4); } },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#0a2440', '#1f5a80', '#a8dcea'); g.fillRect(0, 0, 300, 600); for (const [y, c] of [[120, '#5affb0'], [170, '#8a8aff']]) for (let x = 0; x < 300; x += 4) { const a = y + Math.sin(x * 0.02 + y) * 34; g.fillStyle = vertical(g, a - 90, a + 20, alfa(c, 0), alfa(c, 0.32), alfa(c, 0)); g.fillRect(x, a - 90, 4.4, 110); } for (let i = 0; i < 16; i++) Pinceles.pino(g, r, r() * 300, 550 + r() * 50, 80 + r() * 70, '#3a7a88', '#f4fcff'); g.fillStyle = '#eefaff'; g.beginPath(); g.moveTo(0, 600); g.lineTo(0, 566); g.quadraticCurveTo(150, 540, 300, 572); g.lineTo(300, 600); g.fill(); for (let i = 0; i < 70; i++) o_(g, r() * 300, r() * 560, 1 + r() * 1.6, 1 + r() * 1.6, 'rgba(255,255,255,0.75)'); },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#5ab4ea', '#a8e0f4', '#fdf3d8'); g.fillRect(0, 0, 300, 600); for (const [x, y, k, c] of [[80, 180, 1, '#f0505a'], [215, 300, 0.72, '#ffb82e'], [120, 420, 0.5, '#7a5af0']]) { g.save(); g.translate(x, y); g.scale(k, k); for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#fff6e4' : c; g.beginPath(); g.moveTo(0, -62); g.bezierCurveTo((i - 3) * 27, -62, (i - 3) * 27, 14, (i - 3) * 7, 48); g.lineTo((i - 2) * 7, 48); g.bezierCurveTo((i - 2) * 27, 14, (i - 2) * 27, -62, 0, -62); g.fill(); } g.fillStyle = '#8a5a34'; g.fillRect(-12, 62, 24, 17); g.strokeStyle = '#6a4426'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-15, 46); g.lineTo(-11, 62); g.moveTo(15, 46); g.lineTo(11, 62); g.stroke(); g.restore(); } for (const [x, y, w] of [[240, 90, 40], [40, 330, 34], [230, 470, 50], [70, 540, 60]]) for (const [d, e, q] of [[-0.7, 0.1, 0.36], [0, -0.1, 0.5], [0.7, 0.12, 0.34]]) o_(g, x + d * w, y + e * w, w * q * 1.3, w * q * 0.8, 'rgba(255,255,255,0.92)'); },
+            (g, r) => { g.fillStyle = vertical(g, 0, 600, '#0a0820', '#1c1450', '#0c0a2a'); g.fillRect(0, 0, 300, 600); luz_(g, 230, 180, 190, '#b03ad8', 0.45); luz_(g, 60, 430, 190, '#2a78e8', 0.45); for (let i = 0; i < 190; i++) { const a = r() < 0.9 ? 0.7 : 1.5; o_(g, r() * 300, r() * 600, a, a, 'rgba(255,255,255,' + (0.4 + r() * 0.6) + ')'); } g.save(); g.translate(150, 330); g.rotate(-0.4); const aro = (a, b) => { g.strokeStyle = '#ffdca0'; g.lineWidth = 8; g.beginPath(); g.ellipse(0, 0, 100, 24, 0, a, b); g.stroke(); }; aro(3.14, 6.283); o_(g, 0, 0, 54, 54, '#e88a5a'); g.save(); g.beginPath(); g.arc(0, 0, 54, 0, 7); g.clip(); for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(255,220,170,0.5)'; g.fillRect(-60, -44 + i * 26, 120, 10); } o_(g, 30, 30, 66, 66, 'rgba(20,8,50,0.45)'); g.restore(); aro(0, 3.14); g.restore(); }
+        ];
+        const fondos = [null, null];
+        let RES = 1, RESN = 1, relojD = 0, ultimoD = 0;
+        const efectosD = [[], []];
+        /* El hueco lo decide el CSS como siempre, con el lienzo a 300 × 600; luego se le
+           ponen los píxeles que se ven, sin cambiar lo que ocupa */
+        function ajustarLienzos() {
+            const dp = window.devicePixelRatio || 1; let r = RES;
+            for (const c of [canvas, canvas2]) { c.style.width = c.style.height = ''; c.width = 300; c.height = 600; }
+            for (const c of [nextCanvas, nextCanvas2]) { c.width = 120; c.height = 100; }
+            const m = canvas.getBoundingClientRect(), n = nextCanvas.getBoundingClientRect(), m2 = canvas2.getBoundingClientRect(); if (!m.width) return;
+            r = Math.max(0.5, Math.min(2.5, Math.ceil(m.width * dp / 300 * 4) / 4)); if (r !== RES) { RES = r; dibujos.vacia(); fondos[0] = fondos[1] = null; } RESN = Math.max(1, Math.min(2.5, Math.ceil(n.width * dp / 120 * 4) / 4));
+            for (const [c, q] of [[canvas, m], [canvas2, m2]]) { if (q.width) { c.style.width = q.width + 'px'; c.style.height = q.height + 'px'; } c.width = 300 * RES; c.height = 600 * RES; }
+            for (const c of [nextCanvas, nextCanvas2]) { const q = c.getBoundingClientRect(); if (q.width) { c.style.width = q.width + 'px'; c.style.height = q.height + 'px'; } c.width = 120 * RESN; c.height = 100 * RESN; c.style.width = c.style.height = ''; if (!c.style.width) { c.style.aspectRatio = '6 / 5'; c.style.width = (q.width || 120) + 'px'; } }
+            if (board) { draw(); if (isDoublesMode && board2) draw2(); drawNextPiece(); drawNextPiece2(); }
+        }
+        function fondoDe(i, nv) {
+            const n = (nv - 1) % FONDOS.length, k = n + '|' + RES; if (fondos[i] && fondos[i].k === k) return fondos[i].c; if (fondos[i]) fondos[i].c.width = 0;
+            const L = Pinceles.lienzo(300, 600, RES), g = L.g; FONDOS[n](g, dado(n + 31)); g.fillStyle = 'rgba(10,8,26,0.66)'; g.fillRect(0, 0, 300, 600); g.strokeStyle = 'rgba(255,255,255,0.075)'; g.lineWidth = 1; for (let x = 1; x < COLS; x++) { g.beginPath(); g.moveTo(x * 30, 0); g.lineTo(x * 30, 600); g.stroke(); } for (let y = 1; y < ROWS; y++) { g.beginPath(); g.moveTo(0, y * 30); g.lineTo(300, y * 30); g.stroke(); } L.g = null; L.k = k; fondos[i] = L; return L.c;
+        }
+        const rotulo = (txt, c, tam) => dibujos.pide('t' + txt + c + tam, Math.min(300, txt.length * tam * 0.72 + 26), tam * 1.7, RES, (g, w) => { g.font = '900 ' + tam + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = tam * 0.3; g.strokeStyle = TINTA; g.strokeText(txt, 0, 1, w - 14); g.fillStyle = vertical(g, -tam / 2, tam / 2, '#ffffff', c); g.fillText(txt, 0, 0, w - 14); });
+        /* lo que salta: k es el tablero, 0 o 1 */
+        const salta = (k, e) => { efectosD[k].push(Object.assign({ t: 0 }, e)); if (efectosD[k].length > 220) efectosD[k].splice(0, 60); };
+        /* una fila que se va: y, y los colores que tenía */
+        function filaFuera(k, y, fila) { salta(k, { q: 'fila', y, d: 0.34 }); if (!poco) fila.forEach((c, x) => { for (let i = 0; i < 3; i++) salta(k, { q: 'p', x: x * 30 + 15, y: y * 30 + 15, vx: (Math.random() - 0.5) * 260, vy: -60 - Math.random() * 170, d: 0.5 + Math.random() * 0.35, r: 3 + Math.random() * 5, c: (PIEL[c] || PIEL['#808080'])[0] }); }); }
+        function posa(k, p, fuerte) { p.shape.forEach((f, dy) => f.forEach((v, dx) => { if (v) { salta(k, { q: 'brillo', x: p.x + dx, y: p.y + dy, d: 0.18 }); if (fuerte && !poco && !(p.shape[dy + 1] || [])[dx]) for (let i = 0; i < 3; i++) salta(k, { q: 'p', x: (p.x + dx) * 30 + Math.random() * 30, y: (p.y + dy + 1) * 30, vx: (Math.random() - 0.5) * 120, vy: -20 - Math.random() * 60, d: 0.3, r: 2.5, c: '#ffffff' }); } })); }
+        function premio(k, n, puntos) { const y = 210; salta(k, { q: 't', txt: ['', '', 'DOBLE', 'TRIPLE', '¡CUATRO!'][n] || '', y, d: 1.1, c: n === 4 ? '#ffc838' : '#8ae8ff', tam: n === 4 ? 46 : 34 }); salta(k, { q: 't', txt: '+' + puntos, y: y + 42, d: 1, c: '#ffffff', tam: 24 }); }
+        function pintarTablero(k, c, tab, pieza, viva, nv) {
+            const ahora = performance.now(); let dt = 0; if (k === 0) { dt = Math.min(0.05, (ahora - ultimoD) / 1000); ultimoD = ahora; pintarTablero.dt = dt; } else dt = pintarTablero.dt || 0;
+            c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(fondoDe(k, nv), 0, 0); c.setTransform(RES, 0, 0, RES, 0, 0); c.lineCap = c.lineJoin = 'round';
+            for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (tab[y][x]) drawBlock(c, x, y, tab[y][x], BLOCK_SIZE, RES);
+            if (pieza && viva) pieza.shape.forEach((f, dy) => f.forEach((v, dx) => { if (v) drawBlock(c, pieza.x + dx, pieza.y + dy, pieza.color, BLOCK_SIZE, RES); }));
+            for (const f of efectosD[k]) { f.t += dt; const a = Math.max(0, 1 - f.t / f.d);
+                if (f.q === 'fila') { c.fillStyle = 'rgba(255,255,255,' + a * 0.9 + ')'; const w = 300 * (1 - (1 - a) * 0.55); c.fillRect(150 - w / 2, f.y * 30 + 15 * (1 - a), w, 30 * a); }
+                else if (f.q === 'brillo') { c.fillStyle = 'rgba(255,255,255,' + a * 0.55 + ')'; c.fillRect(f.x * 30 + 1, f.y * 30 + 1, 28, 28); }
+                else if (f.q === 'p') { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 620 * dt; c.globalAlpha = Math.min(1, a * 1.6); c.fillStyle = f.c; const r = f.r * (0.4 + a * 0.6); c.fillRect(f.x - r / 2, f.y - r / 2, r, r); c.globalAlpha = 1; }
+                else if (f.txt) { c.globalAlpha = Math.min(1, a * 2.4); Pinceles.poner(c, rotulo(f.txt, f.c, f.tam), 150, f.y - f.t * 26, poco ? 1 : 1 + Math.max(0, 0.14 - f.t) * 3); c.globalAlpha = 1; } }
+            efectosD[k] = efectosD[k].filter(f => f.t < f.d);
+        }
+        function draw() {
+            pintarTablero(0, ctx, board, currentPiece, !isGameOver, level);
+            poner(scoreSpan, score); poner(linesSpan, lines); poner(levelSpan, level);
+        }
+        function draw2() {
+            if (!isDoublesMode) return;
+            pintarTablero(1, ctx2, board2, currentPiece2, !isGameOver2, level2);
+            poner(scoreSpan2, score2); poner(linesSpan2, lines2); poner(levelSpan2, level2);
+        }
+        /* la siguiente, centrada por lo que ocupa de verdad (antes, por su caja) */
+        function pintarSiguiente(c, p) {
+            c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 120 * RESN, 100 * RESN); c.setTransform(RESN, 0, 0, RESN, 0, 0); c.fillStyle = vertical(c, 0, 100, '#1c1838', '#0e0b20'); c.fillRect(0, 0, 120, 100); if (!p) return;
+            const l = []; p.shape.forEach((f, y) => f.forEach((v, x) => { if (v) l.push([x, y]); })); const X = l.map(q => q[0]), Y = l.map(q => q[1]), T = 24, x0 = 60 - (Math.min(...X) + Math.max(...X) + 1) * T / 2, y0 = 50 - (Math.min(...Y) + Math.max(...Y) + 1) * T / 2; c.translate(x0, y0); for (const [x, y] of l) drawBlock(c, x, y, p.color, T, RESN);
+        }
+        function drawNextPiece() { pintarSiguiente(nextCtx, nextPiece); }
+        function drawNextPiece2() { if (isDoublesMode) pintarSiguiente(nextCtx2, nextPiece2); }
+        window.addEventListener('resize', () => { if (enPartida) ajustarLienzos(); });
+
+
                                             function checkCollision(board, shape, x, y) {
                                                 for (let dy = 0; dy < shape.length; dy++) {
                                                     for (let dx = 0; dx < shape[dy].length; dx++) {
@@ -3641,7 +3841,7 @@ const EST = (() => {
                                                         });
                                                     });
                                                 }
-                                                playDropSound();
+                                                posa(player - 1, player === 1 ? currentPiece : currentPiece2, soltada); sonar(soltada ? 'soltar' : 'posar', player); soltada = false;
                                             }
                                             
                                             function rotate(matrix) {
@@ -3670,17 +3870,17 @@ const EST = (() => {
                                                     
                                                     if (!checkCollision(currentBoard, rotated, piece.x, piece.y)) {
                                                         piece.shape = rotated;
-                                                        playRotateSound();
+                                                        sonar('girar', player);
                                                     } else {
                                                         const x = piece.x;
                                                         if (!checkCollision(currentBoard, rotated, x + 1, piece.y)) {
                                                             piece.x += 1;
                                                             piece.shape = rotated;
-                                                            playRotateSound();
+                                                            sonar('girar', player);
                                                         } else if (!checkCollision(currentBoard, rotated, x - 1, piece.y)) {
                                                             piece.x -= 1;
                                                             piece.shape = rotated;
-                                                            playRotateSound();
+                                                            sonar('girar', player);
                                                         }
                                                     }
                                                     return;
@@ -3695,7 +3895,7 @@ const EST = (() => {
                                                 if (dx !== 0) {
                                                     if (!checkCollision(currentBoard, piece.shape, piece.x + dx, piece.y)) {
                                                         piece.x += dx;
-                                                        playMoveSound();
+                                                        sonar('mover', player);
                                                     }
                                                 } else if (dy !== 0) {
                                                     if (!checkCollision(currentBoard, piece.shape, piece.x, piece.y + dy)) {
@@ -3723,6 +3923,7 @@ const EST = (() => {
                                                 }
                                                 
                                                 if (dropped) {
+                                                    soltada = true;
                                                     mergePiece(player);
                                                     clearLines(player);
                                                     spawnPiece(player);
@@ -3740,6 +3941,7 @@ const EST = (() => {
                                                 
                                                 for (let y = ROWS - 1; y >= 0; y--) {
                                                     if (currentBoard[y].every(value => value !== 0)) {
+                                                        filaFuera(player - 1, y - linesCleared, currentBoard[y]);
                                                         const row = currentBoard.splice(y, 1)[0].fill(0);
                                                         currentBoard.unshift(row); 
                                                         linesCleared++;
@@ -3749,13 +3951,14 @@ const EST = (() => {
                                                 
                                                 if (linesCleared > 0) {
                                                     updateScore(linesCleared, player);
-                                                    playLineClearSound();
+                                                    sonar('linea', player, { n: linesCleared });
                                                     if (enRed() && player === 1) mandarBasura(linesCleared);
                                                 }
                                             }
                                             
                                             function updateScore(cleared, player = 1) {
                                                 const scoreValues = [0, 40, 100, 300, 1200];
+                                                premio(player - 1, cleared, scoreValues[cleared] * ((player === 1 ? level : level2) + 1));
                                                 
                                                 if (player === 1) {
                                                     score += scoreValues[cleared] * (level + 1);
@@ -3765,11 +3968,8 @@ const EST = (() => {
                                                     if (newLevel > level) {
                                                         level = newLevel;
                                                         fallDelay = Math.max(50, BASE_FALL_DELAY - (level - 1) * LEVEL_DECREASE_RATE);
-                                                        playLevelUpSound();
-                                                        if (isMusicPlaying) {
-                                                            stopMusic();
-                                                            startMusic();
-                                                        }    
+                                                        sonar('nivel', player); salta(player - 1, { q: 't', txt: 'NIVEL ' + (player === 1 ? level : level2), y: 330, d: 1.4, c: '#7af08a', tam: 40 });
+                                                        if (EST.audio.musica) musica.arrancar();
                                                     }
                                                 } else {
                                                     score2 += scoreValues[cleared] * (level2 + 1);
@@ -3779,11 +3979,8 @@ const EST = (() => {
                                                     if (newLevel > level2) {
                                                         level2 = newLevel;
                                                         fallDelay2 = Math.max(50, BASE_FALL_DELAY - (level2 - 1) * LEVEL_DECREASE_RATE);
-                                                        playLevelUpSound();
-                                                        if (isMusicPlaying) {
-                                                            stopMusic();
-                                                            startMusic();
-                                                        }    
+                                                        sonar('nivel', player); salta(player - 1, { q: 't', txt: 'NIVEL ' + (player === 1 ? level : level2), y: 330, d: 1.4, c: '#7af08a', tam: 40 });
+                                                        if (EST.audio.musica) musica.arrancar();
                                                     }
                                                 }
                                             }
@@ -3901,10 +4098,11 @@ const EST = (() => {
                                                 document.getElementById('gameOver2Indicator').style.display = 'none';
                                                 for (const k in barraCache) delete barraCache[k];
 
+                                                efectosD[0] = []; efectosD[1] = []; soltada = false;
+                                                ajustarLienzos();
                                                 update();
-                                                if (!isMusicPlaying) {
-                                                    startMusic();
-                                                }
+                                                musica.nueva();
+                                                if (EST.audio.musica) musica.arrancar();
                                             }
                                             
         function gameOver(player = 1) {
@@ -3919,8 +4117,8 @@ const EST = (() => {
 
             // En individual termina ya; en dobles, cuando han perdido los dos
             if (!isDoublesMode || (isGameOver && isGameOver2)) {
-                stopMusic();
-                playGameOverSound();
+                musica.parar();
+                sonar('fin', 1);
                 mostrarFin();
             }
         }
@@ -3935,7 +4133,7 @@ const EST = (() => {
             if (enRed() && desdeRed !== true) enlace.enviar({ tipo: 'pausa', on: true, partida: red.partida });
             isPaused = true;
             releaseAllButtons();
-            if (melodyTimeout) { clearTimeout(melodyTimeout); melodyTimeout = null; }
+            musica.parar();
             if (gameLoopId) { cancelAnimationFrame(gameLoopId); gameLoopId = null; }
             EST.abrir('capaPausa');
         }
@@ -3948,7 +4146,7 @@ const EST = (() => {
             // Sin esto el primer delta valdría todo el tiempo en pausa
             lastTime = 0;
             if (EST.audio.musica) {
-                if (isMusicPlaying) playMelodyNote(); else startMusic();
+                musica.arrancar();
             }
             if (!gameLoopId) gameLoopId = requestAnimationFrame(update);
         }
@@ -3959,7 +4157,7 @@ const EST = (() => {
             enPartida = false;
             isPaused = false;
             releaseAllButtons();
-            stopMusic();
+            musica.parar();
             if (gameLoopId) { cancelAnimationFrame(gameLoopId); gameLoopId = null; }
             ['capaFin', 'capaPausa'].forEach(EST.cerrar);
             updateDoublesAvailability();
@@ -4241,7 +4439,7 @@ const EST = (() => {
                 fila[hueco] = 0;
                 board.push(fila);
             }
-            if (n) pintarAvisoBasura();
+            if (n) { pintarAvisoBasura(); sonar('basura', 1, { n }); }
             return true;
         }
 
@@ -4261,14 +4459,14 @@ const EST = (() => {
         const rivalCtx = document.getElementById('rivalCanvas').getContext('2d');
         function pintarRival() {
             const c = rivalCtx, t = 6;
-            c.fillStyle = '#000000';
+            c.fillStyle = '#171330';
             c.fillRect(0, 0, 60, 120);
             const celdas = red && red.suyo;
             if (!celdas) return;
             for (let i = 0; i < 200; i++) {
                 const k = celdas.charCodeAt(i) - 48;
                 if (k < 1 || k > PALETA.length) continue;
-                c.fillStyle = PALETA[k - 1];
+                c.fillStyle = PIEL[PALETA[k - 1]][0];
                 c.fillRect((i % COLS) * t, Math.floor(i / COLS) * t, t - 1, t - 1);
             }
         }
@@ -4279,8 +4477,8 @@ const EST = (() => {
             document.getElementById('gameOver1Indicator').style.display = 'block';
             enlace.enviar({ tipo: 'pierdo', partida: red.partida, puntos: score });
             if (red.resultado !== 'empate') red.resultado = 'pierdo';
-            stopMusic();
-            playGameOverSound();
+            musica.parar();
+            sonar('fin', 1);
             mostrarFin();
         }
 
@@ -4341,7 +4539,7 @@ const EST = (() => {
                 red.resultado = 'gano';
                 isGameOver = true;   // para el bucle
                 releaseAllButtons();
-                stopMusic();
+                musica.parar(); sonar('gana', 1);
                 mostrarFin();
             }
         }
@@ -4438,7 +4636,7 @@ const EST = (() => {
         }
 
         // Solo para las pruebas
-        window.__tetris = { red: () => red, estado: () => ({ board, score, lines, level, isGameOver, isPaused, enPartida, finMostrado, currentPiece, nextPiece }) };
+        window.__tetris = { sonados: suena.sonados, cancion: () => musica.cancion(), voces: Orquesta.voces, FX, res: () => RES, dibujos: () => dibujos.cuantos(), red: () => red, estado: () => ({ board, score, lines, level, isGameOver, isPaused, enPartida, finMostrado, currentPiece, nextPiece }) };
     </script>
 
 </body>
