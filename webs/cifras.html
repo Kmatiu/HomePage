@@ -3138,7 +3138,9 @@ const Enlace = (() => {
          alCerrar() {}                     // se acabó la sala
      });
      sala.crear();  sala.unirme(codigo);  sala.enviar({...});  sala.enviarA(k, {...});
-     sala.enviarRapido({...});  sala.abrir();  sala.salir();
+     (enviarA: quien creó, a uno solo; los demás, solo a él, con k = 0)
+     sala.enviarRapido({...});   // con rapidoSoloAlCentro: true, lo de los demás no se reenvía
+      sala.abrir();  sala.salir();
      La revancha: sala.pedirOtra() en cada móvil; cuando la piden todos los que
      están, empieza sola. alPiden({ mia, faltan, quien }) avisa de cada petición.
      Para todos los juegos: Sala.campoNombre(input) recuerda el nombre de uno a otro,
@@ -3264,7 +3266,7 @@ body.sala-avisa #pJuego, body.sala-avisa .capa.activa { padding-bottom: calc(env
                     asientos[k] = { nombre: sinRepetir('', k), estado: 'aqui' }; ocupar(false); cambio(); abrir();
                 },
                 alMensaje(m) { delOtro(mio(), m); },
-                alRapido(d) { const k = mio(); llama('alRapido', k, d); enlaces.forEach((x, j) => { if (x && j !== k && x.conectado) x.enviarRapido({ de: k, d }); }); },
+                alRapido(d) { const k = mio(); llama('alRapido', k, d); if (!op.rapidoSoloAlCentro) enlaces.forEach((x, j) => { if (x && j !== k && x.conectado) x.enviarRapido({ de: k, d }); }); },
                 /* sin alAbandonar: la capa de corte del enlace taparía la partida de los demás */
                 alCorte(motivo) { const k = mio(); if (!viva || !asientos[k]) return; asientos[k].estado = motivo === 'adios' ? 'ido' : 'cortado'; if (motivo === 'adios') enlaces[k] = null; cambio(); },
                 alCancelar() { const k = mio(); ocupar(false); if (!asientos[k] || asientos[k].estado === 'ido') enlaces[k] = null; if (presentes().length < 2 && !empezada && asientos.length < 2) { salir(); llama('alCerrar'); } else pintar(); }
@@ -3286,6 +3288,7 @@ body.sala-avisa #pJuego, body.sala-avisa .capa.activa { padding-bottom: calc(env
             if (!viva || !m || typeof m !== 'object') return;
             if (m.s === 'nombre') { if (asientos[k]) { asientos[k].nombre = sinRepetir(m.n, k); cambio(); } return; }
             if (m.s === 'otra') { if (!piden.has(k)) { piden.add(k); avisaOtra(k); mirarOtra(k); } return; }
+            if (m.s === 'p') { llama('alMensaje', k, m.d); return; }      // solo para quien creó la partida
             if (m.s === 'd') { for (let j = 1; j < enlaces.length; j++) if (j !== k && enlaces[j] && asientos[j] && asientos[j].estado !== 'ido') enlaces[j].enviar({ s: 'd', de: k, d: m.d }); llama('alMensaje', k, m.d); }
         }
 
@@ -3313,7 +3316,7 @@ body.sala-avisa #pJuego, body.sala-avisa .capa.activa { padding-bottom: calc(env
         /* ---------- todos ---------- */
         function arranca() { piden.clear(); cerrarCapa(); if (asientos.length > 2) try { EST.olvidarOtro(); } catch (e) {} llama('alEmpezar', { yo, nombres: nombres() }); }
         function enviar(d) { if (!viva) return; if (anf) { for (let k = 1; k < enlaces.length; k++) if (enlaces[k] && asientos[k] && asientos[k].estado !== 'ido') enlaces[k].enviar({ s: 'd', de: 0, d }); } else if (enlaces[0]) enlaces[0].enviar({ s: 'd', d }); }
-        function enviarA(k, d) { if (anf && enlaces[k]) enlaces[k].enviar({ s: 'd', de: 0, d }); }
+        function enviarA(k, d) { if (!viva) return; if (anf) { if (enlaces[k]) enlaces[k].enviar({ s: 'd', de: 0, d }); } else if (k === 0 && enlaces[0]) enlaces[0].enviar({ s: 'p', d }); }
         function enviarRapido(d) { if (anf) enlaces.forEach(e => { if (e && e.conectado) e.enviarRapido({ de: 0, d }); }); else if (enlaces[0]) enlaces[0].enviarRapido(d); }
         function salir() { viva = false; enlaces.forEach(e => { if (e) e.cerrar(); }); enlaces = []; asientos = []; yo = -1; anf = empezada = ocupado = false; sitios.clear(); piden.clear(); cerrarCapa(); }
         return {
