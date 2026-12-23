@@ -685,8 +685,14 @@ body {
             <legend>JUGADORES</legend>
             <div class="opciones iguales" id="grpJugadores">
                 <button class="opcion" type="button" data-v="1" aria-pressed="true">CONTRA LA MÁQUINA<span class="sub" id="subUno">tú solo</span></button>
-                <button class="opcion" type="button" data-v="red" aria-pressed="false">OTRO MÓVIL<span class="sub" id="subRed">cada uno ve sus cartas · con wifi</span></button>
+                <button class="opcion" type="button" data-v="red" aria-pressed="false">VARIOS MÓVILES<span class="sub" id="subRed">cada uno ve sus cartas · con wifi</span></button>
             </div>
+        </fieldset>
+
+        <fieldset class="est-grupo" id="fsNombreRed" style="display:none;">
+            <legend>TU NOMBRE</legend>
+            <input type="text" class="est-campo" id="nombreRed" maxlength="15" autocomplete="off" placeholder="Tu nombre">
+            <p class="est-nota">Siendo dos, jugáis uno contra otro o de compañeros, según lo que marque arriba quien crea la partida. Tres o cuatro, por parejas: el primero que entra va con quien la crea. Donde falte alguien, juega la máquina.</p>
         </fieldset>
 
         <p class="invitacion" id="invitacion" style="display:none;">Te han invitado a una partida: pulsa <b>UNIRME</b>.</p>
@@ -770,6 +776,8 @@ body {
         <div class="fila-btns">
             <button class="principal" id="btnRestart" type="button">OTRA PARTIDA</button>
             <button class="secundario" id="btnMenu" type="button">← MENÚ</button>
+            <button class="secundario" id="btnSala" type="button" style="display:none;">👥 LA SALA</button>
+            <button class="secundario" id="btnParejas" type="button" style="display:none;flex-basis:100%;"></button>
         </div>
     </div>
 </div>
@@ -2977,6 +2985,221 @@ const Enlace = (() => {
        leer su código sin depender de cómo guarde cada juego el suyo. */
     let ultimo = null;
     return { crear, codigoEnURL, get _ultimo() { return ultimo; } };
+})();
+
+/* ---- enlace/sala.js ---- */
+/* ==========================================================
+   SALA · de dos a cuatro móviles en la misma partida
+   En estrella: quien crea la partida (el asiento 0) abre un Enlace con cada
+   uno de los otros y reenvía lo que dice cada cual a los demás. El Enlace no
+   se ha tocado: aquí hay uno por móvil. Los juegos de dos siguen usándolo
+   directamente.
+
+   Decidido con el usuario (23-12): si a alguien se le corta, la partida
+   sigue y su sitio le espera. Si se va quien la creó, se acaba.
+
+   Uso:
+     const sala = Sala.crear({
+         juego: 'quiz', max: 4,
+         nombre: () => 'Ana',              // el de este móvil
+         alEmpezar({ yo, nombres }) {},    // en todos, al pulsar EMPEZAR
+         alMensaje(de, datos) {},          // de: asiento de quien lo dice
+         alRapido(de, datos) {},           // opcional
+         alCambio() {},                    // alguien se corta, vuelve o se va
+         alVolver(asiento) {},             // solo quien creó: ponerlo al día
+         alCorte() {},                     // solo los demás: sin conexión
+         alOcupado(si) {},                 // quien creó está reconectando a otro
+         alCerrar() {}                     // se acabó la sala
+     });
+     sala.crear();  sala.unirme(codigo);  sala.enviar({...});  sala.enviarA(k, {...});
+     (enviarA: quien creó, a uno solo; los demás, solo a él, con k = 0)
+     sala.enviarRapido({...});   // con rapidoSoloAlCentro: true, lo de los demás no se reenvía
+      sala.abrir();  sala.salir();
+     La revancha: sala.pedirOtra() en cada móvil; cuando la piden todos los que
+     están, empieza sola. alPiden({ mia, faltan, quien }) avisa de cada petición.
+     Para todos los juegos: Sala.campoNombre(input) recuerda el nombre de uno a otro,
+     y Sala.clasificacion(ol, [{ nombre, yo, puesto, texto }]) pinta el final.
+     Con el aviso de corte a la vista, el body lleva la clase sala-avisa.
+     sala.yo  sala.anfitrion  sala.asientos  sala.presentes()  sala.empezada
+   ========================================================== */
+const Sala = (() => {
+    const LARGO_NOMBRE = 15;
+    let conEstilos = false;
+    function estilos() {
+        if (conEstilos) return; conEstilos = true;
+        const e = document.createElement('style');
+        e.textContent = `
+.sala-capa { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+    background: rgba(var(--c-8-6-26, 8, 6, 26), 0.94); color: var(--texto, var(--c-f2f2f7, #f2f2f7)); font-family: var(--fuente, system-ui, sans-serif); }
+/* un display de clase gana al atributo hidden: ya se pagó en el enlace */
+.sala-capa[hidden], .sala-capa [hidden], .sala-aviso[hidden] { display: none !important; }
+.sala-caja { width: 100%; max-width: 400px; max-height: 100%; overflow-y: auto; text-align: center; border: 2px solid var(--borde, rgba(var(--c-255-255-255, 255, 255, 255), 0.16)); border-radius: 16px; background: var(--c-15113a, #15113a); padding: 14px; }
+.sala-caja h2 { margin: 0 0 4px; font-size: 1.1rem; letter-spacing: 1px; outline: none; overflow-wrap: anywhere; }
+.sala-caja ol { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.sala-caja li { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border: 2px solid var(--borde, rgba(var(--c-255-255-255, 255, 255, 255), 0.16)); border-radius: 12px; text-align: left; font-size: 0.95rem; }
+.sala-caja li b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sala-caja li span { font-size: 0.72rem; color: var(--apagado, var(--c-a9a7c0, #a9a7c0)); }
+.sala-caja li i { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: var(--sala-color); }
+.sala-caja li.libre { border-style: dashed; color: var(--apagado, var(--c-a9a7c0, #a9a7c0)); }
+.sala-caja li.libre i { background: transparent; border: 2px dashed currentColor; box-sizing: border-box; }
+.sala-caja p { margin: 6px 0; font-size: 0.8rem; line-height: 1.45; color: var(--apagado, var(--c-a9a7c0, #a9a7c0)); }
+.sala-caja button, .sala-aviso button { padding: 12px 10px; min-height: 48px; border: 2px solid var(--borde, rgba(var(--c-255-255-255, 255, 255, 255), 0.16)); border-radius: 12px; background: transparent; color: inherit; font: inherit; font-size: 0.85rem; font-weight: bold; cursor: pointer; touch-action: manipulation; }
+.sala-caja button { width: 100%; margin-top: 8px; }
+.sala-caja button.sala-si, .sala-aviso button.sala-si { border-color: var(--acento, var(--c-00ffc8, #00ffc8)); color: var(--acento, var(--c-00ffc8, #00ffc8)); background: rgba(var(--c-0-255-200, 0, 255, 200), 0.12); }
+.sala-aviso { position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); z-index: 1050; display: flex; align-items: center; gap: 8px; max-width: 480px; margin: 0 auto; padding: 8px 8px 8px 14px; border: 2px solid var(--amarillo, #ffd23f); border-radius: 14px; background: var(--c-15113a, #15113a); color: var(--texto, var(--c-f2f2f7, #f2f2f7)); font-family: var(--fuente, system-ui, sans-serif); font-size: 0.8rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
+.sala-aviso span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sala-aviso button { min-height: 44px; padding: 8px 10px; font-size: 0.72rem; }
+/* El aviso de corte no tapa el juego: la partida encoge (y se vuelve a medir, ver pintar) */
+body.sala-avisa #pJuego, body.sala-avisa .capa.activa { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 82px) !important; box-sizing: border-box; }
+.sala-clasif { list-style: none; margin: 10px 0; padding: 0; }
+.sala-clasif[hidden] { display: none; }
+.sala-clasif li { display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-bottom: 1px dashed var(--borde, rgba(127, 127, 127, 0.4)); font-size: 0.88rem; text-align: left; }
+.sala-clasif li.yo { color: var(--acento); font-weight: bold; }
+.sala-clasif i { font-style: normal; flex: 0 0 1.6em; }
+.sala-clasif span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sala-clasif b { text-align: right; font-size: 0.8rem; }
+`;
+        document.head.appendChild(e);
+    }
+    const COLORES = ['#4aa8ff', '#ffb13d', '#5fd38a', '#e58cff'];
+    const limpio = (t) => String(t == null ? '' : t).trim().slice(0, LARGO_NOMBRE);
+
+    /* El nombre se escribe una vez y vale en todos los juegos de varios móviles */
+    const CLAVE_NOMBRE = 'sala.nombre';
+    function campoNombre(el) {
+        try { const v = localStorage.getItem(CLAVE_NOMBRE); if (v && !el.value) el.value = v.slice(0, LARGO_NOMBRE); } catch (e) {}
+        el.addEventListener('change', () => { try { localStorage.setItem(CLAVE_NOMBRE, limpio(el.value)); } catch (e) {} });
+    }
+    function clasificacion(ol, filas) {
+        estilos(); ol.className = 'sala-clasif'; ol.hidden = !filas.length; ol.textContent = '';
+        filas.forEach(f => { const li = document.createElement('li'), m = document.createElement('i'), n = document.createElement('span'), b = document.createElement('b'); if (f.yo) li.className = 'yo'; m.textContent = f.puesto == null ? '⏳' : ['🥇', '🥈', '🥉', '4.º'][f.puesto]; n.textContent = f.nombre + (f.yo ? ' (tú)' : ''); b.textContent = f.texto; li.append(m, n, b); ol.appendChild(li); });
+    }
+    const lista = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1]);
+
+    function crear(op) {
+        const max = Math.min(4, op.max || 4);
+        /* asientos: { nombre, estado } — 'aqui' | 'cortado' | 'ido'. Quien se corta
+           conserva el suyo; quien se va lo deja libre para la partida siguiente */
+        let asientos = [], enlaces = [], yo = -1, anf = false, empezada = false, viva = false, capa = null, aviso = null, ocupado = false, abierta = false; const piden = new Set();
+        const llama = (n, ...a) => { if (op[n]) op[n](...a); };
+        const presentes = () => asientos.map((a, k) => (a && a.estado === 'aqui' ? k : -1)).filter(k => k >= 0);
+        const nombres = () => asientos.map(a => (a ? a.nombre : ''));
+
+        /* ---------- la pantalla ---------- */
+        function montar() {
+            if (capa) return; estilos();
+            capa = document.createElement('div'); capa.className = 'sala-capa'; capa.hidden = true; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-modal', 'true'); capa.setAttribute('aria-labelledby', 'sala-titulo');
+            capa.innerHTML = '<div class="sala-caja"><h2 id="sala-titulo" tabindex="-1"></h2><p data-s="nota" aria-live="polite"></p><ol></ol><button type="button" class="sala-si" data-s="empezar"></button><button type="button" data-s="otro">➕ AÑADIR A OTRO</button><button type="button" data-s="salir">SALIR</button></div>';
+            document.body.appendChild(capa);
+            const b = (s) => capa.querySelector('[data-s="' + s + '"]');
+            b('empezar').addEventListener('click', empezar); b('otro').addEventListener('click', anadir); b('salir').addEventListener('click', () => { salir(); llama('alCerrar'); });
+            aviso = document.createElement('div'); aviso.className = 'sala-aviso'; aviso.hidden = true; aviso.setAttribute('role', 'status');
+            aviso.innerHTML = '<span></span><button type="button" class="sala-si">VOLVER A CONECTAR</button>'; document.body.appendChild(aviso);
+            aviso.querySelector('button').addEventListener('click', () => { const k = asientos.findIndex(a => a && a.estado === 'cortado'); if (k > 0) reconectar(k); });
+        }
+        function pintar() {
+            if (!capa) return;
+            const q = (s) => capa.querySelector(s), cuantos = presentes().length, ol = q('ol'); ol.textContent = '';
+            q('h2').textContent = anf ? 'TU PARTIDA' : 'PARTIDA DE ' + (asientos[0] ? asientos[0].nombre.toUpperCase() : '…');
+            for (let k = 0; k < max; k++) {
+                const a = asientos[k], hay = a && a.estado !== 'ido'; if (!hay && !anf) continue;
+                const li = document.createElement('li'), i = document.createElement('i'), n = document.createElement('b'), s = document.createElement('span');
+                li.style.setProperty('--sala-color', COLORES[k]); if (!hay) li.className = 'libre';
+                n.textContent = hay ? a.nombre : 'Libre'; s.textContent = !hay ? '' : k === yo ? 'TÚ' : a.estado === 'cortado' ? '📡 cortado' : 'listo'; li.append(i, n, s); ol.appendChild(li);
+            }
+            q('[data-s="empezar"]').hidden = !anf || cuantos < 2; q('[data-s="empezar"]').textContent = '▶ EMPEZAR CON ' + cuantos;
+            q('[data-s="otro"]').hidden = !anf || hueco() < 0;
+            q('[data-s="nota"]').textContent = anf ? (cuantos < 2 ? 'Todavía no hay nadie más.' : hueco() < 0 ? 'Estáis todos.' : 'Podéis ser hasta ' + max + '. Se entra de uno en uno.') : 'Esperando a que empiece ' + (asientos[0] ? asientos[0].nombre : '') + '…';
+            const c = asientos.find(a => a && a.estado === 'cortado'); aviso.hidden = !(anf && c && !abierta && !ocupado); const v = !aviso.hidden; if (document.body.classList.contains('sala-avisa') !== v) { document.body.classList.toggle('sala-avisa', v); window.dispatchEvent(new Event('resize')); }
+            if (c) aviso.querySelector('span').textContent = '📡 A ' + c.nombre + ' se le ha cortado';
+        }
+        function abrir() { montar(); abierta = true; capa.hidden = false; pintar(); capa.querySelector('h2').focus(); }
+        function cerrarCapa() { abierta = false; if (capa) capa.hidden = true; pintar(); }
+
+        /* ---------- quien crea ---------- */
+        function hueco() { for (let k = 1; k < max; k++) if (!asientos[k] || asientos[k].estado === 'ido') return k; return -1; }
+        function sinRepetir(n, k) { n = limpio(n) || 'Jugador ' + (k + 1); const otros = asientos.filter((a, j) => a && j !== k && a.estado !== 'ido').map(a => a.nombre.toLowerCase()); if (!otros.includes(n.toLowerCase())) return n; for (let v = 2; ; v++) { const m = n.slice(0, LARGO_NOMBRE - 4) + ' (' + v + ')'; if (!otros.includes(m.toLowerCase())) return m; } }
+        const reparte = () => { for (let k = 1; k < enlaces.length; k++) if (enlaces[k] && asientos[k] && asientos[k].estado !== 'ido') enlaces[k].enviar({ s: 'lista', yo: k, max, a: asientos.map(a => (a ? [a.nombre, a.estado] : null)) }); };
+        function cambio() { reparte(); pintar(); llama('alCambio'); mirarOtra(); }
+        /* ---------- la revancha ---------- */
+        function mirarOtra(quien) { if (!piden.size) return; const p = presentes(); llama('alPiden', { mia: piden.has(yo), faltan: p.filter(k => !piden.has(k)).map(k => asientos[k].nombre), quien: quien == null || quien === yo ? null : asientos[quien].nombre }); if (anf && p.length > 1 && p.every(k => piden.has(k))) empezar(); }
+        function pedirOtra() { if (!viva || piden.has(yo)) return; piden.add(yo); if (anf) avisaOtra(0); else enlaces[0].enviar({ s: 'otra' }); mirarOtra(yo); }
+        const avisaOtra = (k) => { for (let j = 1; j < enlaces.length; j++) if (j !== k && enlaces[j] && asientos[j] && asientos[j].estado !== 'ido') enlaces[j].enviar({ s: 'otra', de: k }); };
+        function ocupar(si) { if (ocupado === si) return; ocupado = si; pintar(); if (empezada) llama('alOcupado', si); }
+        /* El asiento de un enlace se mira cada vez: al empezar otra partida se quitan
+           los sitios de quienes se fueron y los demás se corren */
+        const sitios = new Map();
+        function abrirEnlace(k0) {
+            const mio = () => sitios.get(e);
+            const e = Enlace.crear({
+                juego: op.juego + '.sala', rival: 'el otro',
+                alConectar(info) {
+                    const k = mio(), antes = asientos[k];
+                    if (antes && antes.estado !== 'ido') { antes.estado = 'aqui'; cambio(); if (empezada) { enlaces[k].enviar({ s: 'empezar', yo: k, n: nombres(), vuelve: true }); llama('alVolver', k); } ocupar(false); return; }
+                    asientos[k] = { nombre: sinRepetir('', k), estado: 'aqui' }; ocupar(false); cambio(); abrir();
+                },
+                alMensaje(m) { delOtro(mio(), m); },
+                alRapido(d) { const k = mio(); llama('alRapido', k, d); if (!op.rapidoSoloAlCentro) enlaces.forEach((x, j) => { if (x && j !== k && x.conectado) x.enviarRapido({ de: k, d }); }); },
+                /* sin alAbandonar: la capa de corte del enlace taparía la partida de los demás */
+                alCorte(motivo) { const k = mio(); if (!viva || !asientos[k]) return; asientos[k].estado = motivo === 'adios' ? 'ido' : 'cortado'; if (motivo === 'adios') enlaces[k] = null; cambio(); },
+                alCancelar() { const k = mio(); ocupar(false); if (!asientos[k] || asientos[k].estado === 'ido') enlaces[k] = null; if (presentes().length < 2 && !empezada && asientos.length < 2) { salir(); llama('alCerrar'); } else pintar(); }
+            });
+            enlaces[k0] = e; sitios.set(e, k0); return e;
+        }
+        function crearSala() { salir(); montar(); viva = anf = true; yo = 0; asientos = [{ nombre: limpio(op.nombre()) || 'Jugador 1', estado: 'aqui' }]; abrirEnlace(1).anfitrion(); }
+        function anadir() { const k = hueco(); if (!anf || k < 0) return; abrirEnlace(k).anfitrion(); }
+        function reconectar(k) { if (!enlaces[k]) return; ocupar(true); enlaces[k].reconectar(); }
+        function empezar() {
+            if (!anf || presentes().length < 2) return;
+            /* los sitios vacíos se quitan: los asientos van seguidos. A quien está cortado
+               se le guarda el suyo */
+            const queda = asientos.map((a, k) => k).filter(k => asientos[k] && asientos[k].estado !== 'ido');
+            if (queda.length !== asientos.length) { const e = queda.map(k => enlaces[k]), a = queda.map(k => asientos[k]); asientos = a; enlaces = e; e.forEach((x, k) => { if (x) sitios.set(x, k); }); }
+            empezada = true; reparte(); for (let k = 1; k < asientos.length; k++) enlaces[k].enviar({ s: 'empezar', yo: k, n: nombres() }); arranca();
+        }
+        function delOtro(k, m) {
+            if (!viva || !m || typeof m !== 'object') return;
+            if (m.s === 'nombre') { if (asientos[k]) { asientos[k].nombre = sinRepetir(m.n, k); cambio(); } return; }
+            if (m.s === 'otra') { if (!piden.has(k)) { piden.add(k); avisaOtra(k); mirarOtra(k); } return; }
+            if (m.s === 'p') { llama('alMensaje', k, m.d); return; }      // solo para quien creó la partida
+            if (m.s === 'd') { for (let j = 1; j < enlaces.length; j++) if (j !== k && enlaces[j] && asientos[j] && asientos[j].estado !== 'ido') enlaces[j].enviar({ s: 'd', de: k, d: m.d }); llama('alMensaje', k, m.d); }
+        }
+
+        /* ---------- los demás ---------- */
+        function unirme(codigo) {
+            salir(); montar(); viva = true; anf = false;
+            const e = Enlace.crear({
+                juego: op.juego + '.sala', rival: 'quien creó la partida',
+                alConectar(info) { if (info.nueva) e.enviar({ s: 'nombre', n: limpio(op.nombre()) }); },
+                alMensaje(m) {
+                    if (!viva || !m || typeof m !== 'object') return;
+                    if (m.s === 'lista' && Array.isArray(m.a)) { yo = m.yo | 0; asientos = m.a.slice(0, 4).map(a => (Array.isArray(a) ? { nombre: limpio(a[0]) || '—', estado: ['aqui', 'cortado', 'ido'].includes(a[1]) ? a[1] : 'aqui' } : null)); if (!empezada && !abierta) abrir(); else pintar(); llama('alCambio'); mirarOtra(); return; }
+                    if (m.s === 'otra') { const k = m.de | 0; if (asientos[k]) { piden.add(k); mirarOtra(k); } return; }
+                    if (m.s === 'empezar' && Array.isArray(m.n)) { yo = m.yo | 0; if (m.vuelve && empezada) return; empezada = true; arranca(); return; }
+                    if (m.s === 'd') { const k = m.de | 0; if (k >= 0 && k < asientos.length && k !== yo) llama('alMensaje', k, m.d); }
+                },
+                alRapido(m) { if (m && typeof m === 'object') llama('alRapido', m.de | 0, m.d); },
+                alCorte() { cerrarCapa(); llama('alCorte'); },
+                alCancelar() { if (yo < 0) { salir(); llama('alCerrar'); } },
+                alAbandonar() { enlaces = []; salir(); llama('alCerrar'); }
+            });
+            enlaces[0] = e; e.invitado(codigo);
+        }
+
+        /* ---------- todos ---------- */
+        function arranca() { piden.clear(); cerrarCapa(); if (asientos.length > 2) try { EST.olvidarOtro(); } catch (e) {} llama('alEmpezar', { yo, nombres: nombres() }); }
+        function enviar(d) { if (!viva) return; if (anf) { for (let k = 1; k < enlaces.length; k++) if (enlaces[k] && asientos[k] && asientos[k].estado !== 'ido') enlaces[k].enviar({ s: 'd', de: 0, d }); } else if (enlaces[0]) enlaces[0].enviar({ s: 'd', d }); }
+        function enviarA(k, d) { if (!viva) return; if (anf) { if (enlaces[k]) enlaces[k].enviar({ s: 'd', de: 0, d }); } else if (k === 0 && enlaces[0]) enlaces[0].enviar({ s: 'p', d }); }
+        function enviarRapido(d) { if (anf) enlaces.forEach(e => { if (e && e.conectado) e.enviarRapido({ de: 0, d }); }); else if (enlaces[0]) enlaces[0].enviarRapido(d); }
+        function salir() { viva = false; enlaces.forEach(e => { if (e) e.cerrar(); }); enlaces = []; asientos = []; yo = -1; anf = empezada = ocupado = false; sitios.clear(); piden.clear(); cerrarCapa(); }
+        return {
+            crear: crearSala, unirme, empezar, enviar, enviarA, enviarRapido, abrir, salir, presentes, reconectar, pedirOtra,
+            get yo() { return yo; }, get anfitrion() { return anf; }, get asientos() { return asientos.map(a => (a ? { nombre: a.nombre, estado: a.estado } : null)); }, get viva() { return viva; }, get empezada() { return empezada; }, get llena() { return hueco() < 0; },
+            _enlaces: () => enlaces
+        };
+    }
+    return { crear, COLORES, campoNombre, clasificacion, lista };
 })();</script>
 <script>
 /* ==========================================================
@@ -3642,7 +3865,7 @@ let gameState = 'menu';            // menu | playing | paused | fin
 let P = null;                      // partida: ver nuevaPartida
 let V = null;                      // última vista del jugador de este móvil
 let YO = 0;                        // asiento de este móvil
-let red = null;                    // { papel, asientoOtro, ... } o null
+let red = null;                    // { yo, nombres, sitios } o null: ver VARIOS MÓVILES
 let L = null;                      // medidas de la mesa (medir)
 const reducido = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -4250,9 +4473,12 @@ const T = () => {
 const rel = (j) => (j - YO + P.n) % P.n;
 function nombreAsiento(j) {
     if (j === YO) return 'Tú';
-    if (P.n === 2) return P.asientos[j].tipo === 'red' ? 'Tu rival' : 'Máquina';
-    if (rel(j) === 2) return P.asientos[j].tipo === 'red' ? 'Tu compañero' : 'Compañero';
-    return P.asientos[j].tipo === 'red' ? 'Rival' : (rel(j) === 1 ? 'Rival derecha' : 'Rival izquierda');
+    const as = P.asientos[j];
+    /* Con varios móviles, su nombre; 🤝 el compañero, 🤖 si se ha cortado y juega la máquina por él */
+    if (as.tipo === 'red' && as.nombre) return (P.n === 4 && rel(j) === 2 ? '🤝 ' : '') + (as.fuera ? '🤖 ' : '') + as.nombre;
+    if (P.n === 2) return as.tipo === 'red' ? 'Tu rival' : 'Máquina';
+    if (rel(j) === 2) return as.tipo === 'red' ? 'Tu compañero' : 'Compañero';
+    return as.tipo === 'red' ? 'Rival' : (rel(j) === 1 ? 'Rival derecha' : 'Rival izquierda');
 }
 
 /* ---------- MEDIDAS ----------
@@ -4586,7 +4812,7 @@ async function procesar(ev, v) {
         if (b) b.el.classList.add('gana');
         const mia = Brisca.equipo(P, ev.gana) === Brisca.equipo(P, YO);
         if (mia) { sonido.bazaMia(ev.puntos); if (ev.puntos >= 10) { const q = mesa.getBoundingClientRect(); Fiesta.chispas(q.left + L.cx, q.top + L.cy, '#ffe066', 10 + ev.puntos); } } else sonido.bazaSuya();
-        const quien = ev.gana === YO ? 'Ganas tú' : P.n === 4 && mia ? 'Gana tu compañero' : 'Gana ' + nombreAsiento(ev.gana).toLowerCase();
+        const quien = ev.gana === YO ? 'Ganas tú' : P.n === 4 && mia ? 'Gana ' + (P.asientos[ev.gana].nombre || 'tu compañero') : 'Gana ' + (P.asientos[ev.gana].nombre || nombreAsiento(ev.gana).toLowerCase());
         mostrarAviso(quien + (ev.puntos ? ' · +' + ev.puntos : ' · sin puntos'));
         anunciar(quien + ' la baza' + (ev.puntos ? ', ' + ev.puntos + ' puntos' : ''));
         if (P.tutorial) await tutorial('baza', ev);
@@ -4740,11 +4966,7 @@ function cambiarMia() {
 }
 /* La jugada sale hacia quien lleva el motor: aquí mismo, o el anfitrión */
 function accion(a) {
-    if (red && red.papel === 'invitado') {
-        if (!enlace || !enlace.conectado) { EST.avisar('Esperando al otro móvil…', true); listoParaJugar(); return; }
-        enlace.enviar({ tipo: 'accion', a: a.a, c: a.c });
-        return;
-    }
+    if (red && !sala.anfitrion) { sala.enviarA(0, { tipo: 'accion', a: a.a, c: a.c }); return; }
     aplicarHumano(YO, a);
 }
 
@@ -4757,8 +4979,13 @@ function emitir(ev) {
     /* Lo que roban los demás no se ve (salvo la muestra, que estaba boca arriba) */
     const para = (j) => (ev.t === 'recoge' ? Object.assign({}, ev, { robos: ev.robos.map(r => (r.j === j || r.muestra ? r : { j: r.j, c: -1, muestra: false })) }) : ev);
     encolar(para(YO), B.vista(e, YO));
-    if (red && red.asientoOtro != null && enlace && enlace.conectado) enlace.enviar({ tipo: 'ev', ev: para(red.asientoOtro), v: B.vista(e, red.asientoOtro), g: P.idPartida });
-    if (red && red.asientoOtro != null) red.ultimaVista = { ev: para(red.asientoOtro), v: B.vista(e, red.asientoOtro) };
+    if (!red) return;
+    /* A cada móvil, SU vista. A quien está cortado no se le manda: al volver recibe la última */
+    P.asientos.forEach((as, k) => {
+        if (as.tipo !== 'red') return;
+        as.ultimo = { ev: para(k), v: B.vista(e, k) };
+        if (estaAqui(as.s)) sala.enviarA(as.s, { tipo: 'ev', ev: as.ultimo.ev, v: as.ultimo.v, g: P.idPartida });
+    });
 }
 function aplicarHumano(j, a) {
     const e = P.e;
@@ -4807,12 +5034,16 @@ async function avanzar() {
             }
             if (e.fase === 'fin') { acabarMano(); return; }
             const j = e.turno, as = P.asientos[j];
-            if (as.tipo !== 'ia') return;          // le toca a una persona
+            /* le toca a una persona; si es de un móvil que se ha cortado, juega la máquina por él */
+            const suple = as.tipo === 'red' && !estaAqui(as.s);
+            if (as.tipo !== 'ia' && !suple) return;
+            if (suple && !as.ia) as.ia = IA.crear(P.dif, P.semillaBase + j * 101);
             const t = T();
             await espera(t.piensa[0] + Math.random() * (t.piensa[1] - t.piensa[0]));
             if (g !== generacion) return;
             while (gameState === 'paused' && g === generacion) await espera(150);
             if (g !== generacion || gameState !== 'playing') return;
+            if (as.tipo === 'red' && estaAqui(as.s)) continue;      // ha vuelto justo ahora: juega él
             const d = as.ia.decidir(B.vista(e, j));
             if (d.cambiar && B.puedeCambiar(e, j) >= 0) { const r = B.cambiar(e, j); emitir({ t: 'cambio', j, dio: r.dio, tomo: r.tomo }); await colaVacia(); }
             B.jugar(e, j, d.carta);
@@ -4838,8 +5069,9 @@ function nuevaPartida(op) {
     for (let j = 0; j < n; j++) {
         let tipo = 'ia';
         if (j === YO) tipo = 'yo';
-        else if (red && red.asientoOtro === j) tipo = 'red';
-        P.asientos.push({ tipo, ia: tipo === 'ia' ? IA.crear(dif, P.semillaBase + j * 101) : null });
+        const de = red ? red.sitios.indexOf(j) : -1;      // de qué móvil es el asiento
+        if (tipo === 'ia' && de >= 0) tipo = 'red';
+        P.asientos.push({ tipo, s: de, nombre: de >= 0 ? red.nombres[de] : null, fuera: tipo === 'red' && !estaAqui(de), ia: tipo === 'ia' ? IA.crear(dif, P.semillaBase + j * 101) : null });
     }
     tutorialPaso = 0;
     gameState = 'playing';
@@ -4857,7 +5089,7 @@ function empezarMano() {
     const sale = P.tutorial ? 0 : P.dia ? null : (P.manoN === 0 ? null : (P.e.sale + 1) % n);
     P.e = B.crear({ jugadores: n, semilla: sem, sale });
     P.avisadoTurno = false;
-    if (red && red.papel === 'anfitrion') enlace.enviar({ tipo: 'empezar', modo: P.modo, n, yo: red.asientoOtro, duracion: P.duracion, dif: P.dif, id: P.idPartida });
+    if (red) P.asientos.forEach((as) => { if (as.tipo === 'red' && estaAqui(as.s)) sala.enviarA(as.s, mensajeEmpezar(as.s)); });
     emitir({ t: 'reparto', mano: P.manoN, manosGanadas: P.manosGanadas });
     avanzar();
 }
@@ -4902,7 +5134,11 @@ function mostrarFin(ev, v) {
     const sigue = P.duracion === 3 && !enc;
     $('btnRestart').textContent = sigue ? 'SIGUIENTE MANO ▶' : (P.dia ? 'OTRA VEZ' : 'OTRA PARTIDA');
     $('finRed').style.display = 'none';
-    if (red) { $('finRed').style.display = ''; $('finRed').textContent = sigue ? '' : 'Para la revancha, pulsad los dos OTRA PARTIDA.'; }
+    if (red) { $('finRed').style.display = ''; $('finRed').textContent = sigue ? '' : 'Para la revancha, pulsad todos OTRA PARTIDA.'; }
+    $('btnRestart').disabled = false;
+    $('btnSala').style.display = red && sala.anfitrion && !sigue ? '' : 'none';
+    $('btnParejas').style.display = red && sala.anfitrion && !sigue && sala.presentes().length > 2 ? '' : 'none';
+    pintarParejas();
     if (res === 'gana') sonido.gana(); else if (res === 'empate') sonido.empate(); else sonido.pierde();
     apuntar(res, nos, enc, mgNos > mgEllos);
     if (P.tutorial) $('finDetalle').textContent = 'Así se cuenta: cada uno suma los puntos de sus bazas. Con 61 de 120 se gana. ¡Ya sabes jugar a la brisca!';
@@ -4939,12 +5175,12 @@ function otraPartida() {
     const sigue = P.duracion === 3 && $('btnRestart').textContent.startsWith('SIGUIENTE');
     if (red) {
         if (sigue) {
-            if (red.papel === 'anfitrion') { EST.cerrar('capaFin'); gameState = 'playing'; empezarMano(); }
-            else EST.avisar('Espera a que el otro empiece la siguiente mano');
+            if (sala.anfitrion) { EST.cerrar('capaFin'); gameState = 'playing'; empezarMano(); }
+            else EST.avisar('Espera a que ' + red.nombres[0] + ' empiece la siguiente mano');
             return;
         }
-        pedirOtraRed();
-        return;
+        if (sala.presentes().length > 1) { sala.pedirOtra(); return; }
+        sala.salir(); red = null; nuevaPartida(); return;
     }
     if (sigue) { EST.cerrar('capaFin'); gameState = 'playing'; empezarMano(); return; }
     if (P.dia) { nuevaPartida({ modo: '1v1', dif: 'normal', duracion: 1, dia: P.dia, semilla: semillaDia(P.dia) }); return; }
@@ -4955,14 +5191,15 @@ function otraPartida() {
 function pausar(quien) {
     if (gameState !== 'playing') return;
     gameState = 'paused';
-    $('pausaDetalle').textContent = red ? (quien === 'red' ? 'El otro ha parado la partida.' : 'Partida parada en los dos móviles.') : '';
+    $('pausaDetalle').textContent = red ? (typeof quien === 'number' ? red.nombres[quien] + ' ha parado la partida.' : quien === 'red' ? 'Partida parada.' : 'Partida parada en todos los móviles.') : '';
+    if (red) red.pausaDe = typeof quien === 'number' ? quien : -1;
     EST.abrir('capaPausa');
     musicaFondo.parar();
-    if (red && quien !== 'red' && enlace && enlace.conectado) enlace.enviar({ tipo: 'pausa' });
+    if (red && quien == null) sala.enviar({ tipo: 'pausa' });
 }
 function seguir(quien) {
     if (gameState !== 'paused') return;
-    if (red && quien !== 'red') { if (!enlace || !enlace.conectado) { EST.avisar('Esperando al otro móvil…', true); return; } enlace.enviar({ tipo: 'seguir' }); }
+    if (red && quien == null) sala.enviar({ tipo: 'seguir' });
     gameState = 'playing';
     EST.cerrar('capaPausa');
     if (EST.audio.musica) musicaFondo.arrancar();
@@ -4972,7 +5209,7 @@ function seguir(quien) {
 function volverAlMenu() {
     generacion++;
     cola.length = 0;
-    if (red && enlace) enlace.cerrar();
+    sala.salir();
     red = null;
     gameState = 'menu';
     musicaFondo.parar();
@@ -5049,98 +5286,119 @@ function consejo(que, ev) {
 }
 
 /* ==========================================================
-   CON OTRO MÓVIL
-   El anfitrión lleva el motor y la máquina (en parejas, los dos rivales);
-   al invitado le manda cada suceso con SU vista, y el invitado le manda sus
-   jugadas. A dos, el invitado se sienta enfrente; en parejas, también:
-   enfrente es el compañero.
+   VARIOS MÓVILES (de dos a cuatro, con la sala: enlace/sala.js)
+   Quien crea la partida lleva el motor y la máquina, que ocupa los asientos
+   que falten. A cada móvil le manda cada suceso con SU vista, y a nadie la de
+   otro; los demás le mandan sus jugadas solo a él. Dos móviles: uno contra otro
+   o de compañeros, según lo que tenga marcado. Tres o cuatro: por parejas; el
+   primero que entra es el compañero de quien crea, y al acabar se pueden cambiar.
+   Si a alguien se le corta, juega la máquina por él hasta que vuelva.
+   red: { yo: sitio en la sala, nombres, sitios: [asiento en la mesa de cada móvil], pausaDe }
    ========================================================== */
-let enlace = null, codigoInvitacion = null;
-function usarEnlace() {
-    if (enlace) return enlace;
-    enlace = Enlace.crear({
-        juego: 'brisca', rival: 'el otro móvil',
-        alConectar: alConectarRed, alMensaje: alMensajeRed,
-        alCorte: () => { if (red && gameState === 'playing') pausar('red'); },
-        alAbandonar: () => {
-            if (gameState === 'fin') { EST.avisar('El otro móvil se ha ido'); if (enlace) enlace.cerrar(); red = null; $('finRed').style.display = 'none'; return; }
-            volverAlMenu();
-        }
-    });
-    return enlace;
-}
-function alConectarRed(info) {
-    if (!info.nueva && red) {
-        EST.avisar('Conexión recuperada');
-        // el anfitrión vuelve a mandar la última vista: el invitado se pone al día
-        if (red.papel === 'anfitrion' && red.ultimaVista) enlace.enviar({ tipo: 'ev', ev: { t: 'sync' }, v: red.ultimaVista.v, g: P && P.idPartida });
-        return;
+let codigoInvitacion = null, pareja = 1;      // pareja: qué móvil va con quien crea (0: con la máquina)
+const estaAqui = (s) => sala.presentes().includes(s);
+const sala = Sala.crear({
+    juego: 'brisca', max: 4,
+    nombre: () => $('nombreRed').value,
+    alEmpezar({ yo, nombres }) {
+        red = { yo, nombres, sitios: [], pausaDe: -1 };
+        if (!sala.anfitrion) return;
+        const n = nombres.length, modo = n > 2 ? 'parejas' : ajustes.modo;
+        if (pareja >= n) pareja = 1;
+        red.sitios = repartirSitios(n, modo);
+        nuevaPartida({ modo, dif: ajustes.dif, duracion: ajustes.duracion, yo: 0 });
+    },
+    alMensaje: alMensajeRed,
+    alCambio() {
+        if (!red) return;
+        sala.asientos.forEach((a, k) => { if (a && k < red.nombres.length) red.nombres[k] = a.nombre; });
+        if (!P) return;
+        P.asientos.forEach((as) => { if (as.tipo === 'red') { as.nombre = red.nombres[as.s]; as.fuera = !estaAqui(as.s); } });
+        if (ui) ui.etiquetas.forEach((et, j) => { et.querySelector('.nom').textContent = nombreAsiento(j); });
+        if (!sala.anfitrion) return;
+        if (gameState === 'playing' && sala.presentes().length < 2) { pausar(); return; }
+        // quien paró la partida ya no está: no puede quedarse parada
+        if (gameState === 'paused' && red.pausaDe > 0 && !estaAqui(red.pausaDe) && sala.presentes().length > 1) seguir();
+        if (gameState === 'playing' && P.e) avanzar();
+        if (gameState === 'fin') $('btnParejas').style.display = sala.presentes().length > 2 && !$('btnRestart').textContent.startsWith('SIGUIENTE') ? '' : 'none';
+    },
+    alVolver(k) {
+        if (!red || !P || !P.e) return;
+        const as = P.asientos[red.sitios[k]];
+        if (!as || !as.ultimo) return;
+        sala.enviarA(k, mensajeEmpezar(k));
+        // con la mano acabada, el final; si no, su vista de ahora
+        if (as.ultimo.ev.t === 'fin') sala.enviarA(k, { tipo: 'ev', ev: as.ultimo.ev, v: as.ultimo.v, g: P.idPartida });
+        else sala.enviarA(k, { tipo: 'ev', ev: { t: 'sync' }, v: B.vista(P.e, red.sitios[k]), g: P.idPartida, pausa: gameState === 'paused' });
+    },
+    alCorte: () => { if (gameState === 'playing') pausar('red'); },
+    alOcupado(si) { if (si) pausar(); else seguir(); },
+    alPiden({ mia, faltan, quien }) {
+        if (quien && !mia) EST.avisar(quien + ' quiere la revancha: pulsa OTRA PARTIDA');
+        if (mia) { $('btnRestart').disabled = true; $('btnRestart').textContent = faltan.length === 1 ? 'ESPERANDO A ' + faltan[0].toUpperCase() + '…' : 'ESPERANDO A ' + faltan.length + '…'; }
+    },
+    alCerrar() {
+        if (gameState === 'fin') { EST.avisar('La partida se ha cerrado'); red = null; $('finRed').style.display = 'none'; $('btnSala').style.display = $('btnParejas').style.display = 'none'; $('btnRestart').disabled = false; $('btnRestart').textContent = 'OTRA PARTIDA'; return; }
+        volverAlMenu();
     }
-    red = { papel: enlace.papel, asientoOtro: null, yoOtra: false, elOtra: false, ultimaVista: null };
-    if (red.papel === 'anfitrion') {
-        const n = ajustes.modo === 'parejas' ? 4 : 2;
-        red.asientoOtro = n === 4 ? 2 : 1;
-        nuevaPartida({ modo: ajustes.modo, dif: ajustes.dif, duracion: ajustes.duracion, yo: 0 });
-        EST.avisar(n === 4 ? '¡A jugar! Tu compañero es el otro móvil' : '¡A jugar!');
-    } else EST.avisar('Conectado: espera a que reparta el otro');
+});
+/* Asiento de cada móvil en la mesa: 0 y 2 son pareja, 1 y 3 la otra */
+function repartirSitios(n, modo) {
+    if (n === 2) return modo === 'parejas' ? [0, 2] : [0, 1];
+    const otros = [1, 3], r = [0];
+    for (let k = 1; k < n; k++) r[k] = k === pareja ? 2 : otros.shift();
+    return r;
 }
-function alMensajeRed(m) {
+/* Al acabar, quien creó la partida puede cambiar de compañero para la siguiente
+   (siendo tres, también puede tocarle la máquina) */
+function pintarParejas() {
+    if (!red || !sala.anfitrion || red.nombres.length < 3) return;
+    const n = red.nombres.length, con = pareja ? red.nombres[pareja] : 'la máquina', otros = red.nombres.filter((_, k) => k && k !== pareja);
+    $('btnParejas').textContent = '🔀 LA SIGUIENTE: TÚ Y ' + con.toUpperCase() + ' CONTRA ' + Sala.lista(otros.concat(n === 3 && pareja ? ['la máquina'] : [])).toUpperCase();
+}
+function cambiarParejas() { if (!red) return; const n = red.nombres.length; pareja = (pareja + 1) % n; if (n === 4 && pareja === 0) pareja = 1; pintarParejas(); }
+const mensajeEmpezar = (k) => ({ tipo: 'empezar', modo: P.modo, n: P.n, yo: red.sitios[k], duracion: P.duracion, dif: P.dif, id: P.idPartida, sitios: red.sitios });
+
+function alMensajeRed(de, m) {
     if (!red || !m || typeof m !== 'object') return;
-    if (m.tipo === 'empezar' && red.papel === 'invitado') {
-        const modo = m.modo === 'parejas' ? 'parejas' : '1v1';
-        const yo = modo === 'parejas' ? 2 : 1;
+    const deQuienCrea = de === 0 && red.yo !== 0;
+    if (m.tipo === 'empezar') {
+        const n = m.modo === 'parejas' ? 4 : 2, vale = (j) => Number.isInteger(j) && j >= 0 && j < n;
+        if (!deQuienCrea || !vale(m.yo) || !Array.isArray(m.sitios) || m.sitios.length !== red.nombres.length || !m.sitios.every(vale)) return;
+        red.sitios = m.sitios.slice();
+        cola.length = 0;
         if (!P || P.idPartida !== m.id) {
-            generacion++; cola.length = 0;
-            const n = modo === 'parejas' ? 4 : 2;
-            P = { n, modo, dif: ['facil', 'normal', 'dificil'].includes(m.dif) ? m.dif : 'normal', duracion: m.duracion === 3 ? 3 : 1, dia: null, tutorial: false,
+            generacion++;
+            P = { n, modo: n === 4 ? 'parejas' : '1v1', dif: ['facil', 'normal', 'dificil'].includes(m.dif) ? m.dif : 'normal', duracion: m.duracion === 3 ? 3 : 1, dia: null, tutorial: false,
                 asientos: [], manoN: 0, manosGanadas: [0, 0], e: null, idPartida: m.id, cambios: 0, resultados: [] };
-            YO = yo;
-            for (let j = 0; j < n; j++) P.asientos.push({ tipo: j === yo ? 'yo' : (j === 0 ? 'red' : 'ia'), ia: null });
+            YO = m.yo;
+            for (let j = 0; j < n; j++) { const s = red.sitios.indexOf(j); P.asientos.push({ tipo: j === YO ? 'yo' : s >= 0 ? 'red' : 'ia', s, nombre: s >= 0 ? red.nombres[s] : null, fuera: s >= 0 && !estaAqui(s), ia: null }); }
             gameState = 'playing';
             vestirMesa();
             EST.mostrar('pJuego');
             ['capaFin', 'capaPausa', 'capaAyuda', 'capaEstadisticas', 'capaAjustes'].forEach(EST.cerrar);
             if (EST.audio.musica) musicaFondo.arrancar();
         } else {
-            EST.cerrar('capaFin');
+            ['capaFin', 'capaPausa'].forEach(EST.cerrar);
             gameState = 'playing';
         }
-        red.yoOtra = red.elOtra = false;
         return;
     }
-    if (m.tipo === 'ev' && red.papel === 'invitado') {
-        if (!P || m.g !== P.idPartida || !m.v || !m.ev) return;
-        if (m.ev.t === 'sync') { V = m.v; rehacer(); listoParaJugar(); return; }
+    if (m.tipo === 'ev') {
+        if (!deQuienCrea || !P || m.g !== P.idPartida || !m.v || !m.ev) return;
+        if (m.ev.t === 'sync') { cola.length = 0; V = m.v; rehacer(); if (m.pausa) pausar('red'); else listoParaJugar(); return; }
         encolar(m.ev, m.v);
         return;
     }
-    if (m.tipo === 'accion' && red.papel === 'anfitrion') {
-        if (!P || !P.e) return;
-        const a = { a: m.a === 'cambiar' ? 'cambiar' : 'jugar', c: +m.c };
-        if (!aplicarHumano(red.asientoOtro, a)) {
-            // jugada que no vale (llegó tarde o repetida): se le vuelve a mandar su vista
-            enlace.enviar({ tipo: 'ev', ev: { t: 'sync' }, v: B.vista(P.e, red.asientoOtro), g: P.idPartida });
-        }
+    if (m.tipo === 'accion') {
+        if (!sala.anfitrion || !P || !P.e || !Number.isInteger(red.sitios[de])) return;
+        const j = red.sitios[de], a = { a: m.a === 'cambiar' ? 'cambiar' : 'jugar', c: +m.c };
+        // jugada que no vale (llegó tarde o repetida): se le vuelve a mandar su vista
+        if (gameState !== 'playing' || !aplicarHumano(j, a)) sala.enviarA(de, { tipo: 'ev', ev: { t: 'sync' }, v: B.vista(P.e, j), g: P.idPartida, pausa: gameState === 'paused' });
         return;
     }
-    if (m.tipo === 'pausa') pausar('red');
+    if (m.tipo === 'pausa') pausar(de);
     else if (m.tipo === 'seguir') seguir('red');
-    else if (m.tipo === 'otra') {
-        red.elOtra = true;
-        if (red.papel === 'anfitrion' && red.yoOtra) revanchaRed();
-        else if (!red.yoOtra) EST.avisar('El otro quiere la revancha: pulsa OTRA PARTIDA');
-    }
-}
-function pedirOtraRed() {
-    if (!enlace || !enlace.conectado) { red = null; nuevaPartida(); return; }
-    red.yoOtra = true;
-    enlace.enviar({ tipo: 'otra' });
-    if (red.papel === 'anfitrion' && red.elOtra) revanchaRed();
-    else EST.avisar('Esperando a que el otro pulse OTRA PARTIDA…');
-}
-function revanchaRed() {
-    red.yoOtra = red.elOtra = false;
-    nuevaPartida({ modo: P.modo, dif: P.dif, duracion: P.duracion, yo: 0 });
 }
 
 /* ==========================================================
@@ -5153,13 +5411,13 @@ function pintarMenu() {
     else t = dia.dias ? 'Días ganados: ' + dia.dias + (dia.racha > 1 && dia.ultimaGanada === ayer() ? ' · llevas ' + dia.racha + ' seguidos' : '') : '';
     $('notaDia').textContent = t;
     const red = ajustes.modo === 'parejas';
-    $('subRed').textContent = red ? 'el otro móvil es tu compañero · con wifi' : 'cada uno ve sus cartas · con wifi';
+    $('subRed').textContent = 'de 2 a 4, cada uno ve sus cartas · con wifi';
     $('subUno').textContent = red ? 'tú y la máquina de compañero' : 'tú contra la máquina';
 }
 function pintarMenuJugadores(v) {
     const enRed = v === 'red';
     $('btnJugar').style.display = enRed ? 'none' : '';
-    $('btnsRed').style.display = enRed ? '' : 'none';
+    $('btnsRed').style.display = $('fsNombreRed').style.display = enRed ? '' : 'none';
 }
 function pintarEstadisticas() {
     const fila = (t, m) => {
@@ -5170,7 +5428,7 @@ function pintarEstadisticas() {
     let filas = '';
     for (const d of ['facil', 'normal', 'dificil']) filas += fila('1 contra 1, ' + N[d], est['1v1-' + d]);
     for (const d of ['facil', 'normal', 'dificil']) filas += fila('Parejas, ' + N[d], est['parejas-' + d]);
-    filas += fila('Otro móvil, 1 contra 1', est['red-1v1']) + fila('Otro móvil, parejas', est['red-parejas']);
+    filas += fila('Varios móviles, 1 contra 1', est['red-1v1']) + fila('Varios móviles, parejas', est['red-parejas']);
     let enc = 0, encG = 0; for (const k of CLAVES_EST) { enc += est[k].encuentros; encG += est[k].encuentrosG; }
     $('tablaEstadisticas').innerHTML =
         '<table class="tabla-est"><thead><tr><th>Manos</th><th>Jug.</th><th>Gan.</th><th>Emp.</th><th>%</th><th>Racha / mejor</th><th>Más puntos</th></tr></thead><tbody>' + filas + '</tbody></table>' +
@@ -5204,8 +5462,11 @@ EST.elegir('grpReverso', ajustes.reverso);
 btn('btnJugar', () => nuevaPartida());
 btn('btnDia', diaDeHoy);
 btn('btnAprender', () => nuevaPartida({ modo: '1v1', dif: 'facil', duracion: 1, tutorial: true }));
-btn('btnCrear', () => usarEnlace().anfitrion());
-btn('btnUnirme', () => { const c = codigoInvitacion; codigoInvitacion = null; $('invitacion').style.display = 'none'; usarEnlace().invitado(c); });
+btn('btnCrear', () => { pareja = 1; sala.crear(); });
+btn('btnSala', () => sala.abrir());
+btn('btnParejas', cambiarParejas);
+Sala.campoNombre($('nombreRed'));
+btn('btnUnirme', () => { const c = codigoInvitacion; codigoInvitacion = null; $('invitacion').style.display = 'none'; sala.unirme(c); });
 btn('btnEstadisticas', () => { pintarEstadisticas(); EST.abrir('capaEstadisticas'); });
 btn('btnCerrarEst', () => EST.cerrar('capaEstadisticas'));
 btn('btnBorrarEst', () => {
@@ -5227,6 +5488,7 @@ btn('pausaMesa', () => { if (gameState === 'paused') seguir(); else pausar(); })
 btn('btnCambio', cambiarMia);
 
 document.addEventListener('keydown', (ev) => {
+    if (ev.target instanceof HTMLInputElement) return;
     if (ev.key === 'Escape') {
         if (EST.hayCapa() && !$('capaPausa').classList.contains('activa') && !$('capaFin').classList.contains('activa')) { ['capaAyuda', 'capaEstadisticas', 'capaAjustes'].forEach(EST.cerrar); return; }
         if ($('pJuego').classList.contains('activa')) { if (gameState === 'paused') seguir(); else if (gameState === 'playing') pausar(); }
