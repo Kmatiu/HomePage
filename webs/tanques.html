@@ -3743,6 +3743,12 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             }
             
             update(deltaTime) {
+                /* Las balas, antes que nada: al morir su tanque siguen su camino.
+                   Iban después y se quedaban congeladas en el aire (visto jugando) */
+                for (let i = this.bullets.length - 1; i >= 0; i--) {
+                    this.bullets[i].update(deltaTime);
+                    if (this.bullets[i].dead) this.bullets.splice(i, 1);
+                }
                 if (this.dead) {
                     if (this.respawnTimer > 0) {
                         this.respawnTimer -= deltaTime * 1000;
@@ -3753,10 +3759,6 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
                 if (this.shootCooldown > 0) {
                     this.shootCooldown -= deltaTime * 1000;
                     if (this.shootCooldown <= 0) this.canShoot = true;
-                }
-                for (let i = this.bullets.length - 1; i >= 0; i--) {
-                    this.bullets[i].update(deltaTime);
-                    if (this.bullets[i].dead) this.bullets.splice(i, 1);
                 }
             }
             
@@ -3820,7 +3822,6 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             respawn() {
                 this.dead = false;
                 this.hp = this.maxHP;
-                this.bullets = [];
                 this.pos = getValidSpawnPosition(this.pos.x, this.pos.y, allTanks); // Reaparecer en lugar seguro
             }
             
@@ -3923,7 +3924,8 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             
             // MODIFICADO - No recibir daño si es invencible
             takeDamage(amount) {
-                if (this.isInvincible) return false;
+                /* Ni con el nivel ya limpio: las balas de los que han caído siguen volando */
+                if (this.isInvincible || levelComplete) return false;
                 return super.takeDamage(amount);
             }
             
@@ -4153,8 +4155,22 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         shoot(S, t, d) { nota(S, t, { f: az(170, 210), f2: 52, d: 0.15, v: 0.36, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: 3200, f2: 500, d: 0.09, v: 0.3, pan: d.pan, eco: 0.2 }); },
         /* los de bala gorda */
         super(S, t, d) { nota(S, t, { f: az(120, 145), f2: 34, d: 0.32, v: 0.5, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: 2600, f2: 220, d: 0.26, v: 0.46, pan: d.pan, eco: 0.35 }); nota(S, t + 0.05, { f: az(900, 1100), f2: 420, d: 0.28, a: 0.05, v: 0.035, pan: d.pan }); },
-        explosion(S, t, d) { nota(S, t, { f: az(95, 120), f2: 27, d: 0.75, v: 0.6, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: 3200, f2: 120, d: 0.85, v: 0.56, pan: d.pan, eco: 0.35 }); soplo(S, t, { tipo: 'highpass', f: 2200, d: 0.05, v: 0.24, pan: d.pan }); for (let i = 0; i < 5; i++) metalico(S, t + 0.2 + i * az(0.07, 0.13), d, az(300, 900), 0.045); },
-        bounce(S, t, d) { metalico(S, t, d, az(620, 980), 0.09); nota(S, t, { f: az(1500, 1900), f2: 700, d: 0.09, v: 0.05, pan: d.pan }); },
+        /* El altavoz de un móvil apenas da nada por debajo de 200 Hz: con casi todo en
+           los graves, se oía solo el golpe seco («como un puñetazo»). Lo que dice
+           «explosión» es el ruido ancho y largo: chasquido, bola de fuego que se apaga
+           en más de un segundo, retumbar entrecortado y cascotes que caen */
+        explosion(S, t, d) {
+            const p = d.pan; soplo(S, t, { tipo: 'highpass', f: az(1500, 1900), d: 0.07, v: 0.34, pan: p });
+            soplo(S, t, { tipo: 'lowpass', f: az(5200, 6400), f2: 260, d: az(1.05, 1.25), a: 0.008, v: 0.62, pan: p, eco: 0.45 });
+            soplo(S, t + 0.08, { tipo: 'lowpass', f: az(1900, 2400), f2: 420, d: az(1.5, 1.8), a: 0.12, v: 0.42, pan: p, eco: 0.5 });
+            soplo(S, t + 0.03, { f: az(620, 780), f2: 210, q: 0.6, d: 0.8, a: 0.02, v: 0.5, pan: p, eco: 0.3 });
+            nota(S, t, { f: az(210, 250), f2: 42, d: 0.5, o: 'triangle', v: 0.26, pan: p }); nota(S, t, { f: az(88, 104), f2: 28, d: 0.8, v: 0.4, pan: p });
+            for (let i = 0; i < 5; i++) soplo(S, t + 0.14 + i * az(0.07, 0.12), { tipo: 'lowpass', f: az(700, 1500), f2: 200, d: az(0.1, 0.2), v: 0.3 - i * 0.045, pan: p });
+            for (let i = 0; i < 7; i++) soplo(S, t + az(0.35, 1.05), { f: az(900, 2600), q: 2.5, d: az(0.02, 0.05), v: az(0.05, 0.12), pan: (p || 0) + az(-0.2, 0.2) });
+        },
+        /* Hay muchas balas rebotando a la vez: un toque de goma corto, apagado y sin
+           cola. Era metálico, y todas juntas sonaban a cristal */
+        bounce(S, t, d) { nota(S, t, { f: az(270, 340), f2: 190, d: 0.045, o: 'triangle', v: 0.085, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: az(900, 1200), d: 0.018, v: 0.07, pan: d.pan }); },
         wood(S, t, d) { for (let i = 0; i < 6; i++) soplo(S, t + i * az(0.012, 0.03), { f: az(450, 1700), q: 2.2, d: 0.05, v: 0.32, pan: d.pan }); nota(S, t, { f: az(160, 200), f2: 70, d: 0.13, o: 'triangle', v: 0.3, pan: d.pan }); },
         /* un tanque tocado que aguanta */
         toca(S, t, d) { metalico(S, t, d, az(210, 280), 0.2); nota(S, t, { f: 130, f2: 60, d: 0.14, v: 0.34, pan: d.pan }); },
@@ -4167,7 +4183,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         derrota(S, t) { toque(S, t, uno([[[7, 0], [5, 1], [3, 2], [0, 3.2]], [[7, 0], [8, 1], [5, 2], [2, 3.2]]]), uno([50, 52, 53]), 0.26); },
         motor(S, t, d) { nota(S, t, { f: az(52, 62), f2: 44, d: 0.13, a: 0.02, o: 'sawtooth', v: 0.075, fil: [260, 160], pan: d.pan }); soplo(S, t, { f: az(700, 1100), q: 1.4, d: 0.035, v: 0.022, pan: d.pan }); }
     };
-    const suena = Orquesta.efectos({ FX, minimo: { shoot: 35, super: 50, bounce: 40, wood: 60, toca: 60, motor: 95, explosion: 50 }, siempre: ['explosion', 'nivel', 'victoria', 'derrota', 'powerup'] });
+    const suena = Orquesta.efectos({ FX, minimo: { shoot: 35, super: 50, bounce: 90, wood: 60, toca: 60, motor: 95, explosion: 50 }, siempre: ['explosion', 'nivel', 'victoria', 'derrota', 'powerup'] });
     /* x: sitio en el campo. Al otro móvil va tal cual: es quien pinta y oye */
     function playSound(t, x) {
         if (red && red.papel === 'anfitrion' && t !== 'motor') apuntarEvento(x === undefined ? ['s', t] : ['s', t, Math.round(x)]);
@@ -4879,14 +4895,10 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     function checkCollisions() {
         // NUEVO - Colisión entre balas (jugador vs enemigo)
         for (let i = 0; i < players.length; i++) {
-            if (players[i].dead) continue;
-            
             for (let playerBullet of players[i].bullets) {
                 if (playerBullet.dead) continue;
                 
                 for (let enemy of enemies) {
-                    if (enemy.dead) continue;
-                    
                     for (let enemyBullet of enemy.bullets) {
                         if (enemyBullet.dead) continue;
                         
@@ -4907,11 +4919,11 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             if (tank.dead) continue;
             
             for (let other of allTanks) {
-                if (other === tank || other.dead) continue;
+                if (other === tank) continue;      // las de un tanque destruido también dan
                 
                 for (let i = other.bullets.length - 1; i >= 0; i--) {
                     const bullet = other.bullets[i];
-                    if (bullet.owner === tank) continue;
+                    if (bullet.dead || bullet.owner === tank) continue;
                     
                     // NUEVO - En oficial y coronel, enemigos no se dañan entre sí
                     if ((gameDifficulty === 'oficial' || gameDifficulty === 'coronel') && 
