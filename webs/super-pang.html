@@ -4199,7 +4199,10 @@ function salida(S, o) {
     return { v, nodos };
 }
 /* Desconectar al acabar: los nodos colgados se comen la memoria en una partida larga */
-const limpiar = (S, src, nodos) => { S.activos++; src.onended = () => { S.activos--; try { src.disconnect(); nodos.forEach(n => n.disconnect()); } catch (e) {} }; };
+/* Se guardan hasta que acaban: si no, Chrome puede recoger una nota antes de
+   que avise y el contador se queda alto para siempre (con 70 calla efectos) */
+const vivas = new Set();
+const limpiar = (S, src, nodos) => { S.activos++; vivas.add(src); src.onended = () => { S.activos--; vivas.delete(src); try { src.disconnect(); nodos.forEach(n => n.disconnect()); } catch (e) {} }; };
 function curva(g, t, a, d, v) { g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(v, t + a); g.exponentialRampToValueAtTime(0.0001, t + Math.max(a + 0.01, d)); }
 /* nota: { f, f2, d, o: onda, v, a: ataque, fil: [desde, hasta], vib: [Hz, cuánto], pan, eco, bus } */
 function nota(S, t, o) {
