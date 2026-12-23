@@ -3255,11 +3255,530 @@ else global.Salta = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
+/* PINCELES COMUNES: colores, azar con semilla, lienzos y piezas de decorado
+   (montes, árboles, palmeras, rocas, nubes). Los usan los juegos que se pintan
+   por código; salieron de tirachinas/paisajes.js, que conserva los suyos.
+   Se mete en cada juego desde su construir.js. */
+const Pinceles = (() => {
+    /* ---------- COLOR Y AZAR ---------- */
+    const rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const mezcla = (a, b, t) => { const p = rgb(a), q = rgb(b); return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+    const alfa = (h, a) => 'rgba(' + rgb(h).join(',') + ',' + a + ')';
+    const claro = (h, t) => mezcla(h, '#ffffff', t), oscuro = (h, t) => mezcla(h, '#0a0a1e', t);
+    /* Azar con semilla: el mismo nivel tiene siempre el mismo paisaje */
+    function dado(s) { let a = (s * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function ondas(sem) {
+        const h = (i) => { const x = Math.sin(i * 127.1 + sem * 311.7) * 43758.5453; return x - Math.floor(x); };
+        const n = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return h(i) * (1 - u) + h(i + 1) * u; };
+        return (x) => n(x) * 0.6 + n(x * 2.1 + 7) * 0.27 + n(x * 4.3 + 3) * 0.13;
+    }
+    function lienzo(w, h, esc) {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.ceil(w * esc)); c.height = Math.max(1, Math.ceil(h * esc));
+        const g = c.getContext('2d'); g.scale(esc, esc); g.lineJoin = 'round'; g.lineCap = 'round';
+        return { c, g, w, h };
+    }
+    function vertical(g, y0, y1, ...cs) { const q = g.createLinearGradient(0, y0, 0, y1); cs.forEach((c, i) => q.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), c)); return q; }
+    function poligono(g, pts, relleno) { g.fillStyle = relleno; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill(); }
+
+    /* ---------- PIEZAS DEL DECORADO ---------- */
+    function silueta(g, W, H, f, relleno, paso) {
+        g.fillStyle = relleno; g.beginPath(); g.moveTo(0, H);
+        for (let x = 0; x <= W + 6; x += paso || 5) g.lineTo(x, H - f(x));
+        g.lineTo(W + 6, H); g.closePath(); g.fill();
+    }
+    /* Montaña con una cara al sol y otra en sombra, partidas por la cresta */
+    function monte(g, r, x, y, w, h, luz, som, nieve) {
+        const lado = (k) => { const l = []; for (let i = 0; i <= 8; i++) { const t = i / 8; l.push([x + k * w * Math.pow(t, 0.92) + (i && i < 8 ? (r() - 0.5) * w * 0.09 : 0), y - h * (1 - t) + (i && i < 8 ? (r() - 0.5) * h * 0.05 : 0)]); } return l; };
+        const iz = lado(-1), de = lado(1), cresta = [];
+        for (let i = 0; i <= 8; i++) { const t = i / 8; cresta.push([x + (i ? (r() - 0.62) * w * 0.34 * t : 0) - w * 0.1 * t, y - h * (1 - t)]); }
+        poligono(g, iz.concat(cresta.slice().reverse()), som); poligono(g, cresta.concat(de.slice().reverse()), luz);
+        /* vetas que bajan por la cara iluminada */
+        g.strokeStyle = som; g.globalAlpha = 0.35; g.lineWidth = Math.max(0.8, w * 0.012);
+        for (let i = 0; i < 6; i++) { const t = 0.2 + r() * 0.5, a = x + w * t * (0.15 + r() * 0.7), b = y - h * (1 - t); g.beginPath(); g.moveTo(a, b); g.lineTo(a + w * 0.07 * (r() + 0.4), b + h * 0.14); g.lineTo(a + w * 0.05, b + h * 0.24); g.stroke(); }
+        g.globalAlpha = 1;
+        if (nieve) {
+            const t = 0.36, borde = []; const x0 = x - w * Math.pow(t, 0.92), x1 = x + w * Math.pow(t, 0.92);
+            for (let i = 0; i <= 8; i++) borde.push([x0 + (x1 - x0) * i / 8, y - h * (1 - t) + (i % 2 ? h * (0.07 + r() * 0.05) : -h * 0.03)]);
+            g.save(); g.beginPath(); iz.concat(de.slice().reverse()).forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.clip();
+            poligono(g, [[x, y - h - 4]].concat(borde.slice().reverse()), nieve[0]);
+            poligono(g, [[x, y - h - 4], ...cresta.slice(0, 4), borde[3], borde[2], borde[1], borde[0]], nieve[1]);
+            g.restore();
+        }
+    }
+    function arbol(g, r, x, y, h, col, tronco) {
+        g.strokeStyle = tronco || '#6b4526'; g.lineWidth = h * 0.09; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + h * 0.02, y - h * 0.3, x, y - h * 0.5); g.stroke();
+        const bolas = []; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; bolas.push([x + Math.cos(a) * h * 0.21 * (0.8 + r() * 0.4), y - h * 0.68 + Math.sin(a) * h * 0.17, h * (0.15 + r() * 0.06)]); }
+        for (const [d, c] of [[0, oscuro(col, 0.28)], [-0.05, col], [-0.1, claro(col, 0.16)]]) { g.fillStyle = c; const k = d === 0 ? 1 : d === -0.05 ? 0.86 : 0.5; for (const b of bolas) { g.beginPath(); g.arc(b[0] - d * h * 0.7, b[1] + d * h, b[2] * k, 0, 7); g.fill(); } }
+        g.fillStyle = col; g.beginPath(); g.arc(x, y - h * 0.68, h * 0.17, 0, 7); g.fill();
+    }
+    function pino(g, r, x, y, h, col, nieve) {
+        g.fillStyle = '#5a3d26'; g.fillRect(x - h * 0.03, y - h * 0.16, h * 0.06, h * 0.17);
+        for (let i = 0; i < 4; i++) {
+            const b = y - h * (0.1 + i * 0.2), a = h * (0.29 - i * 0.055), t = b - h * 0.34, puntas = [];
+            for (let k = 0; k <= 6; k++) puntas.push([x - a + a * 2 * k / 6, b + (k % 2 ? h * 0.035 : 0)]);
+            poligono(g, [[x, t], ...puntas.slice().reverse()], oscuro(col, 0.2));
+            poligono(g, [[x, t], ...puntas.slice(3).reverse()], col);
+            if (nieve) poligono(g, [[x, t], [x + a * 0.62, b - h * 0.1], [x + a * 0.3, b - h * 0.13], [x, b - h * 0.08], [x - a * 0.3, b - h * 0.14], [x - a * 0.55, b - h * 0.11]], nieve);
+        }
+    }
+    function palmera(g, r, x, y, h, col, tronco) {
+        const inc = (r() - 0.5) * h * 0.5, X = x + inc, Y = y - h;
+        g.strokeStyle = tronco || '#8a6238'; g.lineWidth = h * 0.065; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + inc * 0.15, y - h * 0.6, X, Y); g.stroke();
+        g.strokeStyle = 'rgba(60,35,15,0.35)'; g.lineWidth = 1; for (let i = 1; i < 9; i++) { const t = i / 9, px = x + inc * (0.3 * t * (1 - t) + t * t), py = y - h * (1.2 * t * (1 - t) + t * t); g.beginPath(); g.moveTo(px - h * 0.03, py); g.lineTo(px + h * 0.03, py - 1); g.stroke(); }
+        for (let i = 0; i < 8; i++) {
+            const a = -2.95 + i * 0.4 + (r() - 0.5) * 0.15, l = h * (0.42 + r() * 0.12), ex = X + Math.cos(a) * l, ey = Y + Math.sin(a) * l * 0.62 + l * 0.34, mx = X + Math.cos(a) * l * 0.55, my = Y + Math.sin(a) * l * 0.75 - l * 0.1;
+            g.fillStyle = i % 2 ? col : oscuro(col, 0.2); g.beginPath(); g.moveTo(X, Y); g.quadraticCurveTo(mx, my - h * 0.045, ex, ey); g.quadraticCurveTo(mx, my + h * 0.07, X, Y); g.fill();
+        }
+        g.fillStyle = '#6b4526'; for (const k of [-1, 0.4]) { g.beginPath(); g.arc(X + k * h * 0.035, Y + h * 0.035, h * 0.034, 0, 7); g.fill(); }
+    }
+    function roca(g, r, x, y, w, h, col) {
+        const p = [[x - w / 2, y], [x - w * 0.42, y - h * (0.5 + r() * 0.2)], [x - w * 0.12, y - h], [x + w * 0.24, y - h * (0.8 + r() * 0.15)], [x + w * 0.46, y - h * 0.4], [x + w / 2, y]];
+        poligono(g, p, oscuro(col, 0.18)); poligono(g, [p[2], p[3], p[4], p[5], [x + w * 0.05, y], [x + w * 0.02, y - h * 0.55]], col); poligono(g, [p[2], p[3], [x + w * 0.02, y - h * 0.55]], claro(col, 0.18));
+    }
+    function meseta(g, r, x, y, w, h, col) {
+        const pie = w * 0.16, l = []; l.push([x - w / 2 - pie, y], [x - w / 2 - pie * 0.2, y - h * 0.42], [x - w / 2, y - h * 0.45], [x - w / 2 + w * 0.03, y - h], [x + w / 2 - w * 0.03, y - h * (0.97 + r() * 0.03)], [x + w / 2, y - h * 0.45], [x + w / 2 + pie * 0.2, y - h * 0.42], [x + w / 2 + pie, y]);
+        g.save(); g.beginPath(); l.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.clip();
+        g.fillStyle = col; g.fillRect(x - w, y - h - 2, w * 2, h + 4);
+        for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? alfa(oscuro(col, 0.3), 0.35) : alfa(claro(col, 0.4), 0.3); g.fillRect(x - w, y - h * (0.93 - i * 0.16), w * 2, h * 0.045); }
+        g.fillStyle = alfa(oscuro(col, 0.6), 0.3); g.fillRect(x - w, y - h - 2, w * 0.72, h + 4);
+        g.strokeStyle = alfa(oscuro(col, 0.5), 0.3); g.lineWidth = Math.max(1, w * 0.012); for (let i = 0; i < 5; i++) { const a = x - w * 0.38 + w * 0.2 * i + r() * 6; g.beginPath(); g.moveTo(a, y - h); g.lineTo(a + 3, y - h * 0.5); g.stroke(); }
+        g.restore();
+    }
+    function cactus(g, x, y, h, col) {
+        for (const [c, k] of [[oscuro(col, 0.25), 1], [col, 0.6]]) { g.strokeStyle = c; g.lineWidth = h * 0.17 * k; const d = k < 1 ? h * 0.025 : 0; g.beginPath(); g.moveTo(x + d, y); g.lineTo(x + d, y - h); g.moveTo(x + d, y - h * 0.4); g.quadraticCurveTo(x - h * 0.3 + d, y - h * 0.4, x - h * 0.3 + d, y - h * 0.72); g.moveTo(x + d, y - h * 0.52); g.quadraticCurveTo(x + h * 0.28 + d, y - h * 0.52, x + h * 0.28 + d, y - h * 0.8); g.stroke(); }
+    }
+    /* Bruma al pie: separa los planos y deja limpio el sitio donde se juega */
+    function bruma(g, W, H, col, alto, a) { g.fillStyle = vertical(g, H - alto, H, alfa(col, 0), alfa(col, a)); g.fillRect(0, H - alto, W, alto); }
+
+    function nube(L, colores, sem) {
+        const g = L.g, r = dado(sem), W = L.w, H = L.h; g.fillStyle = '#fff';
+        g.beginPath(); for (let i = 0; i < 9; i++) { const t = i / 8, R = H * (0.16 + Math.sin(t * 3.14) * 0.2) * (0.85 + r() * 0.35), x = W * (0.13 + t * 0.74), y = H * 0.72 - R * 0.55; g.moveTo(x + R, y); g.arc(x, y, R, 0, 7); } g.fill(); g.beginPath(); g.ellipse(W / 2, H * 0.72, W * 0.42, H * 0.12, 0, 0, 7); g.fill();
+        g.globalCompositeOperation = 'source-atop'; g.fillStyle = vertical(g, H * 0.2, H * 0.85, ...colores); g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+    }
+    /* Lienzos ya pintados, por nombre: se pinta una vez y luego se copia */
+    function almacen(max) {
+        const m = new Map();
+        const suelta = (L) => { L.c.width = L.c.height = 0; };   // Safari no suelta la memoria si no
+        return {
+            pide(clave, w, h, esc, pinta) { let L = m.get(clave); if (!L) { if (m.size >= max) this.vacia(); L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; m.set(clave, L); } return L; },
+            vacia() { m.forEach(suelta); m.clear(); }, cuantos: () => m.size
+        };
+    }
+    const poner = (c, L, x, y, k) => c.drawImage(L.c, x - L.w / 2 * (k || 1), y - L.h / 2 * (k || 1), L.w * (k || 1), L.h * (k || 1));
+    return { rgb, mezcla, alfa, claro, oscuro, dado, ondas, lienzo, vertical, poligono, silueta, monte, arbol, pino, palmera, roca, meseta, cactus, bruma, nube, almacen, poner };
+})();
+/* DE DIBUJO A PÍXEL, común a los juegos de pixel art. Se pinta con curvas y
+   degradados en un lienzo pequeño y luego se pasa a píxel: bordes sin
+   suavizar, contorno oscuro y la paleta de 15 bits de las consolas de la época
+   (5 por color) con tramado. Nació en aero/arte.js, que conserva el suyo.
+     const { pinta, oval, tubo… } = Pixel(2)     2 = píxeles por unidad
+     pinta(w, h, (g) => …, { ax, ay, borde, llano, esc })  → lienzo con .w .h .ax .ay
+   en unidades del juego; (ax, ay) es el punto que se apoya en el sitio.
+   Necesita comun/pinceles.js. */
+const Pixel = (K) => {
+    const { claro, oscuro } = Pinceles, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    function aPixel(c, borde, llano) {
+        const g = c.getContext('2d'), W = c.width, H = c.height, im = g.getImageData(0, 0, W, H), d = im.data, vivo = new Uint8Array(W * H);
+        for (let i = 0, p = 0; p < W * H; p++, i += 4) {
+            if (!llano && d[i + 3] < 120) { d[i + 3] = 0; continue; }
+            vivo[p] = 1; const t = (BAYER[((p / W | 0) & 3) * 4 + (p % W & 3)] - 7.5) * 0.5;
+            for (let k = 0; k < 3; k++) { const v = Math.max(0, Math.min(31, Math.round((d[i + k] + t) / 8.226))); d[i + k] = (v << 3) | (v >> 2); } d[i + 3] = 255;
+        }
+        if (borde) for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) if (!vivo[p] && ((x && vivo[p - 1]) || (x < W - 1 && vivo[p + 1]) || (y && vivo[p - W]) || (y < H - 1 && vivo[p + W]))) { d[p * 4] = 20; d[p * 4 + 1] = 18; d[p * 4 + 2] = 28; d[p * 4 + 3] = 255; }
+        g.putImageData(im, 0, 0); return c;
+    }
+    function pinta(w, h, f, op) {
+        op = op || {}; const c = document.createElement('canvas'), e = op.esc || 1; c.width = Math.ceil(w * e * K); c.height = Math.ceil(h * e * K);
+        const g = c.getContext('2d', { willReadFrequently: true }); g.scale(K * e, K * e); g.lineJoin = 'round'; g.lineCap = 'round'; if (op.ax !== undefined) g.translate(op.ax, op.ay); f(g, w, h);
+        aPixel(c, op.borde !== false && !op.llano, op.llano); c.w = c.width / K; c.h = c.height / K; c.ax = (op.ax === undefined ? w / 2 : op.ax) * e; c.ay = (op.ay === undefined ? h / 2 : op.ay) * e; return c;
+    }
+    const traza = (g, p) => { g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); };
+    const poli = (g, p, r) => { traza(g, p); g.fillStyle = r; g.fill(); };
+    function suave(g, p, r) { g.beginPath(); const n = p.length, m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s = m(p[n - 1], p[0]); g.moveTo(s[0], s[1]); for (let i = 0; i < n; i++) { const q = m(p[i], p[(i + 1) % n]); g.quadraticCurveTo(p[i][0], p[i][1], q[0], q[1]); } g.closePath(); g.fillStyle = r; g.fill(); }
+    const oval = (g, x, y, a, b, r, giro) => { g.beginPath(); g.ellipse(x, y, Math.max(0, a), Math.max(0, b), giro || 0, 0, 7); g.fillStyle = r; g.fill(); };
+    const rect = (g, x, y, w, h, r) => { g.fillStyle = r; g.fillRect(x, y, w, h); };
+    const raya = (g, x0, y0, x1, y1, col, a) => { g.strokeStyle = col; g.lineWidth = a || 0.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+    const linea = (g, p, col, a) => { g.strokeStyle = col; g.lineWidth = a; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke(); };
+    /* miembro (brazo, pierna) con contorno propio, luz y sombra */
+    const miembro = (g, p, a, c) => { linea(g, p, '#14121c', a + 1); linea(g, p, c, a); linea(g, p.map(q => [q[0] - a * 0.16, q[1] - a * 0.12]), claro(c, 0.35), a * 0.34); };
+    const tubo = (g, x0, x1, c) => { const q = g.createLinearGradient(x0, 0, x1, 0); q.addColorStop(0, oscuro(c, 0.18)); q.addColorStop(0.32, claro(c, 0.5)); q.addColorStop(0.64, c); q.addColorStop(1, oscuro(c, 0.45)); return q; };
+    const bola = (g, x, y, r, c) => { const q = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.08, x, y, Math.max(0.01, r)); q.addColorStop(0, claro(c, 0.55)); q.addColorStop(0.45, c); q.addColorStop(1, oscuro(c, 0.5)); return q; };
+    return { K, aPixel, pinta, traza, poli, suave, oval, rect, raya, linea, miembro, tubo, bola };
+};
+/* ============================================================
+   ARTE DE SALTA Y SUBE: astronauta, plataformas, bichos, objetos y lo que
+   se ve por el camino, del prado al espacio. Todo pintado por código y
+   propio. Cada función pinta centrada en (0, 0), en unidades del mundo y
+   con la y hacia abajo; dibujo.js lo guarda pintado y lo copia.
+   ============================================================ */
+const ArteSalta = (() => {
+    const { claro, oscuro, alfa, dado, vertical, poligono, arbol, pino } = Pinceles;
+    const { suave, oval, rect, raya, linea, tubo, bola } = Pixel(1);
+    const T = '#1f2140';
+    const camino = (g, x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
+    const placa = (g, x, y, w, h, r, rel, b) => { b = b === undefined ? 1.6 : b; if (b) { camino(g, x - b, y - b, w + 2 * b, h + 2 * b, r + b); g.fillStyle = T; g.fill(); } camino(g, x, y, w, h, r); g.fillStyle = rel; g.fill(); };
+    const orla = (g, p, rel, b) => { g.strokeStyle = T; g.lineWidth = (b || 1.4) * 2; g.beginPath(); p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.stroke(); g.fillStyle = rel; g.fill(); };
+    const aro = (g, x, y, a, b, rel, o) => { oval(g, x, y, a + (o || 1.6), b + (o || 1.6), T); oval(g, x, y, a, b, rel); };
+
+    /* ---------- EL ASTRONAUTA: pie en (0, 26), casco arriba ----------
+       pose: 's' sube (brazos arriba), 'c' cae (brazos y piernas abiertos), 'p' de pie */
+    function astronauta(g, pose, traje, color) {
+        const som = oscuro(traje, 0.22), pierna = (x, a, b) => { linea(g, [[x, 12], [x + a * 0.5, 17], [x + a, b - 3]], T, 9.6); linea(g, [[x, 12], [x + a * 0.5, 17], [x + a, b - 3]], traje, 6.6); placa(g, x + a - 4, b - 4.6, 10.4, 5.2, 2.2, vertical(g, b - 5, b + 1, claro(color, 0.25), oscuro(color, 0.15)), 1.5); };
+        const brazo = (p, c) => { linea(g, p, T, 9); linea(g, p, c, 6); const q = p[p.length - 1]; aro(g, q[0], q[1], 3.1, 3.1, bola(g, q[0], q[1], 3.2, color), 1.4); };
+        /* mochila con su depósito */
+        placa(g, -18.5, -10, 11, 23, 4, tubo(g, -18.5, -7.5, color)); rect(g, -18.5, -3, 11, 2.2, oscuro(color, 0.35)); placa(g, -16.6, -13.4, 6, 3.6, 1.4, '#c8cede', 1.2); rect(g, -16.8, 5, 2.4, 4, '#ffe27a');
+        brazo(pose === 's' ? [[-7, -3], [-14, -9], [-15, -18]] : pose === 'c' ? [[-7, -3], [-15, -4], [-20, -10]] : [[-7, -3], [-10, 3], [-9, 9]], som);
+        if (pose === 'c') { pierna(-5, -5, 23); pierna(4, 5, 25); } else if (pose === 's') { pierna(-5, -3, 26); pierna(4, -1, 24); } else { pierna(-5.5, -0.5, 26); pierna(4, 0.5, 26); }
+        placa(g, -10, -9, 20, 23, 7, g_traje(g, traje), 1.7);
+        rect(g, -10, 5.6, 20, 3.4, color); placa(g, -2.6, 5, 5.4, 4.6, 1.2, '#ffe27a', 0.8);
+        placa(g, -5.6, -5.4, 11, 7.4, 1.8, '#d5dbe8', 0.9); for (const [x, c] of [[-3.4, '#ff5a5f'], [0, '#ffd23d'], [3.2, '#4fd06a']]) oval(g, x, -1.6, 1.3, 1.3, c);
+        /* casco: anillo, bola, visor con reflejo y antena */
+        placa(g, -8, -11.6, 17, 4.4, 2, '#b9c2d6', 1.4);
+        linea(g, [[-8, -27], [-12, -34]], T, 2.4); oval(g, -12.4, -35, 2.8, 2.8, T); oval(g, -12.4, -35, 1.8, 1.8, '#ff5a5f');
+        aro(g, 0.6, -20.5, 13.4, 12.6, bola(g, 0.6, -20.5, 15, traje), 1.8);
+        placa(g, -5.4, -28, 18, 15, 7, vertical(g, -28, -13, '#18315f', '#2e6fb4', '#7fd9f2'), 1.4);
+        /* ojos dentro del visor, para que se le vea la cara */
+        for (const x of [2, 8]) { oval(g, x, -20, 1.9, 2.7, '#fff'); oval(g, x + 0.6, pose === 'c' ? -19 : -20.8, 1.1, 1.4, T); }
+        if (pose === 'c') oval(g, 5.2, -15.6, 1.5, 1.4, T); else { g.beginPath(); g.moveTo(2.6, -16.4); g.quadraticCurveTo(5, -14, 7.6, -16.4); g.strokeStyle = T; g.lineWidth = 1.1; g.stroke(); }
+        g.save(); camino(g, -5.4, -28, 18, 15, 7); g.clip(); poligono(g, [[-6, -20], [2, -29], [6, -29], [-6, -15]], 'rgba(255,255,255,0.4)'); g.restore();
+        oval(g, -6.4, -28, 3.4, 1.7, 'rgba(255,255,255,0.8)', -0.7);
+        brazo(pose === 's' ? [[8, -2], [15, -8], [17, -17]] : pose === 'c' ? [[8, -2], [16, -5], [21, -12]] : [[8, -2], [12, 3], [11, 9]], traje);
+    }
+    const g_traje = (g, c) => { const q = g.createLinearGradient(-10, 0, 10, 0); q.addColorStop(0, claro(c, 0.3)); q.addColorStop(0.55, c); q.addColorStop(1, oscuro(c, 0.24)); return q; };
+
+    /* ---------- PLATAFORMAS (14 de alto). zona: 0 prado y cielo, 1 atardecer, 2 espacio ----------
+       Cada tipo, por color, forma y un detalle: fija, losa clara con remaches; móvil,
+       azul con flechas y propulsores; rota, tabla marrón con la grieta */
+    const PLAT = {
+        normal(g, w, zona) {
+            const x = -w / 2, r = dado(w + zona * 31); const cs = [['#f4f7fc', '#c3cbdb', '#8a94ab'], ['#fff0dc', '#d9bfae', '#93746f'], ['#e4e6fb', '#a9aed6', '#5f6497']][zona];
+            placa(g, x, -7, w, 14, 5, vertical(g, -7, 7, ...cs)); rect(g, x + 4, 3.6, w - 8, 1.4, alfa(T, 0.18)); rect(g, x + 5, -5.4, w - 10, 2, 'rgba(255,255,255,0.75)');
+            for (const k of [-0.36, 0.36]) { oval(g, k * w, 1, 2.1, 2.1, alfa(T, 0.75)); oval(g, k * w - 0.5, 0.5, 0.9, 0.9, '#fff'); }
+            if (zona === 0) for (let a = x + 4; a < w / 2 - 3; a += 3.4) { g.strokeStyle = ['#4fa83a', '#7fd04f', '#b2e86a'][Math.floor(r() * 3)]; g.lineWidth = 1.7; g.beginPath(); g.moveTo(a, -6.4); g.lineTo(a + (r() - 0.5) * 3, -9 - r() * 3.4); g.stroke(); }
+            if (zona === 0) rect(g, x + 2, -7, w - 4, 2.4, '#6cc044');
+            if (zona === 2) for (const k of [-0.16, 0, 0.16]) { oval(g, k * w, 1, 2.2, 1.6, T); oval(g, k * w, 1, 1.6, 1, '#6ff0ff'); }
+        },
+        movil(g, w) {
+            const x = -w / 2; for (const s of [-1, 1]) { placa(g, s * (w / 2 - 8) - 4, 5, 8, 5, 1.6, '#54607d', 1.3); }
+            placa(g, x, -7, w, 14, 6, vertical(g, -7, 7, '#a5dcff', '#3d9bf5', '#1a5cb8')); rect(g, x + 6, -5.4, w - 12, 2.2, 'rgba(255,255,255,0.7)');
+            for (const s of [-1, 1]) for (const k of [0, 6]) poligono(g, [[s * (w * 0.2 + k + 5), 1.2], [s * (w * 0.2 + k), -2.8], [s * (w * 0.2 + k + 1.6), 1.2], [s * (w * 0.2 + k), 5.2]], k ? '#fff' : 'rgba(255,255,255,0.6)');
+            oval(g, 0, 1, 3, 3, T); oval(g, 0, 1, 2, 2, '#ffe27a');
+        },
+        rota(g, w) {
+            tabla(g, -w / 2, w); g.strokeStyle = T; g.lineWidth = 2; g.beginPath(); g.moveTo(-5, -8); g.lineTo(3, -3); g.lineTo(-3, 1); g.lineTo(4, 4); g.lineTo(0, 8); g.stroke(); linea(g, [[3, -3], [9, -1]], T, 1.2); linea(g, [[-3, 1], [-10, 3]], T, 1.2);
+        }
+    };
+    function tabla(g, x, w) { placa(g, x, -7, w, 14, 2.4, vertical(g, -7, 7, '#d29a63', '#a86d3f', '#754625')); for (const y of [-3, 1.4]) raya(g, x + 3, y, x + w - 3, y + 0.8, 'rgba(70,35,15,0.5)', 0.9); for (const k of [x + 5, x + w - 5]) { oval(g, k, -3.4, 1.4, 1.4, T); oval(g, k, 4, 1.4, 1.4, T); } rect(g, x + 2, -6.4, w - 4, 1.3, 'rgba(255,235,200,0.5)'); }
+    const medio = (g, w, lado) => { tabla(g, -w / 4, w / 2); poligono(g, lado < 0 ? [[w / 4 + 2, -9], [w / 4 - 5, -4], [w / 4 - 1, 0], [w / 4 - 6, 5], [w / 4 + 2, 9]] : [[-w / 4 - 2, -9], [-w / 4 + 5, -4], [-w / 4 + 1, 0], [-w / 4 + 6, 5], [-w / 4 - 2, 9]], T); };
+    /* nube de un solo uso: abombada y con borde, distinta de las del fondo */
+    const nube = (g, w) => { const b = [[-0.36, 2, 0.13], [-0.18, -2, 0.18], [0.04, -4, 0.2], [0.24, -1, 0.17], [0.38, 2, 0.12]]; for (const [d, c] of [[1.8, '#6f8fc4'], [0, '#ffffff']]) { g.fillStyle = c; g.beginPath(); for (const [x, y, r] of b) { g.moveTo(x * w + r * w + d, y); g.arc(x * w, y, r * w + d, 0, 7); } g.fill(); camino(g, -w * 0.47 - d, -d, w * 0.94 + 2 * d, 8 + 2 * d, 5); g.fill(); } g.fillStyle = 'rgba(150,180,225,0.55)'; camino(g, -w * 0.42, 4, w * 0.84, 4, 2); g.fill(); for (const x of [-7, 7]) oval(g, x, -1, 1.5, 2.1, T); g.beginPath(); g.moveTo(-3, 1.6); g.quadraticCurveTo(0, 4, 3, 1.6); g.strokeStyle = T; g.lineWidth = 1.1; g.stroke(); };
+    const muelleTapa = (g) => { placa(g, -9, -2.4, 18, 5, 2.2, vertical(g, -3, 3, '#ff8a80', '#e5303f', '#a3142b'), 1.4); rect(g, -6, -1.6, 9, 1.2, 'rgba(255,255,255,0.6)'); };
+    const lona = (g) => { for (const s of [-1, 1]) placa(g, s * 19 - 2, -1, 4, 6, 1, '#54607d', 1.2); g.save(); camino(g, -20, -4, 40, 7, 3); g.strokeStyle = T; g.lineWidth = 3; g.stroke(); g.clip(); for (let i = 0; i < 5; i++) rect(g, -20 + i * 8, -4, 8, 7, i % 2 ? '#fff' : '#f0384a'); g.fillStyle = vertical(g, -4, 3, 'rgba(255,255,255,0.35)', 'rgba(60,0,30,0.25)'); g.fillRect(-20, -4, 40, 7); g.restore(); };
+
+    /* ---------- OBJETOS Y BICHOS ---------- */
+    const cohete = (g) => { for (const s of [-1, 1]) { orla(g, [[s * 7 - 4, 9], [s * 7 + 4, 9], [s * 7 + 5.4, 13], [s * 7 - 5.4, 13]], '#59627e'); placa(g, s * 7 - 5.4, -11, 10.8, 20, 5, tubo(g, s * 7 - 5.4, s * 7 + 5.4, '#f0384a')); rect(g, s * 7 - 5.4, -1, 10.8, 3, '#fff'); oval(g, s * 7 - 2, -7, 1.4, 2.6, 'rgba(255,255,255,0.75)'); } placa(g, -3, -6, 6, 9, 2, '#ffd23d', 1.2); };
+    const escudo = (g) => { const q = g.createRadialGradient(-5, -6, 1, 0, 0, 16); q.addColorStop(0, 'rgba(255,255,255,0.95)'); q.addColorStop(0.4, 'rgba(130,225,255,0.45)'); q.addColorStop(1, 'rgba(60,150,255,0.7)'); oval(g, 0, 0, 16, 16, T); g.globalCompositeOperation = 'destination-out'; oval(g, 0, 0, 14.6, 14.6, '#000'); g.globalCompositeOperation = 'source-over'; oval(g, 0, 0, 14.6, 14.6, q); suave(g, [[0, -7], [6.4, -4.4], [5.4, 3], [0, 7.6], [-5.4, 3], [-6.4, -4.4]], '#fff'); suave(g, [[0, -4.8], [4.4, -3], [3.6, 2], [0, 5], [-3.6, 2], [-4.4, -3]], '#2f8cf0'); };
+    const burbuja = (g, w) => { const r = w / 2 - 2, q = g.createRadialGradient(0, 0, r * 0.55, 0, 0, r); q.addColorStop(0, 'rgba(130,220,255,0.06)'); q.addColorStop(0.8, 'rgba(110,205,255,0.26)'); q.addColorStop(1, 'rgba(190,245,255,0.85)'); oval(g, 0, 0, r, r, q); oval(g, -r * 0.42, -r * 0.55, r * 0.24, r * 0.12, 'rgba(255,255,255,0.85)', -0.7); oval(g, r * 0.5, r * 0.6, r * 0.12, r * 0.06, 'rgba(255,255,255,0.6)', -0.7); };
+    const medusa = (g) => {
+        g.beginPath(); g.moveTo(-23, 7); g.bezierCurveTo(-26, -24, 26, -24, 23, 7); g.quadraticCurveTo(17, 3, 11.5, 8); g.quadraticCurveTo(6, 3, 0, 9); g.quadraticCurveTo(-6, 3, -11.5, 8); g.quadraticCurveTo(-17, 3, -23, 7); g.closePath(); g.strokeStyle = T; g.lineWidth = 3.4; g.stroke(); g.fillStyle = vertical(g, -18, 9, '#dcb0ff', '#a45bf0', '#6a2cc0'); g.fill();
+        oval(g, -10, -11, 7, 3.4, 'rgba(255,255,255,0.45)', -0.5); for (const [x, y, r] of [[15, -7, 2.2], [17.6, -1, 1.5], [-17.4, -2, 1.7]]) oval(g, x, y, r, r, 'rgba(255,180,250,0.8)');
+        for (const [x, y] of [[-9, -2], [0, -6], [9, -2]]) aro(g, x, y, 4.3, 4.6, '#fff', 1.1);
+    };
+    const platillo = (g) => { oval(g, 0, -8, 14.8, 13.4, T); oval(g, 0, -8, 13.2, 11.8, vertical(g, -20, 0, '#d9fff2', '#6fe3bd', '#2c9f86')); aro(g, 0, -7, 5.4, 6, '#8fe05a', 1); for (const x of [-2.2, 2.2]) { oval(g, x, -8, 1.7, 2.3, '#fff'); oval(g, x, -7.6, 0.9, 1.3, T); } linea(g, [[-2, -11.4], [-4, -14.6]], '#4b9a2f', 1.1); linea(g, [[2, -11.4], [4, -14.6]], '#4b9a2f', 1.1); oval(g, -6, -14, 3.6, 2, 'rgba(255,255,255,0.8)', -0.6); aro(g, 0, 1, 29, 8.6, vertical(g, -8, 10, '#f3f5fb', '#a9b2c9', '#555e7c'), 1.8); oval(g, -6, -2.4, 18, 2, 'rgba(255,255,255,0.7)'); oval(g, 0, 7, 11, 2.6, '#3c4462'); };
+    const remolino = (g, w) => { const r = w / 2, h = g.createRadialGradient(0, 0, r * 0.2, 0, 0, r); h.addColorStop(0, 'rgba(30,0,60,1)'); h.addColorStop(0.45, 'rgba(120,40,190,0.6)'); h.addColorStop(1, 'rgba(120,40,190,0)'); g.fillStyle = h; g.fillRect(-r, -r, w, w); for (let b = 0; b < 4; b++) for (let i = 0; i < 26; i++) { const a = b * 1.571 + i * 0.13, d = r * (0.34 + i * 0.022); g.strokeStyle = alfa(['#ffb3f5', '#c77dff', '#7fa8ff', '#ffd6a0'][b], 0.85 * (1 - i / 26)); g.lineWidth = 4.6 * (1 - i / 30); g.beginPath(); g.arc(0, 0, d, a, a + 0.17); g.stroke(); } oval(g, 0, 0, r * 0.35, r * 0.35, '#fff0ff'); oval(g, 0, 0, r * 0.32, r * 0.32, '#05010f'); };
+    const mancha = (c) => (g, w) => { const q = g.createRadialGradient(0, 0, 0, 0, 0, w / 2); q.addColorStop(0, alfa(c, 0.95)); q.addColorStop(0.35, alfa(c, 0.55)); q.addColorStop(1, alfa(c, 0)); g.fillStyle = q; g.fillRect(-w / 2, -w / 2, w, w); };
+    const estrella = (c) => (g) => { const p = []; for (let i = 0; i < 10; i++) { const a = -1.571 + i * 0.6283, d = i % 2 ? 2.4 : 5.4; p.push([Math.cos(a) * d, Math.sin(a) * d]); } orla(g, p, c, 0.8); };
+    const puf = (g, w) => { for (const [d, c] of [[0, '#c9d3e6'], [-0.05, '#ffffff']]) { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * 1.05, x = Math.cos(a) * w * 0.2 + d * w, y = Math.sin(a) * w * 0.2 + d * w; g.moveTo(x + w * 0.2, y); g.arc(x, y, w * 0.2, 0, 7); } g.fill(); } };
+
+    /* ---------- POR EL CAMINO: se ven detrás, sin contorno y algo apagados
+       para que nadie los tome por plataformas ---------- */
+    const globo = (a, b) => (g) => { suave(g, [[0, -46], [30, -40], [38, -14], [22, 12], [6, 26], [-6, 26], [-22, 12], [-38, -14], [-30, -40]], a); for (const k of [-1, 1]) suave(g, [[k * 5, -42], [k * 22, -36], [k * 26, -12], [k * 13, 14], [k * 5, 24], [k * 10, -10]], b); oval(g, -15, -24, 6, 12, 'rgba(255,255,255,0.3)', 0.4); for (const x of [-6, 6]) raya(g, x, 24, x * 0.8, 38, '#7a5a44', 1); camino(g, -7, 37, 14, 10, 2.4); g.fillStyle = '#a8714a'; g.fill(); rect(g, -7, 37, 14, 2.4, '#7d4f30'); };
+    const PASO = {
+        globo1: [90, 110, globo('#ff8f7a', '#ffd9a0')], globo2: [90, 110, globo('#7fb8f5', '#f2f7ff')], globo3: [90, 110, globo('#b58af0', '#ffc6e6')],
+        cometa: [70, 100, (g) => { linea(g, [[0, 6], [8, 20], [-4, 32], [6, 46]], 'rgba(255,255,255,0.8)', 1.2); for (const [x, y] of [[8, 20], [-4, 32]]) poligono(g, [[x - 5, y - 3], [x + 5, y + 3], [x + 5, y - 3], [x - 5, y + 3]], '#ffd23d'); poligono(g, [[0, -34], [18, -12], [0, 8], [-18, -12]], '#ff7a8a'); poligono(g, [[0, -34], [18, -12], [0, -12]], '#ffd23d'); poligono(g, [[0, 8], [-18, -12], [0, -12]], '#5fc8f0'); }],
+        pajaros: [100, 50, (g) => { for (const [x, y, k] of [[-28, 6, 1], [0, -8, 1.2], [26, 4, 0.9], [38, -12, 0.7]]) { g.strokeStyle = 'rgba(45,60,110,0.7)'; g.lineWidth = 2.2 * k; g.beginPath(); g.moveTo(x - 9 * k, y - 3 * k); g.quadraticCurveTo(x - 4 * k, y - 7 * k, x, y); g.quadraticCurveTo(x + 4 * k, y - 7 * k, x + 9 * k, y - 3 * k); g.stroke(); } }],
+        avion: [130, 60, (g) => { const c = '#e8e4f4'; suave(g, [[-46, -2], [-30, -9], [30, -9], [48, 0], [30, 8], [-34, 7]], c); poligono(g, [[-44, -4], [-54, -24], [-42, -24], [-30, -7]], '#f0607a'); poligono(g, [[-6, 2], [-24, 22], [-12, 22], [14, 3]], '#c3bcdc'); for (let i = 0; i < 6; i++) oval(g, -20 + i * 8, -2, 1.8, 2, '#5a6aa8'); suave(g, [[32, -7], [42, -3], [36, -1], [31, -2]], '#5a6aa8'); }],
+        dirigible: [150, 80, (g) => { oval(g, 0, -6, 58, 22, vertical(g, -28, 16, '#ffc9a8', '#e0708a', '#8a3f78')); for (const [x, y] of [[-52, -22], [-52, 10]]) poligono(g, [[-40, -6], [x, y], [x - 12, y], [-54, -6]], '#a84a80'); oval(g, -8, -16, 34, 5, 'rgba(255,255,255,0.3)'); camino(g, -15, 15, 32, 9, 4); g.fillStyle = '#7a3a70'; g.fill(); for (let i = 0; i < 4; i++) rect(g, -11 + i * 7, 17, 4, 3.4, '#ffe6a0'); }],
+        satelite: [120, 70, (g) => { for (const s of [-1, 1]) { raya(g, 0, 0, s * 20, 0, '#aab2d8', 2.4); for (let i = 0; i < 3; i++) { rect(g, s > 0 ? 18 + i * 12 : -29 - i * 12, -12, 11, 24, '#3f62c8'); rect(g, s > 0 ? 18 + i * 12 : -29 - i * 12, -12, 11, 3, '#7f9cf0'); raya(g, s * (23.5 + i * 12), -12, s * (23.5 + i * 12), 12, '#2a4290', 1); } } camino(g, -9, -13, 18, 26, 4); g.fillStyle = tubo(g, -9, 9, '#d9c48a'); g.fill(); oval(g, 0, -20, 10, 4, '#e8ebf7'); raya(g, 0, -19, 0, -27, '#e8ebf7', 1.4); }],
+        estacion: [190, 110, (g) => { rect(g, -70, -2, 140, 5, '#8a90b8'); for (const s of [-1, 1]) for (const y of [-34, 8]) { rect(g, s * 56 - 13, y, 26, 26, '#4a5fc0'); for (let i = 1; i < 4; i++) raya(g, s * 56 - 13, y + i * 6.5, s * 56 + 13, y + i * 6.5, '#2f3f90', 1); } for (const [x, w] of [[-32, 26], [-3, 30], [30, 22]]) { camino(g, x - w / 2, -11, w, 23, 7); g.fillStyle = vertical(g, -11, 12, '#f0f1fa', '#a8add0', '#5f6498'); g.fill(); oval(g, x, 0, 4, 4, '#ffe6a0'); } camino(g, -11, 12, 16, 22, 6); g.fillStyle = vertical(g, 12, 34, '#c9cce6', '#6a6fa0'); g.fill(); }],
+        saturno: [190, 130, (g) => { g.save(); g.rotate(-0.35); const anillo = (a, b) => { for (const [r, c, l] of [[78, 'rgba(255,224,170,0.75)', 6], [68, 'rgba(230,170,200,0.65)', 5], [60, 'rgba(255,240,210,0.5)', 3]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.ellipse(0, 0, r, r * 0.26, 0, a, b); g.stroke(); } }; anillo(Math.PI, 7); oval(g, 0, 0, 40, 40, bola(g, 0, 0, 44, '#e8a86a')); g.save(); g.beginPath(); g.arc(0, 0, 40, 0, 7); g.clip(); for (const [y, h, c] of [[-20, 7, 'rgba(255,235,200,0.35)'], [-4, 9, 'rgba(170,80,70,0.3)'], [16, 6, 'rgba(255,235,200,0.25)']]) rect(g, -42, y, 84, h, c); oval(g, 26, 24, 46, 46, 'rgba(20,10,50,0.4)'); g.restore(); anillo(0, Math.PI); g.restore(); }],
+        luna: [150, 150, (g) => { oval(g, 0, 0, 74, 74, 'rgba(255,250,225,0.12)'); oval(g, 0, 0, 58, 58, bola(g, 0, 0, 66, '#e4dfcf')); for (const [x, y, r] of [[-20, -16, 13], [16, 8, 17], [-14, 26, 9], [26, -26, 8], [-36, 8, 6]]) { oval(g, x + 1, y + 1.4, r, r * 0.92, 'rgba(255,255,255,0.5)'); oval(g, x, y, r, r * 0.92, 'rgba(150,140,140,0.6)'); } }],
+        tierra: [170, 170, (g) => { oval(g, 0, 0, 82, 82, 'rgba(110,190,255,0.16)'); oval(g, 0, 0, 74, 74, 'rgba(110,190,255,0.2)'); g.save(); g.beginPath(); g.arc(0, 0, 66, 0, 7); g.clip(); rect(g, -70, -70, 140, 140, bola(g, 0, 0, 72, '#3f8fe6')); suave(g, [[-50, -40], [-14, -52], [0, -24], [-22, 2], [-40, 12], [-60, -10]], '#6fc06a'); suave(g, [[14, -8], [46, -16], [60, 14], [34, 46], [20, 26]], '#6fc06a'); suave(g, [[-30, 30], [-8, 24], [0, 48], [-22, 58]], '#d8c98a'); for (const [x, y, a] of [[-10, -34, 40], [24, 4, 34], [-28, 18, 30], [12, 46, 36]]) oval(g, x, y, a, 4.4, 'rgba(255,255,255,0.75)', -0.2); oval(g, 44, 40, 78, 78, 'rgba(8,6,40,0.45)'); g.restore(); }],
+        marte: [90, 90, (g) => { oval(g, 0, 0, 34, 34, bola(g, 0, 0, 38, '#e0704a')); for (const [x, y, r] of [[-10, -6, 7], [10, 10, 9], [12, -14, 4]]) oval(g, x, y, r, r * 0.8, 'rgba(120,40,40,0.4)'); }],
+        nebulosa: [360, 300, (g) => { const r = dado(5); for (let i = 0; i < 16; i++) { const x = (r() - 0.5) * 210, y = (r() - 0.5) * 130, a = 50 + r() * 50, q = g.createRadialGradient(x, y, 0, x, y, a); const c = ['#ff6fc0', '#7a6bff', '#45c8ff'][i % 3]; q.addColorStop(0, alfa(c, 0.22)); q.addColorStop(1, alfa(c, 0)); g.fillStyle = q; g.fillRect(x - a, y - a, 2 * a, 2 * a); } }]
+    };
+    /* Metros a los que se cruza cada cosa, y dónde (0-1 del ancho) */
+    const RUTA = [[120, 'pajaros', 0.7], [210, 'globo1', 0.2], [330, 'cometa', 0.8], [470, 'globo2', 0.78], [600, 'pajaros', 0.3], [730, 'globo3', 0.22], [900, 'avion', 0.6], [1080, 'pajaros', 0.7], [1250, 'globo1', 0.8], [1450, 'dirigible', 0.35], [1700, 'avion', 0.3], [1950, 'dirigible', 0.7], [2250, 'luna', 0.28], [2650, 'satelite', 0.72], [2950, 'nebulosa', 0.5], [3150, 'estacion', 0.4], [3500, 'tierra', 0.75], [3950, 'satelite', 0.25], [4250, 'marte', 0.7], [4600, 'saturno', 0.4]];
+    const VUELTA = ['nebulosa', 'satelite', 'marte', 'estacion', 'nebulosa', 'saturno', 'luna'];   // de 5.000 m en adelante, una cada 380
+
+    /* El prado de salida, con la torre de lanzamiento. Apoyado en el suelo (abajo) */
+    const loma = (g, W, H, f, c1, c2) => { g.fillStyle = vertical(g, 0, H, c1, c2); g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W + 4; x += 4) g.lineTo(x, f(x)); g.lineTo(W, H); g.fill(); };
+    function prado(g, W, H) {
+        const r = dado(12), a = (x) => H * 0.36 + Math.sin(x / 47) * 14 + Math.sin(x / 19 + 2) * 4, b = (x) => H * 0.52 + Math.sin(x / 58 + 2.2) * 15, c = (x) => H * 0.72 + Math.sin(x / 40 + 4) * 7;
+        loma(g, W, H, a, '#a9dcc0', '#7cc49a'); for (let i = 0; i < 15; i++) { const x = r() * W; pino(g, r, x, a(x) + 3, 20 + r() * 16, '#6bb58c'); }
+        loma(g, W, H, b, '#8ed36f', '#5fb552'); for (let i = 0; i < 7; i++) { const x = r() * W; if (Math.abs(x - W * 0.8) > 34) arbol(g, r, x, b(x) + 4, 34 + r() * 20, '#4fa24a'); }
+        /* torre de lanzamiento */
+        const x = W * 0.8, y = b(x) + 8; for (const s of [-1, 1]) linea(g, [[x + s * 13, y], [x + s * 8, y - 92]], '#d8605a', 3); for (let i = 0; i < 6; i++) { const q = y - i * 15, d = 13 - i * 0.85; linea(g, [[x - d, q], [x + d - 1, q - 15], [x - d + 1, q - 15]], i % 2 ? '#d8605a' : '#f4efe6', 1.8); } raya(g, x, y - 92, x, y - 112, '#d8605a', 2); oval(g, x, y - 113, 3, 3, '#ffd23d');
+        loma(g, W, H, c, '#74c94f', '#3f9a3c'); for (let i = 0; i < 60; i++) { const q = r() * W, z = c(q) + r() * 26; if (i % 3) { g.strokeStyle = i % 2 ? '#a5e36a' : '#3f9a3c'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(q, z + 4); g.lineTo(q + (r() - 0.5) * 4, z - 3); g.stroke(); } else { oval(g, q, z, 2, 2, ['#fff', '#ff9ec0', '#ffe27a'][i % 9 / 3 | 0]); oval(g, q, z, 0.8, 0.8, '#f0a020'); } }
+    }
+    return { T, astronauta, PLAT, medio, nube, muelleTapa, lona, cohete, escudo, burbuja, medusa, platillo, remolino, mancha, estrella, puf, PASO, RUTA, VUELTA, prado };
+})();
+/* COMPOSITOR COMÚN: de un estilo y una semilla sale una canción (una lista de
+   notas), siempre la misma para la misma semilla. No suena ni sabe de
+   navegador: la toca comun/orquesta.js y se comprueba en Node. Nació en
+   tirachinas/musica-partida.js, que conserva el suyo.
+
+   Un estilo: { escala: semitonos desde la tónica (5, 6 o 7 notas), tonicas:
+   [midi…], bpm: [min, max], pasos: 16 (4/4) o 12 (3/4), lideres, acomp,
+   fondo, baterias, progs: [[grado × 4]…], puente: [[grado × 4]…] } */
+(function (raiz, fabrica) {
+    if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.Compositor = fabrica();
+})(typeof self !== 'undefined' ? self : this, function () {
+    'use strict';
+    function dado(s) { let a = (Math.imul(s | 0, 2654435761) ^ 0x5bd1e995) >>> 0; const f = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; f(); f(); return f; }
+
+    /* Ritmos de la melodía: [cuándo, cuánto], en semicorcheas */
+    const RITMOS = {
+        16: [[[0, 4], [4, 4], [8, 6], [14, 2]], [[0, 3], [3, 3], [6, 2], [8, 8]], [[0, 2], [2, 2], [4, 4], [8, 2], [10, 2], [12, 4]], [[0, 6], [6, 2], [8, 4], [12, 4]], [[2, 2], [4, 2], [6, 4], [10, 2], [12, 4]], [[0, 4], [6, 2], [8, 3], [11, 3], [14, 2]], [[0, 2], [4, 2], [6, 2], [8, 4], [14, 2]]],
+        12: [[[0, 4], [4, 4], [8, 4]], [[0, 8], [8, 4]], [[0, 2], [2, 2], [4, 4], [8, 4]], [[0, 6], [6, 2], [8, 4]], [[0, 4], [4, 2], [6, 2], [8, 2], [10, 2]]]
+    };
+    function componer(E, semilla, antes) {
+        const Z = E.escala.length, TECHO = Math.round(Z * 11 / 7), mod = (g) => ((g % Z) + Z) % Z, r = dado(semilla * 31 + Z), uno = (l) => l[Math.floor(r() * l.length)];
+        /* de los que se notan más (quién canta y qué acordes), nunca los de la partida anterior */
+        const otro = (l, no) => { const q = l.filter(x => JSON.stringify(x) !== JSON.stringify(no)); return uno(q.length ? q : l); };
+        const lider = otro(E.lideres, antes && antes.lider), prog = otro(E.progs, antes && antes.prog), puente = uno(E.puente), tonica = otro(E.tonicas, antes && antes.tonica), acomp = otro(E.acomp, antes && antes.acomp), bateria = otro(E.baterias, antes && antes.bateria);
+        const bpm = Math.round(E.bpm[0] + r() * (E.bpm[1] - E.bpm[0])), N = E.pasos, notas = [];
+        const nota = (g) => tonica + E.escala[mod(g)] + 12 * Math.floor(g / Z);
+        const en = (c, t, i, m, d, v) => notas.push({ t: c * N + t, i, m, d, v });
+        /* ---- melodía: un motivo de dos compases que se repite y se contesta ---- */
+        const anda = (acorde, ritmo, desde, fin) => {
+            const s = []; let g = desde;
+            ritmo.forEach(([t, d], i) => {
+                const fuerte = t % (N === 12 ? 4 : 8) === 0;
+                if (i) g += r() < 0.68 ? (r() < 0.5 ? 1 : -1) : r() < 0.5 ? 2 : -2;
+                if (g > TECHO) g -= 3; if (g < 2) g += 3;
+                if (fuerte) { /* en los tiempos fuertes, nota del acorde más cercana */ let mejor = g, dm = 99; for (let k = 1; k < TECHO + 2; k++) if ([0, 2, 4].includes(mod(k - acorde)) && Math.abs(k - g) < dm) { mejor = k; dm = Math.abs(k - g); } g = mejor; }
+                s.push([t, d, g]);
+            });
+            if (fin !== undefined) { const u = s[s.length - 1]; const oct = Math.round((u[2] - fin) / Z) * Z; u[2] = fin + oct; u[1] = N - u[0]; }
+            return s;
+        };
+        const parte = (acordes, inicio, cierre) => { const a = uno(RITMOS[N]), b = uno(RITMOS[N]), c0 = anda(acordes[0], a, inicio), c1 = anda(acordes[1], b, c0[c0.length - 1][2]), c2 = anda(acordes[2], a, c0[0][2]), c3 = anda(acordes[3], uno(RITMOS[N]).slice(0, 3), c2[c2.length - 1][2], cierre); return [c0, c1, c2, c3]; };
+        const A = parte(prog, 4 + Math.floor(r() * 4), prog[3] + 2), A2 = [A[0], A[1], A[2], anda(prog[3], uno(RITMOS[N]).slice(0, 3), A[2][0][2], prog[3])], B = parte(puente, Z + Math.floor(r() * 3), puente[3] + 4);
+        /* forma: dos compases de entrada, A A' B A' y un respiro sin melodía */
+        const forma = [['e', prog.slice(0, 2), null], ['A', prog, A], ['A', prog, A2], ['B', puente, B], ['A', prog, A2], ['r', prog, null]];
+        let c = 0;
+        for (const [nombre, acordes, mel] of forma) {
+            acordes.forEach((g, k) => {
+                const flojo = nombre === 'e' || nombre === 'r';
+                if (mel) for (const [t, d, x] of mel[k]) en(c, t, lider, nota(x) + (tonica < 54 ? 12 : 0), d * 0.92, t % 8 === 0 ? 1 : 0.8);
+                /* bajo */
+                const b = nota(g) - (nota(g) > 60 ? 24 : 12);
+                if (N === 12) { en(c, 0, 'bajo', b, 4, 1); if (r() < 0.4) en(c, 8, 'bajo', b + (E.escala.includes(((b + 7 - tonica) % 12 + 12) % 12) ? 7 : 0), 3, 0.7); }
+                else for (const [t, q, v] of { oompah: [[0, 0, 1], [8, 7, 0.9]], galope: [[0, 0, 1], [6, 0, 0.7], [8, 0, 0.9], [14, 7, 0.7]], calipso: [[0, 0, 1], [6, 7, 0.8], [12, 0, 0.9]], ostinato: [[0, 0, 1], [3, 0, 0.6], [6, 0, 0.8], [8, 0, 0.9], [11, 0, 0.6], [14, 0, 0.7]] }[acomp] || [[0, 0, 1], [8, 0, 0.8], [12, 7, 0.7]]) en(c, t, 'bajo', b + (q && !E.escala.includes(((b + q - tonica) % 12 + 12) % 12) ? 0 : q), t === 0 ? 5 : 2, v);
+                /* acompañamiento */
+                const tri = [nota(g), nota(g + 2), nota(g + 4)].map(m => (m > 67 ? m - 12 : m)), ac = (t, d, v) => tri.forEach(m => en(c, t, E.fondo, m, d, v * 0.62)), ar = (l, paso, v) => l.forEach((q, i) => en(c, i * paso, E.fondo, tri[q % 3] + (q > 2 ? 12 : 0), paso * 1.5, v));
+                if (N === 12) { if (acomp === 'vals') { ac(4, 3, 0.8); ac(8, 3, 0.7); } else ar([0, 1, 2, 3, 2, 1], 2, 0.6); }
+                else if (acomp === 'rasgueo') { for (const [t, v] of [[4, 1], [7, 0.6], [12, 1], [14, 0.6]]) ac(t, 2, v); }
+                else if (acomp === 'oompah') { ac(4, 2, 1); ac(12, 2, 1); }
+                else if (acomp === 'calipso') { for (const t of [3, 6, 10, 14]) ac(t, 2, 0.85); }
+                else if (acomp === 'galope') { for (const t of [2, 3, 6, 7, 10, 11, 14, 15]) if (t % 2 === 0) ac(t, 1.4, 0.7); else en(c, t, E.fondo, tri[0], 1, 0.4); }
+                else if (acomp === 'ostinato') ar([0, 2, 1, 2, 3, 2, 1, 2], 2, 0.6);
+                else ar([0, 1, 2, 3, 2, 1, 2, 1], 2, 0.62);
+                if (nombre === 'B' || nombre === 'r') tri.forEach(m => en(c, 0, 'colchon', m, N, 0.8));
+                /* batería: floja a la entrada, redoble al cerrar cada parte */
+                const golpe = (l, i, v) => l.forEach(t => { if (t < N) en(c, t, i, 0, 1, v); });
+                const cada = (n, i, v) => { for (let t = 0; t < N; t += n) en(c, t, i, 0, 1, v * (t % (n * 2) ? 0.6 : 1)); };
+                if (N === 12) { if (bateria === 'cascabel') { cada(2, 'cascabel', 0.7); golpe([0], 'bombo', 0.6); } else { golpe([0], 'bombo', 0.6); golpe([4, 8], 'escobilla', 0.8); } }
+                else if (bateria === 'ligera') { golpe([0, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'caja0', 0.7); cada(2, 'plato', 0.5); }
+                else if (bateria === 'palmas') { golpe([0, 6, 8], 'bombo', 0.8); if (!flojo) golpe([4, 12], 'palma', 0.9); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'tren') { golpe([0, 8], 'bombo', 0.8); for (let t = 0; t < N; t++) en(c, t, 'escobilla', 0, 1, t % 4 === 2 ? 0.8 : 0.32); }
+                else if (bateria === 'galope') { golpe([0, 8], 'bombo', 0.9); golpe([2, 3, 6, 7, 10, 11, 14, 15], 'bloque', 0.5); if (!flojo) golpe([4, 12], 'palma', 0.6); }
+                else if (bateria === 'bongos') { golpe([0, 3, 6, 10, 12], 'bongo', 0.8); golpe([4, 7, 14], 'bongo2', 0.7); cada(2, 'maraca', 0.45); golpe([0], 'bombo', 0.6); }
+                else if (bateria === 'clave') { golpe([0, 6, 12], 'bombo', 0.75); golpe(k % 2 ? [4, 8] : [0, 6, 12], 'bloque', 0.8); cada(2, 'maraca', 0.6); }
+                else if (bateria === 'timbales') { golpe([0, 3, 6, 8, 11, 14], 'timbal', 0.85); if (!flojo) golpe([4, 12], 'caja0', 0.7); }
+                else { golpe([0, 8], 'bombo', 0.95); golpe([4, 12, 14], 'caja0', 0.75); cada(4, 'plato', 0.6); }
+                if (!flojo && k === acordes.length - 1 && N === 16) golpe([13, 14, 15], bateria === 'bongos' || bateria === 'clave' ? 'bongo2' : 'caja0', 0.45);
+                c++;
+            });
+        }
+        notas.sort((a, b) => a.t - b.t);
+        return { semilla, nombre: E.nombre, lider, acomp, bateria, prog, tonica, escala: E.escala, bpm, pasos: N, compases: c, total: c * N, segundos: c * N * 15 / bpm, notas };
+    }
+    return { componer };
+});
+/* ORQUESTA COMÚN: la mesa de mezclas, las voces (nota y soplo), los
+   instrumentos y la banda que toca lo que escribe comun/compositor.js. Todo
+   se fabrica con osciladores y ruido, sin grabaciones. Necesita EST (el menú
+   estándar), que lleva el contexto y los interruptores de música y efectos.
+   Nació en tirachinas/sonido.js, que conserva la suya.
+
+   Orquesta.nota(S, t, {...}), Orquesta.soplo(S, t, {...})   — S es la mesa
+   Orquesta.efectos({ FX, minimo, siempre })  → sonar(nombre, datos)
+   Orquesta.banda({ estilo(), ritmo() })  → { nueva, arrancar, parar, cancion }
+   Las funciones reciben la mesa para poder tocarlas en un
+   OfflineAudioContext y medir el volumen (medir-sonido.js). */
+const Orquesta = (() => {
+let mesaViva = null;
+const az = (a, b) => a + Math.random() * (b - a);
+const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+function montarMesa(c, salEfectos, salMusica) {
+    const S = { c, activos: 0 }, G = (v, d) => { const g = c.createGain(); g.gain.value = v; if (d) g.connect(d); return g; };
+    /* Un compresor por canal: diez tablas rompiéndose a la vez no saturan */
+    const comp = (d, umbral) => { const k = c.createDynamicsCompressor(); k.threshold.value = umbral; k.ratio.value = 6; k.attack.value = 0.003; k.release.value = 0.16; k.connect(d); return k; };
+    /* Tras el compresor, un tope redondeado: el arranque de una explosión con
+       doce piezas rompiéndose se colaba 3 dB por encima (medido) */
+    const tope = c.createWaveShaper(), cur = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cur[i] = Math.tanh(x * 1.15) / 1.15 * 1.05; } tope.curve = cur; tope.connect(salEfectos);
+    S.efectos = comp(tope, -16);
+    /* La música, por debajo de los efectos: a 1 quedaba 8,6 dB por encima de la de antes */
+    S.musica = comp(G(0.62, salMusica), -18);
+    const n = Math.floor(c.sampleRate * 2); S.ruido = c.createBuffer(1, n, c.sampleRate); const d = S.ruido.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    /* Eco de sala: ruido que se apaga. Uno solo para todo */
+    const l = Math.floor(c.sampleRate * 1.1), ir = c.createBuffer(2, l, c.sampleRate); for (let k = 0; k < 2; k++) { const x = ir.getChannelData(k); let y = 0; for (let i = 0; i < l; i++) { y += ((Math.random() * 2 - 1) - y) * 0.45; x[i] = y * Math.pow(1 - i / l, 3.2); } }
+    const eco = (d2, v) => { const k = c.createConvolver(); k.buffer = ir; const o = G(v, d2); k.connect(o); return k; };
+    S.ecoE = eco(S.efectos, 0.5); S.ecoM = eco(S.musica, 0.4);
+    return S;
+}
+function mesa() {
+    const c = EST.contexto(); if (!c) return null;
+    if (!mesaViva || mesaViva.c !== c) { try { mesaViva = montarMesa(c, EST.audio.busEfectos, EST.audio.busMusica); } catch (e) { return null; } }
+    return mesaViva;
+}
+/* Salida de una voz: volumen, sitio en estéreo y un poco de eco */
+function salida(S, o) {
+    const v = S.c.createGain(), nodos = [v]; let f = v;
+    if (o.pan && S.c.createStereoPanner) { const p = S.c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, o.pan)); v.connect(p); f = p; nodos.push(p); }
+    f.connect(o.bus || S.efectos); if (o.eco) { const e = S.c.createGain(); e.gain.value = o.eco; f.connect(e); e.connect(o.bus && o.bus !== S.efectos ? S.ecoM : S.ecoE); nodos.push(e); }
+    return { v, nodos };
+}
+/* Desconectar al acabar: los nodos colgados se comen la memoria en una partida larga */
+/* Se guardan hasta que acaban: si no, Chrome puede recoger una nota antes de
+   que avise y el contador se queda alto para siempre (con 70 calla efectos) */
+const vivas = new Set();
+const limpiar = (S, src, nodos) => { S.activos++; vivas.add(src); src.onended = () => { S.activos--; vivas.delete(src); try { src.disconnect(); nodos.forEach(n => n.disconnect()); } catch (e) {} }; };
+function curva(g, t, a, d, v) { g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(v, t + a); g.exponentialRampToValueAtTime(0.0001, t + Math.max(a + 0.01, d)); }
+/* nota: { f, f2, d, o: onda, v, a: ataque, fil: [desde, hasta], vib: [Hz, cuánto], pan, eco, bus } */
+function nota(S, t, o) {
+    try {
+        const x = S.c.createOscillator(), s = salida(S, o); x.type = o.o || 'sine'; x.frequency.setValueAtTime(Math.max(20, o.f), t); if (o.f2) x.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t + (o.df || o.d));
+        curva(s.v.gain, t, o.a || 0.004, o.d, o.v);
+        if (o.fil) { const f = S.c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = o.q || 0.8; f.frequency.setValueAtTime(o.fil[0], t); f.frequency.exponentialRampToValueAtTime(Math.max(40, o.fil[1]), t + o.d); x.connect(f); f.connect(s.v); s.nodos.push(f); } else x.connect(s.v);
+        if (o.vib) { const l = S.c.createOscillator(), g = S.c.createGain(); l.frequency.value = o.vib[0]; g.gain.value = o.f * o.vib[1]; l.connect(g); g.connect(x.frequency); l.start(t); l.stop(t + o.d + 0.03); s.nodos.push(l, g); }
+        limpiar(S, x, s.nodos); x.start(t); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+/* soplo: ruido filtrado { tipo, f, f2, q, d, v, a, pan, eco, bus } */
+function soplo(S, t, o) {
+    try {
+        const x = S.c.createBufferSource(), f = S.c.createBiquadFilter(), s = salida(S, o); x.buffer = S.ruido; x.loop = true; f.type = o.tipo || 'bandpass'; f.Q.value = o.q || 1; f.frequency.setValueAtTime(o.f, t); if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + o.d);
+        curva(s.v.gain, t, o.a || 0.002, o.d, o.v); x.connect(f); f.connect(s.v); s.nodos.push(f); limpiar(S, x, s.nodos); x.start(t, Math.random() * 1.9); x.stop(t + o.d + 0.03);
+    } catch (e) {}
+}
+
+const TOCA = {
+    punteo(S, t, f, d, v, b) { nota(S, t, { f, d: 0.42, o: 'triangle', v: v * 0.15, fil: [f * 9, f * 1.6], bus: b, a: 0.003 }); nota(S, t, { f: f * 2, d: 0.13, v: v * 0.045, bus: b }); },
+    guitarra(S, t, f, d, v, b) { nota(S, t, { f, d: Math.max(0.3, d * 1.3), o: 'sawtooth', v: v * 0.1, fil: [f * 7, f * 1.3], bus: b, a: 0.003, eco: 0.18 }); nota(S, t, { f: f * 1.004, d: 0.25, o: 'triangle', v: v * 0.07, bus: b }); },
+    marimba(S, t, f, d, v, b) { nota(S, t, { f, d: 0.38, v: v * 0.2, bus: b, a: 0.002, eco: 0.15 }); nota(S, t, { f: f * 3.93, d: 0.07, v: v * 0.05, bus: b, a: 0.002 }); },
+    campana(S, t, f, d, v, b) { for (const [k, q, l] of [[1, 0.12, 1], [2.76, 0.03, 0.4], [5.4, 0.012, 0.18]]) nota(S, t, { f: f * k, d: 0.95 * l, v: v * q, bus: b, a: 0.002, eco: 0.35 }); },
+    caja(S, t, f, d, v, b) { nota(S, t, { f: f * 2, d: 0.6, v: v * 0.085, bus: b, a: 0.002, eco: 0.35 }); nota(S, t, { f: f * 6.1, d: 0.12, v: v * 0.016, bus: b }); nota(S, t, { f, d: 0.35, o: 'triangle', v: v * 0.05, bus: b }); },
+    acero(S, t, f, d, v, b) { nota(S, t, { f: f * 1.012, f2: f, df: 0.05, d: 0.5, v: v * 0.15, bus: b, a: 0.004, eco: 0.25 }); nota(S, t, { f: f * 2.003, d: 0.34, v: v * 0.07, bus: b }); nota(S, t, { f: f * 3.01, d: 0.16, v: v * 0.028, bus: b }); },
+    flauta(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, v: v * 0.15, bus: b, a: 0.045, vib: [5.2, 0.007], eco: 0.3 }); nota(S, t, { f: f * 2, d, v: v * 0.022, bus: b, a: 0.04 }); soplo(S, t, { f: f * 2, q: 4, d: 0.08, v: v * 0.05, a: 0.02, bus: b }); },
+    silbido(S, t, f, d, v, b) { nota(S, t, { f: f * 1.94, f2: f * 2, df: 0.05, d: d + 0.06, v: v * 0.085, bus: b, a: 0.03, vib: [5.8, 0.009], eco: 0.35 }); },
+    acordeon(S, t, f, d, v, b) { for (const k of [0.996, 1.005]) nota(S, t, { f: f * k, d: d + 0.05, o: 'square', v: v * 0.04, fil: [f * 5, f * 4], bus: b, a: 0.03 }); },
+    metal(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.05, o: 'sawtooth', v: v * 0.085, fil: [f * 6, f * 2], bus: b, a: 0.025, vib: [5, 0.005], eco: 0.22 }); nota(S, t, { f: f * 0.5, d, o: 'triangle', v: v * 0.05, bus: b, a: 0.02 }); },
+    bajo(S, t, f, d, v, b) { nota(S, t, { f, d: d + 0.08, o: 'triangle', v: v * 0.25, bus: b, a: 0.006, fil: [900, 260] }); nota(S, t, { f, d: d * 0.8, v: v * 0.12, bus: b }); },
+    colchon(S, t, f, d, v, b) { nota(S, t, { f, d: d * 1.15, o: 'triangle', v: v * 0.032, bus: b, a: d * 0.35, eco: 0.4 }); },
+    bombo(S, t, f, d, v, b) { nota(S, t, { f: 128, f2: 44, df: 0.09, d: 0.2, v: v * 0.38, bus: b, a: 0.002 }); },
+    timbal(S, t, f, d, v, b) { nota(S, t, { f: 118, f2: 70, df: 0.12, d: 0.32, v: v * 0.3, bus: b, a: 0.002, eco: 0.25 }); soplo(S, t, { tipo: 'lowpass', f: 700, d: 0.05, v: v * 0.1, bus: b }); },
+    caja0(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 1500, d: 0.11, v: v * 0.13, bus: b }); nota(S, t, { f: 210, f2: 140, d: 0.07, o: 'triangle', v: v * 0.11, bus: b }); },
+    plato(S, t, f, d, v, b) { soplo(S, t, { tipo: 'highpass', f: 7200, d: 0.045, v: v * 0.07, bus: b }); },
+    maraca(S, t, f, d, v, b) { soplo(S, t, { f: 5600, q: 1.4, d: 0.05, v: v * 0.09, a: 0.012, bus: b }); },
+    escobilla(S, t, f, d, v, b) { soplo(S, t, { f: 3200, q: 0.7, d: 0.09, v: v * 0.09, a: 0.016, bus: b }); },
+    palma(S, t, f, d, v, b) { for (const q of [0, 0.011, 0.023]) soplo(S, t + q, { f: 1350, q: 1.3, d: q ? 0.09 : 0.02, v: v * 0.17, bus: b, eco: 0.2 }); },
+    bloque(S, t, f, d, v, b) { nota(S, t, { f: 980, f2: 900, d: 0.05, v: v * 0.1, bus: b, a: 0.001 }); },
+    bongo(S, t, f, d, v, b) { nota(S, t, { f: 235, f2: 185, d: 0.12, v: v * 0.19, bus: b, a: 0.002 }); },
+    bongo2(S, t, f, d, v, b) { nota(S, t, { f: 345, f2: 290, d: 0.09, v: v * 0.16, bus: b, a: 0.002 }); },
+    cascabel(S, t, f, d, v, b) { for (const k of [5200, 6900, 8300]) nota(S, t, { f: k * az(0.98, 1.02), d: 0.08, v: v * 0.014, bus: b }); }
+};
+/* ---------- EFECTOS ----------
+   minimo: ms entre dos iguales; siempre: los que suenan aunque haya mucho lío */
+function efectos(cfg) {
+    const ultimo = {}, sonados = [];
+    const sonar = (que, d) => {
+        d = d || {}; const f = cfg.FX[que]; if (!f) return;
+        const ahora = performance.now(), m = (cfg.minimo || {})[que]; if (m && (ultimo[que] || -1e9) + m > ahora) return;
+        ultimo[que] = ahora; sonados.push(que); if (sonados.length > 200) sonados.shift();   // también en silencio: lo miran las pruebas
+        if (!EST.audio.efectos) return;
+        const S = mesa(); if (!S || (S.activos > 70 && !(cfg.siempre || []).includes(que))) return;
+        f(S, S.c.currentTime + 0.004, d);
+    };
+    sonar.sonados = sonados; return sonar;
+}
+/* Fondo continuo muy flojo: [tipo de filtro, Hz, Q, volumen, Hz del vaivén] */
+function aire() {
+    let a = null;
+    return {
+        suena: () => !!a,
+        para() { if (!a) return; const { S, x, l, g } = a, c = S.c; a = null; try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setTargetAtTime(0, c.currentTime, 0.12); x.stop(c.currentTime + 0.7); l.stop(c.currentTime + 0.7); } catch (e) {} },
+        pon(def) {
+            if (a || !EST.audio.efectos) return; const S = mesa(); if (!S) return;
+            try {
+                const c = S.c, [tipo, f, q, v, lento] = def, x = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain(), lf = c.createGain(), t = c.currentTime;
+                x.buffer = S.ruido; x.loop = true; b.type = tipo; b.frequency.value = f; b.Q.value = q; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.5); l.frequency.value = lento * az(0.85, 1.15); lg.gain.value = v * 0.6; lf.gain.value = f * 0.35;
+                l.connect(lg); lg.connect(g.gain); l.connect(lf); lf.connect(b.frequency); x.connect(b); b.connect(g); g.connect(S.efectos); x.onended = () => { try { [x, b, g, l, lg, lf].forEach(n => n.disconnect()); } catch (e) {} }; x.start(t); l.start(t); a = { S, x, l, g };
+            } catch (e) {}
+        }
+    };
+}
+/* ---------- LA BANDA ----------
+   Un solo temporizador. Solo despierta a mirar: las notas van con la hora del
+   reloj de audio, que no se desvía aunque el juego vaya cargado. Al acabar una
+   vuelta compone otra con el mismo estilo: no se repite ni dentro de la partida */
+const semillaNueva = () => 1 + Math.floor(Math.random() * 2147483000);
+function banda(cfg) {
+    let k = null, timer = null, ultima = null;
+    const callar = () => { if (!k || !k.g) return; const g = k.g, c = k.S.c; k.g = null; try { g.gain.setTargetAtTime(0, c.currentTime, 0.09); setTimeout(() => { try { g.disconnect(); } catch (e) {} }, 1800); } catch (e) {} };
+    const quieto = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+    function vuelta() {
+        timer = null; if (!k || !k.g || !EST.audio.musica) return;
+        const c = k.S.c, ahora = c.currentTime, C = k.c, paso = 15 / (C.bpm * (cfg.ritmo ? cfg.ritmo() : 1));
+        if (k.inicio === null) k.inicio = ahora + 0.1 - (k.i < C.notas.length ? C.notas[k.i].t * paso : 0);
+        else if (k.paso !== paso) k.inicio = ahora - (ahora - k.inicio) / k.paso * paso;   // cambia la velocidad sin saltar de compás
+        k.paso = paso;
+        while (k.i < C.notas.length) {
+            const n = C.notas[k.i], t = k.inicio + n.t * paso; if (t > ahora + 0.22) break;
+            k.i++; if (t < ahora - 0.05) continue;   // el móvil se durmió: lo pasado no se toca de golpe
+            TOCA[n.i](k.S, Math.max(ahora, t + az(0, 0.006)), hz(n.m), n.d * paso, n.v * az(0.88, 1), k.g);
+        }
+        if (k.i >= C.notas.length && ahora > k.inicio + C.total * paso - 0.25) { k.inicio += C.total * paso; k.c = Compositor.componer(cfg.estilo(), semillaNueva(), null); k.i = 0; ultima = k.c; }
+        timer = setTimeout(vuelta, 40);
+    }
+    return {
+        nueva() { callar(); k = { c: Compositor.componer(cfg.estilo(), semillaNueva(), ultima), i: 0, inicio: null, paso: 0, g: null }; ultima = k.c; },
+        arrancar() { if (timer !== null || !EST.audio.musica) return; const S = mesa(); if (!S) return; if (!k) this.nueva(); callar(); k.S = S; k.g = S.c.createGain(); k.g.connect(S.musica); k.inicio = null; vuelta(); },
+        parar() { quieto(); callar(); },
+        cancion: () => k && k.c
+    };
+}
+return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voces: () => (mesaViva ? mesaViva.activos : 0) };
+})();
+/* La música de cada tramo del viaje. La compone comun/compositor.js */
+(function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.EstilosSalta = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
+    const MAYOR = [0, 2, 4, 5, 7, 9, 11], MIXO = [0, 2, 4, 5, 7, 9, 10], LIDIO = [0, 2, 4, 6, 7, 9, 11], DOR = [0, 2, 3, 5, 7, 9, 10];
+    const E = (nombre, escala, tonicas, bpm, lideres, acomp, fondo, baterias, progs, puente) => ({ nombre, escala, tonicas, bpm, pasos: 16, lideres, acomp, fondo, baterias, progs, puente });
+    return {
+        cielo: E('Despegue', MAYOR, [57, 60, 62, 64], [128, 142], ['marimba', 'silbido', 'acordeon'], ['calipso', 'rasgueo', 'oompah'], 'marimba', ['clave', 'palmas', 'ligera'], [[0, 3, 4, 0], [0, 5, 3, 4], [0, 4, 3, 4], [0, 0, 3, 4]], [[3, 4, 0, 5], [5, 3, 0, 4], [1, 4, 0, 4]]),
+        ocaso: E('Sobre las nubes', MIXO, [55, 57, 60, 62], [122, 134], ['acero', 'flauta', 'guitarra'], ['arpegio', 'calipso'], 'colchon', ['bongos', 'ligera', 'clave'], [[0, 6, 3, 0], [0, 3, 6, 4], [0, 4, 3, 3], [0, 6, 5, 4]], [[3, 6, 0, 4], [5, 3, 6, 4], [3, 3, 0, 4]]),
+        noche: E('Estrellas', DOR, [52, 55, 57, 59], [116, 128], ['campana', 'caja', 'acero'], ['arpegio', 'ostinato'], 'colchon', ['ligera', 'bongos'], [[0, 3, 0, 4], [0, 2, 3, 4], [0, 5, 6, 4], [0, 6, 3, 0]], [[5, 6, 0, 4], [3, 2, 6, 4], [5, 3, 0, 4]]),
+        espacio: E('En órbita', LIDIO, [50, 52, 55, 57], [118, 130], ['caja', 'silbido', 'campana'], ['ostinato', 'arpegio', 'calipso'], 'colchon', ['clave', 'ligera', 'timbales'], [[0, 1, 0, 4], [0, 4, 1, 0], [0, 2, 1, 4], [0, 5, 1, 4]], [[1, 1, 4, 4], [5, 1, 2, 4], [3, 1, 0, 4]])
+    };
+});
 /* ==========================================================
    SALTA Y SUBE — el juego (pantalla, controles, modos)
-   Las reglas y la física están en motor-salta.js (Salta). Aquí: el
-   dibujo (astronauta, plataformas, bichos y cielo propios), la
-   inclinación, el dedo y el teclado, el reto del día y la carrera por el
+   Las reglas y la física están en motor-salta.js (Salta). El
+   dibujo está en dibujo.js y arte.js y el sonido en sonido.js: se meten
+   aquí dentro al montar. Aquí: la inclinación, el dedo y el teclado, el reto del día y la carrera por el
    enlace.
    ========================================================== */
 (() => {
@@ -3298,27 +3817,61 @@ function semillaDe(t) { let h = 2166136261; for (let i = 0; i < t.length; i++) {
 const metaDelDia = (f) => META_DIA[new Date(f + 'T12:00:00').getDay()];
 
 /* ==========================================================
-   SONIDO
+   SONIDO (esto va dentro de juego.js, donde pone SONIDO)
+   Efectos con la orquesta común, el aire de cada tramo y la música.
    ========================================================== */
-const sonido = {
-    salto() { EST.efecto('salto', 40, [[330, 0.12, 'sine', 0.09, 0, 620]]); },
-    muelle() { EST.efecto('muelle', 60, [[220, 0.25, 'triangle', 0.12, 0, 1100]]); },
-    trampolin() { EST.efecto('tramp', 60, [[180, 0.35, 'square', 0.06, 0, 900], [360, 0.3, 'sine', 0.08, 0.05, 1400]]); },
-    rompe() { EST.ruido && EST.ruido(0.18, 0.18, 1800, 200); EST.efecto('rompe', 60, [[140, 0.12, 'sawtooth', 0.06, 0, 70]]); },
-    nube() { EST.efecto('nube', 60, [[520, 0.15, 'sine', 0.05, 0, 380]]); },
-    dispara() { EST.efecto('dispara', 60, [[900, 0.08, 'square', 0.04, 0, 400]]); },
-    mata() { EST.efecto('mata', 60, [[660, 0.08, 'square', 0.06], [990, 0.12, 'square', 0.05, 0.06]]); },
-    cohete() { EST.efecto('cohete', 200, [[120, 1.2, 'sawtooth', 0.05, 0, 520]]); },
-    escudo() { EST.efecto('escudo', 100, [[784, 0.12, 'sine', 0.08], [1175, 0.2, 'sine', 0.08, 0.1]]); },
-    meta() { EST.efecto('meta', 0, [[523, 0.15, 'square', 0.06], [659, 0.15, 'square', 0.06, 0.12], [784, 0.3, 'square', 0.06, 0.24]]); },
-    cae() { EST.efecto('cae', 0, [[700, 0.7, 'triangle', 0.1, 0, 120]]); },
-    choca() { EST.efecto('choca', 0, [[200, 0.3, 'sawtooth', 0.09, 0, 60]]); },
-    cuenta(final) { EST.efecto('cuenta', 0, [[final ? 880 : 440, 0.12, 'square', 0.05]]); }
+const { nota, soplo, az: entreAz } = Orquesta, tono = Orquesta.hz, uno = (l) => l[Math.floor(Math.random() * l.length)];
+/* El bote suena cada medio segundo: corto, flojo y siempre con otra nota de la escala */
+const BOTE = [0, 2, 4, 7, 9, 12]; let ultimoBote = 0;
+const FX = {
+    salto(Q, t, d) { let i = Math.floor(entreAz(0, BOTE.length)); if (i === ultimoBote) i = (i + 1) % BOTE.length; ultimoBote = i; const f = tono(62 + BOTE[i]) * entreAz(0.995, 1.005); nota(Q, t, { f, f2: f * 1.75, d: 0.13, o: 'triangle', v: 0.13, pan: d.pan }); nota(Q, t, { f: 150, f2: 70, d: 0.07, v: 0.17, pan: d.pan }); soplo(Q, t, { f: entreAz(700, 1100), q: 1, d: 0.05, v: 0.08, pan: d.pan }); },
+    muelle(Q, t, d) { const f = entreAz(190, 220); nota(Q, t, { f, f2: f * 4.6, d: 0.42, o: 'triangle', v: 0.24, vib: [23, 0.1], pan: d.pan, eco: 0.25 }); for (const k of [3.1, 4.7]) nota(Q, t, { f: f * k, d: 0.2, v: 0.05, pan: d.pan }); },
+    trampolin(Q, t, d) { const f = entreAz(120, 140); nota(Q, t, { f: f * 1.4, f2: f * 0.6, d: 0.16, v: 0.4, pan: d.pan }); nota(Q, t + 0.08, { f, f2: f * 9, d: 0.75, o: 'triangle', v: 0.2, eco: 0.35, pan: d.pan }); [0, 4, 7, 12, 16].forEach((m, i) => nota(Q, t + 0.1 + i * 0.06, { f: tono(72 + m), d: 0.2, o: 'square', v: 0.035, fil: [5000, 2000], eco: 0.35 })); },
+    rompe(Q, t, d) { for (let i = 0; i < 6; i++) soplo(Q, t + i * entreAz(0.012, 0.03), { f: entreAz(500, 1700), q: 2.4, d: 0.05, v: 0.32, pan: d.pan }); nota(Q, t, { f: entreAz(150, 180), f2: 60, d: 0.14, o: 'triangle', v: 0.3, pan: d.pan }); },
+    nube(Q, t, d) { soplo(Q, t, { f: entreAz(500, 700), f2: 1500, q: 0.7, d: 0.26, a: 0.05, v: 0.16, pan: d.pan }); nota(Q, t, { f: tono(uno([79, 81, 84])), d: 0.28, v: 0.05, eco: 0.4, pan: d.pan }); },
+    dispara(Q, t, d) { const f = entreAz(1050, 1250); nota(Q, t, { f, f2: f * 0.4, d: 0.11, o: 'square', v: 0.055, fil: [5200, 1500], pan: d.pan }); nota(Q, t, { f: f * 1.5, d: 0.08, v: 0.04, eco: 0.3, pan: d.pan }); },
+    mata(Q, t, d) { nota(Q, t, { f: entreAz(620, 720), f2: 160, d: 0.2, o: 'sawtooth', v: 0.14, fil: [2600, 600], q: 3, pan: d.pan }); soplo(Q, t, { f: 1500, f2: 400, q: 1, d: 0.16, v: 0.24, pan: d.pan }); const b = uno([72, 74, 76]); [0, 7, 12].forEach((m, i) => nota(Q, t + 0.06 + i * 0.06, { f: tono(b + m) * entreAz(0.998, 1.002), d: 0.2, o: 'square', v: 0.045, fil: [5000, 1800], eco: 0.3 })); },
+    pisa(Q, t, d) { nota(Q, t, { f: entreAz(240, 280), f2: 110, d: 0.11, v: 0.36, pan: d.pan }); nota(Q, t + 0.05, { f: entreAz(420, 480), f2: 980, d: 0.18, o: 'triangle', v: 0.17, pan: d.pan }); const b = uno([74, 76, 79]); for (const [m, q] of [[0, 0.08], [7, 0.15]]) nota(Q, t + q, { f: tono(b + m), d: 0.22, o: 'square', v: 0.045, fil: [5000, 1800], eco: 0.3 }); },
+    /* 2,6 s de empuje: lo que dura la mochila */
+    cohete(Q, t, d) { nota(Q, t, { f: 90, f2: 48, d: 0.3, v: 0.4 }); soplo(Q, t, { tipo: 'lowpass', f: 1500, f2: 700, d: 2.6, a: 0.05, v: 0.42 }); soplo(Q, t, { f: 420, f2: 1700, q: 0.8, d: 2.4, a: 0.2, v: 0.2 }); nota(Q, t, { f: 72 * entreAz(0.97, 1.03), f2: 190, d: 2.3, a: 0.05, o: 'sawtooth', v: 0.12, fil: [700, 1400] }); },
+    escudo(Q, t, d) { for (const [m, q] of [[76, 0], [83, 0.08], [88, 0.16]]) nota(Q, t + q, { f: tono(m) * entreAz(0.997, 1.003), d: 0.55, v: 0.1, a: 0.01, eco: 0.45, pan: d.pan }); nota(Q, t, { f: 300, f2: 900, d: 0.4, a: 0.06, v: 0.1, vib: [9, 0.05] }); },
+    /* cada mil metros */
+    mil(Q, t) { const b = uno([67, 69, 72]); [0, 4, 7, 12].forEach((m, i) => nota(Q, t + i * 0.09, { f: tono(b + m) * entreAz(0.998, 1.002), d: i === 3 ? 0.6 : 0.16, o: 'square', v: 0.05, fil: [4600, 1500], eco: 0.4 })); },
+    meta(Q, t) { const b = uno([60, 62, 64]); uno([[[0, 0], [4, 1], [7, 2], [12, 3.4]], [[7, 0], [7, 0.7], [9, 1.6], [12, 3]], [[0, 0], [7, 1], [4, 2], [12, 3]]]).forEach(([m, q], i) => { const f = tono(b + m) * entreAz(0.998, 1.002), u = i === 3, d = u ? 1 : 0.24; nota(Q, t + q * 0.13, { f, d, o: 'sawtooth', v: 0.09, fil: [3600, 1200], eco: 0.4 }); nota(Q, t + q * 0.13, { f: f / 2, d, o: 'triangle', v: 0.1 }); if (u) for (const k of [4, 7]) nota(Q, t + q * 0.13, { f: tono(b + m + k), d, o: 'triangle', v: 0.06, eco: 0.3 }); }); },
+    cae(Q, t) { const f = entreAz(820, 940); nota(Q, t, { f, f2: 130, d: 1, o: 'triangle', v: 0.2, vib: [7, 0.04], eco: 0.3 }); soplo(Q, t, { f: 1800, f2: 300, q: 0.8, d: 1, a: 0.1, v: 0.2 }); },
+    choca(Q, t, d) { nota(Q, t, { f: entreAz(200, 230), f2: 46, d: 0.34, v: 0.42, pan: d.pan }); soplo(Q, t, { tipo: 'lowpass', f: 3000, f2: 200, d: 0.3, v: 0.4, pan: d.pan, eco: 0.3 }); [7, 3, 0].forEach((m, i) => nota(Q, t + 0.18 + i * 0.13, { f: tono(60 + m) * entreAz(0.997, 1.003), d: 0.24, o: 'square', v: 0.06, fil: [2400, 800] })); },
+    traga(Q, t) { nota(Q, t, { f: entreAz(480, 560), f2: 32, d: 1.3, o: 'sawtooth', v: 0.16, fil: [2400, 120], vib: [13, 0.12], eco: 0.5 }); soplo(Q, t, { f: 2400, f2: 90, q: 1.2, d: 1.3, a: 0.2, v: 0.32, eco: 0.3 }); },
+    cuenta(Q, t) { const f = 523 * entreAz(0.996, 1.004); nota(Q, t, { f, d: 0.2, o: 'square', v: 0.06, fil: [3000, 1000], eco: 0.3 }); nota(Q, t, { f: f / 2, d: 0.2, o: 'triangle', v: 0.13 }); },
+    ya(Q, t) { const f = 1046 * entreAz(0.996, 1.004); for (const k of [1, 1.5]) nota(Q, t, { f: f * k, d: 0.55, o: 'square', v: 0.055 / k, fil: [5000, 1200], eco: 0.4 }); soplo(Q, t, { f: 500, f2: 2600, q: 0.8, d: 0.5, a: 0.08, v: 0.2 }); }
 };
-const musica = EST.musica({ bpm: 132, acordes: [
-    { bajo: 130.81, notas: [261.63, 329.63, 392] }, { bajo: 110, notas: [220, 261.63, 329.63] },
-    { bajo: 146.83, notas: [293.66, 349.23, 440] }, { bajo: 98, notas: [196, 246.94, 293.66] }
-] });
+const suena = Orquesta.efectos({ FX, minimo: { salto: 60, nube: 60, dispara: 60, rompe: 60, cohete: 1500 }, siempre: ['muelle', 'trampolin', 'cohete', 'cae', 'choca', 'traga', 'meta', 'ya'] });
+const sonar = (que) => suena(que, partida && partida.e ? { pan: (partida.e.pj.x / C.W - 0.5) * 1.1 } : {});
+
+/* ---------- MÚSICA: una por tramo, nueva en cada partida ---------- */
+const TRAMO = [[0, 'cielo'], [1200, 'ocaso'], [2400, 'noche'], [3600, 'espacio']];
+const tramoAhora = () => { const m = partida && partida.e ? partida.e.cam / C.METRO : 0; let r = 'cielo'; for (const [d, n] of TRAMO) if (m >= d) r = n; return r; };
+const musica = (function () {
+    let clave = null, vez = 0; const o = Orquesta.banda({ estilo: () => EstilosSalta[tramoAhora()], ritmo: () => 1 });
+    return { nueva() { vez++; }, arrancar() { const c = vez + '|' + tramoAhora(); if (c !== clave) { clave = c; o.parar(); o.nueva(); } o.arrancar(); }, parar() { o.parar(); }, cancion: () => o.cancion() };
+})();
+/* ---------- EL AIRE, y un ruido suelto a ratos ---------- */
+const aireCielo = Orquesta.aire();
+const AIRES = { cielo: ['bandpass', 500, 0.6, 0.045, 0.12], ocaso: ['bandpass', 420, 1, 0.075, 0.09], noche: ['bandpass', 300, 1.6, 0.07, 0.07], espacio: ['bandpass', 150, 3, 0.1, 0.05] };
+const SUELTOS = {
+    cielo(Q, t) { const p = entreAz(-0.7, 0.7), f = entreAz(2300, 3200), n = 2 + Math.floor(entreAz(0, 4)); for (let i = 0; i < n; i++) nota(Q, t + i * 0.12, { f: f * entreAz(0.9, 1.1), f2: f * entreAz(1.1, 1.4), d: 0.08, v: 0.035, pan: p, eco: 0.45 }); },
+    ocaso(Q, t) { nota(Q, t, { f: entreAz(105, 125), f2: 84, d: 2.4, a: 0.9, o: 'sawtooth', v: 0.035, fil: [500, 260], pan: entreAz(-0.6, 0.6) }); },
+    noche(Q, t) { const p = entreAz(-0.7, 0.7); for (let i = 0; i < 4; i++) nota(Q, t + i * entreAz(0.1, 0.22), { f: tono(uno([86, 88, 91, 93, 98])), d: 0.9, v: 0.02, pan: p, eco: 0.7 }); },
+    espacio(Q, t) { const p = entreAz(-0.7, 0.7); for (let i = 0; i < 5; i++) nota(Q, t + i * 0.11, { f: tono(uno([74, 79, 81, 86, 91])), d: 0.07, o: 'triangle', v: 0.028, pan: p, eco: 0.6 }); }
+};
+let sueltoEn = 0, tramoSonando = null;
+function vivirAmbiente(ahora) {
+    const tr = tramoAhora();
+    if (tr !== tramoSonando) { tramoSonando = tr; aireCielo.para(); if (EST.audio.musica) musica.arrancar(); }
+    if (!EST.audio.efectos) return; aireCielo.pon(AIRES[tr]);
+    if (ahora < sueltoEn) return; const primero = sueltoEn === 0; sueltoEn = ahora + entreAz(5000, 11000); if (primero) return;
+    const Q = Orquesta.mesa(); if (Q && Q.activos < 40) SUELTOS[tr](Q, Q.c.currentTime + 0.01);
+}
+const pararAmbiente = () => { aireCielo.para(); sueltoEn = 0; };
 
 /* ==========================================================
    LA INCLINACIÓN (como en el Laberinto)
@@ -3370,10 +3923,16 @@ function inclinacion() {
 }
 
 /* ==========================================================
-   PANTALLA
+   PANTALLA (esto va dentro de juego.js, donde pone DIBUJO)
    ========================================================== */
-const lienzo = $('lienzo'), ctx = lienzo.getContext('2d');
+const lienzo = $('lienzo'), ctx = lienzo.getContext('2d', { alpha: false });
+let escala = 1;              // px de lienzo por unidad del mundo
+const poco = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const A = ArteSalta;
 let vista = { s: 1, w: 360, h: 640, dpr: 1, alto: 640 };
+/* Cada cosa se pinta una vez al tamaño justo de la pantalla y luego se copia */
+const guardados = Pinceles.almacen(260);
+let suelo = null;            // el prado de salida, entero
 function medir() {
     const zona = $('zona');
     const zw = zona.clientWidth, zh = zona.clientHeight;
@@ -3382,17 +3941,27 @@ function medir() {
     const w = Math.min(zw, Math.floor(zh * C.W / MIN_ALTO));
     const s = w / C.W;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    if (Math.abs(s * dpr - vista.s * vista.dpr) > 0.001) { guardados.vacia(); if (suelo) { suelo.c.width = suelo.c.height = 0; suelo = null; } }
     vista = { s, w, h: zh, dpr, alto: zh / s };
     lienzo.style.width = w + 'px'; lienzo.style.height = zh + 'px';
     const bw = Math.round(w * dpr), bh = Math.round(zh * dpr);
     if (lienzo.width !== bw || lienzo.height !== bh) { lienzo.width = bw; lienzo.height = bh; }
+    escala = s * dpr;
 }
 new ResizeObserver(() => { medir(); if (gameState !== 'menu') dibujar(); }).observe($('zona'));
+const dib = (clave, w, h, pinta) => guardados.pide(clave, w, h, escala, pinta);
+/* copia centrada en (x, y) de pantalla; k agranda, gx y gy estiran */
+const poner = (L, x, y, k) => { const s = vista.s * (k || 1); ctx.drawImage(L.c, x - L.w / 2 * s, y - L.h / 2 * s, L.w * s, L.h * s); };
+
+/* Para el fondo: sin escalar y a píxel entero. Son manchas grandes con
+   transparencia: escaladas o a medio píxel costaban 9 ms más por fotograma, y
+   llevarlas a un lienzo aparte a media resolución, 14 más (medido) */
+function fija(L, x, y) { const d = vista.dpr; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.c, Math.round(x * d - L.c.width / 2), Math.round(y * d - L.c.height / 2)); ctx.setTransform(d, 0, 0, d, 0, 0); }
 
 /* ---------- el cielo según la altura ---------- */
 const CIELO = [   // metros, color de arriba, color de abajo
-    [0, [96, 190, 255], [196, 236, 255]], [700, [52, 132, 226], [140, 200, 246]], [1400, [233, 120, 92], [252, 198, 140]],
-    [2100, [96, 58, 150], [196, 92, 128]], [2800, [22, 24, 68], [52, 38, 104]], [4000, [5, 6, 26], [14, 16, 48]]
+    [0, [70, 172, 246], [206, 242, 255]], [700, [46, 126, 226], [150, 212, 248]], [1400, [214, 98, 116], [255, 206, 140]],
+    [2100, [84, 50, 146], [214, 104, 138]], [2800, [20, 22, 72], [66, 44, 122]], [4000, [5, 6, 26], [22, 20, 62]]
 ];
 function colorCielo(m, cual) {
     let a = CIELO[0], b = CIELO[CIELO.length - 1];
@@ -3405,44 +3974,65 @@ function colorCielo(m, cual) {
 // estrellas y nubes de fondo, fijas (se mueven con la altura más despacio)
 let az = 12345;
 const rndF = () => { az = (Math.imul(az, 1103515245) + 12345) >>> 0; return az / 4294967296; };
-const ESTRELLAS = Array.from({ length: 90 }, () => ({ x: rndF() * C.W, y: rndF() * 900, r: 0.6 + rndF() * 1.4, f: rndF() }));
-const NUBES = Array.from({ length: 7 }, () => ({ x: rndF() * C.W, y: rndF() * 1400, w: 60 + rndF() * 80 }));
+const ESTRELLAS = Array.from({ length: 90 }, () => ({ x: rndF() * C.W, y: rndF() * 900, r: 0.5 + Math.pow(rndF(), 3) * 1.5, f: rndF() }));
+const NUBES = Array.from({ length: 9 }, (_, i) => ({ x: rndF() * C.W, y: i * 155 + rndF() * 90, k: [0.7, 1, 1.25][Math.floor(rndF() * 3)], n: i % 3, v: 3 + rndF() * 6 }));
+/* zona de las plataformas y de la música */
+const zonaDe = (m) => (m < 1200 ? 0 : m < 2700 ? 1 : 2);
+/* Lo que se cruza por el camino, de 5.000 m en adelante sin fin */
+function paso(i) { if (i < A.RUTA.length) return A.RUTA[i]; const k = i - A.RUTA.length; return [5000 + k * 380, A.VUELTA[k % A.VUELTA.length], [0.3, 0.72, 0.5][k % 3]]; }
 
 /* ---------- dibujo ----------
    Mundo con la altura hacia arriba; en la pantalla, y hacia abajo. El
    borde de abajo de la pantalla es e.cam. */
 let rival = null;      // en la carrera: { x, y, vivo, m }
 let particulas = [];
+let estela = 0;
 function aPant(y, e) { return vista.h - (y - e.cam) * vista.s; }
+function pintarFondo(e) {
+    const s = vista.s, W = vista.w, H = vista.h, m = e.cam / C.METRO;
+    const gr = ctx.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, colorCielo(m + (H / s) / C.METRO, 1)); gr.addColorStop(1, colorCielo(m, 2));
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    // sol de día y al atardecer, que se queda abajo
+    if (m < 2300) { const y = H * 0.17 + m * 0.2 * s; if (y < H + 90 * s) { const L = dib('sol', 190, 190, (g, w) => { A.mancha('#fff3b8')(g, w); g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(0, 0, 30, 0, 7); g.fill(); }); ctx.globalAlpha = Math.min(1, (2300 - m) / 500); fija(L, W * 0.78, y); ctx.globalAlpha = 1; } }
+    // estrellas: aparecen a partir de 1.800 m
+    const aE = Math.max(0, Math.min(1, (m - 1800) / 900));
+    if (aE > 0) {
+        ctx.fillStyle = '#fff';
+        for (const st of ESTRELLAS) {
+            const y = ((st.y + e.cam * 0.12) % 900) / 900 * H, r = st.r * s;
+            ctx.globalAlpha = aE * (poco ? 0.8 : 0.6 + 0.4 * Math.sin(e.t * 2 + st.f * 9));
+            ctx.fillRect(st.x * s - r / 2, y - r / 2, r, r);
+            if (st.r > 1.6) { ctx.fillRect(st.x * s - r * 2, y - r * 0.12, r * 4, r * 0.24); ctx.fillRect(st.x * s - r * 0.12, y - r * 2, r * 0.24, r * 4); }
+        }
+        ctx.globalAlpha = 1;
+    }
+    /* lo que se cruza: a un tercio de la velocidad de la torre */
+    const alto = H / s, F = 0.34;
+    for (let i = m > 5400 ? A.RUTA.length + Math.max(0, Math.floor((m - 5000) / 380) - 2) : 0, n = 0; n < 40; i++, n++) {
+        const [mm, que, px] = paso(i), P = A.PASO[que], y = H * 0.35 - (mm * C.METRO - e.cam - alto * 0.5) * F * s;
+        if (y < -P[1] * s) break; if (y > H + P[1] * s) continue;
+        const vuela = que === 'avion' || que === 'pajaros' || que === 'dirigible' || que === 'satelite', x = vuela ? (((px * C.W + e.t * (que === 'avion' ? 26 : 9)) % (C.W + 200)) + C.W + 200) % (C.W + 200) - 100 : px * C.W + Math.sin(e.t * 0.5 + i) * (que.startsWith('globo') || que === 'cometa' ? 8 : 0);
+        ctx.globalAlpha = que === 'nebulosa' ? 0.9 : 0.72; fija(dib('p' + que, P[0], P[1], P[2]), x * s, y + (vuela || poco ? 0 : Math.sin(e.t * 0.9 + i) * 4 * s)); ctx.globalAlpha = 1;
+    }
+    // nubes en dos planos: hasta los 2.200 m
+    const aN = Math.max(0, Math.min(1, (2200 - m) / 600));
+    if (aN > 0) for (const n of NUBES) {
+        const cerca = n.n === 2, f = cerca ? 0.5 : 0.3, y = H - (((n.y - e.cam * f) % 1400 + 1400) % 1400) / 1400 * (H + 160 * s) + 80 * s, x = ((n.x + e.t * n.v) % (C.W + 160)) - 80;
+        ctx.globalAlpha = aN * (cerca ? 0.62 : 0.5); fija(dib('nubeF' + n.n + n.k, 170 * n.k, 72 * n.k, (g, w, h) => { g.translate(-w / 2, -h / 2); Pinceles.nube({ g, w, h }, ['#ffffff', '#dbe9fa'], 4 + n.n * 5); }), x * s, y); ctx.globalAlpha = 1;
+    }
+    // el prado de salida
+    const h = 240, y0 = H - (h - 74) * s + e.cam * 0.75 * s;
+    if (y0 < H) { if (!suelo) { suelo = Pinceles.lienzo(C.W, h, escala); A.prado(suelo.g, C.W, h); } fija(suelo, W / 2, y0 + h * s / 2); }
+}
 function dibujar() {
     if (!partida) return;
     const e = partida.e, s = vista.s, W = vista.w, H = vista.h;
     ctx.setTransform(vista.dpr, 0, 0, vista.dpr, 0, 0);
-    const m = e.cam / C.METRO;
-    // cielo
-    const gr = ctx.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, colorCielo(m + (H / s) / C.METRO, 1)); gr.addColorStop(1, colorCielo(m, 2));
-    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-    // estrellas: aparecen a partir de 1.800 m
-    const aE = Math.max(0, Math.min(1, (m - 1800) / 900));
-    if (aE > 0) {
-        for (const st of ESTRELLAS) {
-            const y = ((st.y + e.cam * 0.25) % 900) / 900 * H;
-            ctx.globalAlpha = aE * (0.55 + 0.45 * Math.sin(e.t * 2 + st.f * 9));
-            ctx.fillStyle = '#fff';
-            ctx.fillRect(st.x * s, y, st.r, st.r);
-        }
-        ctx.globalAlpha = 1;
-    }
-    // nubes lejanas: hasta los 1.500 m
-    const aN = Math.max(0, Math.min(1, (1500 - m) / 500));
-    if (aN > 0) {
-        ctx.fillStyle = 'rgba(255,255,255,' + (0.55 * aN) + ')';
-        for (const n of NUBES) {
-            const y = H - (((n.y - e.cam * 0.4) % 1400 + 1400) % 1400) / 1400 * (H + 120) + 60;
-            nubeForma(n.x * s, y, n.w * s * 0.5, n.w * s * 0.18);
-        }
-    }
+    pintarFondo(e);
+    // rayas de velocidad: con cohete, muelle o trampolín
+    const pj = e.pj;
+    if (pj.vy > 1150 && pj.vivo && !poco) { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.6 * s; ctx.beginPath(); for (let i = 0; i < 12; i++) { const x = (i * 97.3 % C.W) * s, y = ((i * 211 + e.t * 1500) % 900) / 900 * (H + 80) - 60, l = (24 + i % 4 * 12) * s; ctx.moveTo(x, y); ctx.lineTo(x, y + l); } ctx.stroke(); }
     // del mundo: plataformas, objetos, bichos, balas, rival y astronauta (con los lados unidos)
     const arriba = e.cam + H / s + 80, abajo = e.cam - 80;
     for (const p of e.plat) if (p.y > abajo && p.y < arriba) envolverDibujo(S.xPlat(p, e.t), p.y, p.w, (x, y) => plataforma(p, x, y, e));
@@ -3451,27 +4041,21 @@ function dibujar() {
         if (!b.vivo && (b.muere == null || e.t - b.muere > 0.5)) continue;
         envolverDibujo(S.xBicho(b, e.t), S.yBicho(b, e.t), 90, (x, y) => bicho(b, x, y, e));
     }
-    ctx.fillStyle = '#ffe14d';
-    for (const b of e.balas) envolverDibujo(b.x, b.y, 10, (x, y) => { ctx.beginPath(); ctx.arc(x, y, 4 * s, 0, Math.PI * 2); ctx.fill(); });
+    for (const b of e.balas) envolverDibujo(b.x, b.y, 14, (x, y) => { ctx.strokeStyle = 'rgba(255,226,110,0.55)'; ctx.lineWidth = 5 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 14 * s); ctx.stroke(); poner(dib('bala', 16, 16, A.estrella('#ffe14d')), x, y); });
     if (rival) dibujarRival(e);
-    const pj = e.pj;
+    pintarParticulas(e, true);
     envolverDibujo(pj.x, pj.y, 40, (x, y) => astronauta(x, y, pj, e, false));
-    // partículas
-    particulas = particulas.filter((q) => e.t - q.t0 < 0.5);
-    for (const q of particulas) {
-        const k = (e.t - q.t0) / 0.5;
-        ctx.globalAlpha = 1 - k; ctx.fillStyle = q.c;
-        const x = (q.x + q.vx * k * 40) * s, y = aPant(q.y + q.vy * k * 40, e);
-        ctx.beginPath(); ctx.arc(x, y, 3 * s, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    pintarParticulas(e, false);
     // cuenta atrás
     if (gameState === 'cuenta') {
-        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.round(80 * s) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(Math.max(1, Math.ceil(cuenta / (CUENTA / 3)))), W / 2, H * 0.4);
-        ctx.font = '800 ' + Math.round(17 * s) + 'px system-ui, sans-serif';
-        ctx.fillText(controlReal === 'inclinar' ? 'Sujeta el móvil como vayas a jugar' : 'Toca un lado para moverte', W / 2, H * 0.4 + 70 * s);
+        ctx.fillStyle = 'rgba(14,16,52,0.3)'; ctx.fillRect(0, 0, W, H);
+        const q = cuenta / (CUENTA / 3), k = poco ? 1 : 1 + 0.35 * Math.max(0, (q % 1) - 0.72) / 0.28;
+        const rotulo = (t, tam, y) => { ctx.font = '900 ' + Math.round(tam * s) + 'px system-ui, sans-serif'; ctx.lineJoin = 'round'; ctx.lineWidth = tam * 0.16 * s; ctx.strokeStyle = A.T; ctx.strokeText(t, W / 2, y); ctx.fillText(t, W / 2, y); };
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe27a';
+        rotulo(String(Math.max(1, Math.ceil(q))), 84 * k, H * 0.4);
+        ctx.fillStyle = '#fff';
+        rotulo(controlReal === 'inclinar' ? 'Sujeta el móvil como vayas a jugar' : 'Toca un lado para moverte', 17, H * 0.4 + 70 * s);
+        ctx.textBaseline = 'alphabetic';
     }
 }
 // dibuja también al otro lado si está cerca del borde (los lados unidos)
@@ -3482,33 +4066,34 @@ function envolverDibujo(x, y, ancho, f) {
     if (x < ancho) f((x + C.W) * s, sy);
     if (x > C.W - ancho) f((x - C.W) * s, sy);
 }
-function nubeForma(x, y, rx, ry) {
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.ellipse(x - rx * 0.45, y - ry * 0.6, rx * 0.45, ry * 1.1, 0, 0, Math.PI * 2);
-    ctx.ellipse(x + rx * 0.35, y - ry * 0.7, rx * 0.4, ry * 1.2, 0, 0, Math.PI * 2);
-    ctx.fill();
+/* ---------- partículas: { x, y (mundo), vx, vy, t0, d, tipo, c, r, detras } ---------- */
+function soltar(o) { if (particulas.length < (poco ? 50 : 160)) particulas.push(Object.assign({ t0: partida.e.t, d: 0.5, vx: 0, vy: 0, r: 3, g: 0 }, o)); }
+function pintarParticulas(e, detras) {
+    if (detras) particulas = particulas.filter((q) => e.t - q.t0 < q.d);
+    const s = vista.s;
+    for (const q of particulas) {
+        if (!!q.detras !== detras) continue;
+        const dt = e.t - q.t0, k = dt / q.d, x = (q.x + q.vx * dt) * s, y = aPant(q.y + q.vy * dt - q.g * dt * dt, e);
+        ctx.globalAlpha = Math.min(1, (1 - k) * 1.6);
+        if (q.tipo === 'puf') { ctx.globalAlpha *= 0.75; poner(dib('puf', 26, 26, A.puf), x, y, q.r * (0.6 + k * 0.9) / 10); }
+        else if (q.tipo === 'fuego') { poner(dib('fuego' + (k > 0.4 ? 1 : 0), 26, 26, A.mancha(k > 0.4 ? '#ff7a2e' : '#ffe27a')), x, y, q.r * (1 - k * 0.6) / 8); }
+        else if (q.tipo === 'estrella') { ctx.save(); ctx.translate(x, y); ctx.rotate(dt * 7); poner(dib('est' + q.c, 16, 16, A.estrella(q.c)), 0, 0, q.r / 5 * (1 - k * 0.5)); ctx.restore(); }
+        else { ctx.fillStyle = q.c; ctx.beginPath(); ctx.arc(x, y, q.r * s * (1 - k * 0.5), 0, 7); ctx.fill(); }
+    }
+    ctx.globalAlpha = 1;
 }
-function rectRedondo(x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-/* Cada tipo se distingue por color, forma y un detalle: las fijas, losa
-   gris con remaches; las móviles, azules con flechas; la nube, blanca y
-   abombada; la rota, marrón con la grieta. */
+/* Cada tipo se distingue por color, forma y un detalle (ver arte.js) */
 function plataforma(p, x, y, e) {
-    const s = vista.s, w = p.w * s, h = C.PLAT_ALTO * s, x0 = x - w / 2, y0 = y - h / 2;
+    const s = vista.s, w = Math.round(p.w), salto = p.salta != null ? Math.max(0, 1 - (e.t - p.salta) / 0.3) : 0;
     if (p.tipo === 'rota' && p.roto != null) {
         // dos trozos que caen y giran
         const k = e.t - p.roto;
         if (k > 0.8) return;
         for (const lado of [-1, 1]) {
             ctx.save();
-            ctx.translate(x + lado * (w / 4 + k * 30 * s), y + k * k * 500 * s);
+            ctx.translate(x + lado * (w / 4 + k * 30) * s, y + k * k * 500 * s);
             ctx.rotate(lado * k * 2);
-            ctx.fillStyle = '#9b6b43'; ctx.strokeStyle = '#4a2f1a'; ctx.lineWidth = 1.5 * s;
-            rectRedondo(-w / 4, -h / 2, w / 2, h, 3 * s); ctx.fill(); ctx.stroke();
+            poner(dib('medio' + lado + w, w / 2 + 12, 24, (g) => A.medio(g, w, lado)), 0, 0);
             ctx.restore();
         }
         return;
@@ -3517,151 +4102,84 @@ function plataforma(p, x, y, e) {
         const k = p.usada != null ? (e.t - p.usada) / 0.35 : 0;
         if (k >= 1) return;
         ctx.globalAlpha = 1 - k;
-        ctx.fillStyle = '#ffffff';
-        const sc = 1 + k * 0.6;
-        nubeForma(x, y + 2 * s, w * 0.5 * sc, h * 0.55 * sc);
-        ctx.strokeStyle = 'rgba(120,150,190,0.9)'; ctx.lineWidth = 1.5 * s;
-        ctx.beginPath(); ctx.ellipse(x, y + 2 * s, w * 0.5 * sc, h * 0.55 * sc, 0, 0, Math.PI * 2); ctx.stroke();
+        poner(dib('nube' + w, w + 14, w * 0.62 + 10, (g) => A.nube(g, w)), x, y + 1 * s, 1 + k * 0.6);
         ctx.globalAlpha = 1;
         return;
     }
-    const col = { normal: ['#cfd6e4', '#eef2f8', '#2b3247'], movil: ['#4aa3ff', '#9ad0ff', '#123a6b'], rota: ['#9b6b43', '#c08a5c', '#4a2f1a'] }[p.tipo];
-    ctx.fillStyle = col[0]; ctx.strokeStyle = col[2]; ctx.lineWidth = 2 * s;
-    rectRedondo(x0, y0, w, h, 5 * s); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = col[1]; rectRedondo(x0 + 3 * s, y0 + 2 * s, w - 6 * s, h * 0.35, 3 * s); ctx.fill();
-    if (p.tipo === 'normal') {
-        ctx.fillStyle = col[2];
-        for (const dx of [-0.32, 0.32]) { ctx.beginPath(); ctx.arc(x + dx * w, y + h * 0.15, 1.6 * s, 0, Math.PI * 2); ctx.fill(); }
-    } else if (p.tipo === 'movil') {
-        ctx.fillStyle = '#0b1f3a';
-        for (const lado of [-1, 1]) {
-            const ax = x + lado * w * 0.3;
-            ctx.beginPath(); ctx.moveTo(ax + lado * 5 * s, y + h * 0.15); ctx.lineTo(ax - lado * 2 * s, y - h * 0.2); ctx.lineTo(ax - lado * 2 * s, y + h * 0.5); ctx.closePath(); ctx.fill();
-        }
-    } else if (p.tipo === 'rota') {
-        ctx.strokeStyle = col[2]; ctx.lineWidth = 1.6 * s;
-        ctx.beginPath(); ctx.moveTo(x - 4 * s, y0); ctx.lineTo(x + 3 * s, y - 1 * s); ctx.lineTo(x - 3 * s, y + 2 * s); ctx.lineTo(x + 2 * s, y0 + h); ctx.stroke();
+    if (p.tipo === 'movil') {
+        const f = (3 + Math.sin(e.t * 38 + p.id) * 1.6) * s; ctx.fillStyle = 'rgba(120,235,255,0.85)';
+        for (const l of [-1, 1]) { const ax = x + l * (w / 2 - 8) * s; ctx.beginPath(); ctx.moveTo(ax - 3 * s, y + 10 * s); ctx.lineTo(ax + 3 * s, y + 10 * s); ctx.lineTo(ax, y + 12 * s + f); ctx.fill(); }
     }
+    const zona = zonaDe(p.y / C.METRO);
+    poner(dib(p.tipo + w + (p.tipo === 'normal' ? zona : ''), w + 8, 34, (g) => A.PLAT[p.tipo](g, w, zona)), x, y);
     // muelle o trampolín encima
-    const salto = p.salta != null ? Math.max(0, 1 - (e.t - p.salta) / 0.25) : 0;
     if (p.muelle !== undefined) {
-        const mx = x + p.muelle * s, base = y0, alto = (14 - salto * 5) * s;
-        ctx.strokeStyle = '#59606e'; ctx.lineWidth = 2 * s;
-        ctx.beginPath(); ctx.moveTo(mx - 6 * s, base);
-        for (let i = 1; i <= 4; i++) ctx.lineTo(mx + (i % 2 ? 6 : -6) * s, base - alto * i / 4);
-        ctx.stroke();
-        ctx.fillStyle = '#e63946'; rectRedondo(mx - 8 * s, base - alto - 4 * s, 16 * s, 4 * s, 2 * s); ctx.fill();
-    } else if (p.trampolin) {
-        const tw = 40 * s, th = (8 - salto * 4) * s;
-        for (let i = 0; i < 5; i++) { ctx.fillStyle = i % 2 ? '#ffffff' : '#e63946'; ctx.fillRect(x - tw / 2 + i * tw / 5, y0 - th, tw / 5, th); }
-        ctx.strokeStyle = '#7a1e18'; ctx.lineWidth = 1.5 * s; ctx.strokeRect(x - tw / 2, y0 - th, tw, th);
-    }
+        const mx = x + p.muelle * s, base = y - 7 * s, alto = (13 + Math.sin(salto * 9) * salto * 9 - salto * 2) * s;
+        for (const [c, a] of [[A.T, 4.4], ['#dfe5f2', 2.2]]) { ctx.strokeStyle = c; ctx.lineWidth = a * s; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(mx - 6 * s, base); for (let i = 1; i <= 5; i++) ctx.lineTo(mx + (i % 2 ? 6 : -6) * s, base - alto * i / 5); ctx.stroke(); }
+        poner(dib('tapa', 24, 10, A.muelleTapa), mx, base - alto - 1 * s);
+    } else if (p.trampolin) poner(dib('lona', 48, 16, A.lona), x, y + (-9 + Math.sin(salto * 12) * salto * 4) * s);
 }
 function objeto(o, x, y, e) {
-    const s = vista.s, bob = Math.sin(e.t * 3 + o.x) * 3 * s;
-    y += bob;
+    const s = vista.s;
+    y += (poco ? 0 : Math.sin(e.t * 3 + o.x) * 3) * s;
+    poner(dib('halo' + o.tipo, 62, 62, A.mancha(o.tipo === 'cohete' ? '#ffd98a' : '#8fe6ff')), x, y, 0.9 + Math.sin(e.t * 4) * 0.08);
     if (o.tipo === 'cohete') {
-        // mochila cohete: dos depósitos con su llama
-        for (const lado of [-1, 1]) {
-            ctx.fillStyle = '#e63946'; ctx.strokeStyle = '#5a1010'; ctx.lineWidth = 1.5 * s;
-            rectRedondo(x + lado * 6 * s - 5 * s, y - 12 * s, 10 * s, 22 * s, 4 * s); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = '#ffb703';
-            ctx.beginPath(); ctx.moveTo(x + lado * 6 * s - 4 * s, y + 10 * s); ctx.lineTo(x + lado * 6 * s + 4 * s, y + 10 * s); ctx.lineTo(x + lado * 6 * s, y + (18 + Math.sin(e.t * 30) * 3) * s); ctx.closePath(); ctx.fill();
-        }
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 11 * s, y - 4 * s, 22 * s, 3 * s);
-    } else {
-        // escudo: burbuja azul con brillo
-        ctx.fillStyle = 'rgba(120,220,255,0.35)'; ctx.strokeStyle = '#4cc9f0'; ctx.lineWidth = 2.5 * s;
-        ctx.beginPath(); ctx.arc(x, y, 14 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.ellipse(x - 5 * s, y - 6 * s, 4 * s, 2.5 * s, -0.6, 0, Math.PI * 2); ctx.fill();
-    }
+        ctx.fillStyle = '#ffb703';
+        for (const lado of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + lado * 7 * s - 4 * s, y + 13 * s); ctx.lineTo(x + lado * 7 * s + 4 * s, y + 13 * s); ctx.lineTo(x + lado * 7 * s, y + (21 + Math.sin(e.t * 30) * 3) * s); ctx.fill(); }
+        poner(dib('cohete', 34, 34, A.cohete), x, y);
+    } else poner(dib('escudo', 36, 36, A.escudo), x, y);
 }
 /* Bichos propios: medusa espacial de tres ojos, platillo y agujero negro */
 function bicho(b, x, y, e) {
-    const s = vista.s;
-    const k = !b.vivo ? Math.min(1, (e.t - b.muere) / 0.5) : 0;
+    const s = vista.s, k = !b.vivo ? Math.min(1, (e.t - b.muere) / 0.5) : 0;
     ctx.save();
     ctx.globalAlpha = 1 - k;
     ctx.translate(x, y + k * 60 * s);
+    if (k) ctx.rotate(k * 1.4);
     if (b.tipo === 'bicho') {
-        // tentáculos
-        ctx.strokeStyle = '#6a2ca8'; ctx.lineWidth = 3 * s; ctx.lineCap = 'round';
-        for (let i = -2; i <= 2; i++) {
-            ctx.beginPath(); ctx.moveTo(i * 6 * s, 8 * s);
-            ctx.quadraticCurveTo(i * 7 * s + Math.sin(e.t * 6 + i) * 5 * s, 18 * s, i * 6 * s, 26 * s); ctx.stroke();
-        }
-        ctx.fillStyle = '#9b5de5'; ctx.strokeStyle = '#3c1468'; ctx.lineWidth = 2 * s;
-        ctx.beginPath(); ctx.ellipse(0, 0, 22 * s, 16 * s, 0, Math.PI, 0); ctx.lineTo(22 * s, 8 * s); ctx.quadraticCurveTo(0, 14 * s, -22 * s, 8 * s); ctx.closePath(); ctx.fill(); ctx.stroke();
-        for (const ex of [-9, 0, 9]) {
-            ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex * s, -4 * s - (ex === 0 ? 3 * s : 0), 4.2 * s, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ex * s, -3 * s - (ex === 0 ? 3 * s : 0), 2 * s, 0, Math.PI * 2); ctx.fill();
-        }
+        ctx.lineCap = 'round';
+        for (const [c, a] of [[A.T, 6], ['#b678f5', 3.4]]) { ctx.strokeStyle = c; ctx.lineWidth = a * s; ctx.beginPath(); for (let i = -2; i <= 2; i++) { const v = Math.sin(e.t * 6 + i) * 5; ctx.moveTo(i * 7 * s, 5 * s); ctx.bezierCurveTo((i * 7 + v) * s, 13 * s, (i * 6 - v) * s, 18 * s, (i * 7 + v * 0.8) * s, 26 * s); } ctx.stroke(); }
+        const p = poco ? 0 : Math.sin(e.t * 6) * 0.05; ctx.scale(1 + p, 1 - p);
+        poner(dib('medusa', 54, 40, A.medusa), 0, 0);
+        const mx = Math.max(-1, Math.min(1, S.dx(b.x, e.pj.x) / 60)) * 1.6, my = e.pj.y > b.y ? -1.2 : 1.2;
+        ctx.fillStyle = A.T; ctx.beginPath(); for (const [ox, oy] of [[-9, -2], [0, -6], [9, -2]]) { ctx.moveTo((ox + mx + 2.1) * s, (oy + my) * s); ctx.arc((ox + mx) * s, (oy + my) * s, 2.1 * s, 0, 7); } ctx.fill();
     } else if (b.tipo === 'ovni') {
-        ctx.fillStyle = 'rgba(120,255,200,0.55)'; ctx.strokeStyle = '#1b6b55'; ctx.lineWidth = 1.5 * s;
-        ctx.beginPath(); ctx.ellipse(0, -6 * s, 12 * s, 10 * s, 0, Math.PI, 0); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#c7ccd6'; ctx.strokeStyle = '#3a404d'; ctx.lineWidth = 2 * s;
-        ctx.beginPath(); ctx.ellipse(0, 0, 28 * s, 8 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        for (let i = -2; i <= 2; i++) {
-            ctx.fillStyle = (Math.floor(e.t * 6) + i) % 2 ? '#ffd166' : '#ef476f';
-            ctx.beginPath(); ctx.arc(i * 10 * s, 1 * s, 2.2 * s, 0, Math.PI * 2); ctx.fill();
-        }
+        if (!k) { const a = 0.2 + Math.sin(e.t * 5) * 0.06; const q = ctx.createLinearGradient(0, 8 * s, 0, 46 * s); q.addColorStop(0, 'rgba(170,255,200,' + (a + 0.12) + ')'); q.addColorStop(1, 'rgba(170,255,200,0)'); ctx.fillStyle = q; ctx.beginPath(); ctx.moveTo(-9 * s, 7 * s); ctx.lineTo(9 * s, 7 * s); ctx.lineTo(21 * s, 46 * s); ctx.lineTo(-21 * s, 46 * s); ctx.fill(); }
+        if (!poco) ctx.rotate(Math.cos((e.t * 0.6 + b.fase) * Math.PI * 2) * 0.12 || 0);
+        poner(dib('platillo', 66, 56, A.platillo), 0, 0);
+        for (let i = -2; i <= 2; i++) { ctx.fillStyle = (Math.floor(e.t * 6) + i) % 2 ? '#ffe27a' : '#ff5a7a'; ctx.beginPath(); ctx.arc(i * 10.4 * s, (3.4 - Math.abs(i) * 0.9) * s, 2.3 * s, 0, 7); ctx.fill(); }
     } else {
-        // agujero negro: anillo que gira y centro negro
-        const r = C.R_AGUJERO * s;
-        const gr = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.2);
-        gr.addColorStop(0, '#000'); gr.addColorStop(0.4, 'rgba(60,10,90,0.9)'); gr.addColorStop(1, 'rgba(60,10,90,0)');
-        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#c77dff'; ctx.lineWidth = 2 * s;
-        for (let i = 0; i < 3; i++) {
-            ctx.beginPath(); ctx.arc(0, 0, r * (0.8 + i * 0.35), e.t * 3 + i * 2, e.t * 3 + i * 2 + 2.2); ctx.stroke();
-        }
-        ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2); ctx.fill();
+        // agujero negro: el remolino gira y respira
+        const w = C.R_AGUJERO * 4.4; ctx.rotate(e.t * (poco ? 0.4 : 1.8)); poner(guardados.pide('remolino', w, w, Math.min(2, vista.s * vista.dpr), A.remolino), 0, 0, 1 + Math.sin(e.t * 3) * 0.04);
     }
     ctx.restore();
 }
-/* El astronauta: traje blanco, casco redondo con visor azul, mochila
-   naranja. Se aplasta al caer en una plataforma y se estira al subir. */
+/* El astronauta: se aplasta al caer en una plataforma y se estira al subir.
+   El pie va en y; el dibujo tiene el pie 26 por debajo de su centro */
+const TRAJE = { yo: ['#f1f4fb', '#ff8a3d'], rival: ['#ffd0ad', '#3d9be9'] };
 function astronauta(x, y, pj, e, esRival) {
-    const s = vista.s;
+    const s = vista.s, [traje, color] = TRAJE[esRival ? 'rival' : 'yo'];
     ctx.save();
     ctx.translate(x, y);
     let sx = 1, sy = 1;
     if (pj.aterriza > 0) { const k = pj.aterriza / 0.12; sx = 1 + 0.14 * k; sy = 1 - 0.16 * k; }
-    else if (pj.vy > 500) { sx = 0.94; sy = 1.06; }
-    if (!pj.vivo && pj.choque) ctx.rotate((e.t - (e.finT || e.t)) * 6 + 0.6);
-    ctx.scale(s * sx * (pj.mira || 1), s * sy);
-    if (esRival) ctx.globalAlpha = 0.55;
-    const traje = esRival ? '#ffb38a' : '#eef2f8', borde = '#2b3247', mochila = esRival ? '#3d9be9' : '#ff8a3d';
-    ctx.lineWidth = 2; ctx.strokeStyle = borde; ctx.lineJoin = 'round';
+    else if (pj.vy > 500) { sx = 0.95; sy = 1.05; }
+    if (!pj.vivo && pj.choque) { ctx.translate(0, -24 * s); ctx.rotate((e.t - (e.finT || e.t)) * 6 + 0.6); ctx.translate(0, 24 * s); }
+    else if (!poco && pj.vx) { ctx.translate(0, -20 * s); ctx.rotate(Math.max(-0.2, Math.min(0.2, pj.vx / 2000))); ctx.translate(0, 20 * s); }
+    ctx.scale(sx * (pj.mira || 1), sy);
+    if (esRival) ctx.globalAlpha = 0.62;
     // llamas del cohete
-    if (pj.cohete > 0) {
-        for (const lado of [-1, 1]) {
-            ctx.fillStyle = '#ffb703';
-            ctx.beginPath(); ctx.moveTo(-10 + lado * 4 - 4, -14); ctx.lineTo(-10 + lado * 4 + 4, -14); ctx.lineTo(-10 + lado * 4, 6 + Math.sin(e.t * 40 + lado) * 6); ctx.closePath(); ctx.fill();
-        }
-    }
-    // mochila (detrás)
-    ctx.fillStyle = mochila; rectRedondo(-17, -34, 9, 20, 3); ctx.fill(); ctx.stroke();
-    // piernas y botas
-    for (const lx of [-6, 3]) {
-        ctx.fillStyle = traje; rectRedondo(lx - 1, -12, 6, 10, 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = mochila; rectRedondo(lx - 2, -4, 9, 5, 2); ctx.fill(); ctx.stroke();
-    }
-    // cuerpo
-    ctx.fillStyle = traje; rectRedondo(-10, -30, 20, 20, 6); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = mochila; ctx.fillRect(-9, -17, 18, 3);
-    // brazo (adelante)
-    ctx.fillStyle = traje; rectRedondo(6, -27, 6, 13, 3); ctx.fill(); ctx.stroke();
-    // casco y visor
-    ctx.fillStyle = traje; ctx.beginPath(); ctx.arc(1, -40, 12.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#1d3b6e'; rectRedondo(-1, -46, 14, 11, 5); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#7fd3ff'; ctx.fillRect(2, -44, 6, 2);
+    if (pj.cohete > 0) for (const [c, w, l] of [['#ff6a2a', 6, 30], ['#ffd84d', 4, 20], ['#fffbe0', 2, 11]]) { ctx.fillStyle = c; ctx.beginPath(); const l2 = l + Math.sin(e.t * 44) * 5; ctx.moveTo((-13 - w) * s, -14 * s); ctx.quadraticCurveTo((-13 - w) * s, (-14 + l2 * 0.6) * s, -13 * s, (-14 + l2) * s); ctx.quadraticCurveTo((-13 + w) * s, (-14 + l2 * 0.6) * s, (-13 + w) * s, -14 * s); ctx.fill(); }
+    const pose = pj.aterriza > 0 ? 'p' : pj.vy > 120 ? 's' : pj.vy < -160 ? 'c' : 'p';
+    poner(dib('astro' + pose + (esRival ? 'r' : ''), 56, 74, (g) => { g.translate(0, 8); A.astronauta(g, pose, traje, color); }), 0, -34 * s);
     // escudo: burbuja que parpadea al acabarse
-    if (pj.escudo > 0 && (pj.escudo > 1.5 || Math.floor(e.t * 8) % 2 === 0)) {
-        ctx.fillStyle = 'rgba(120,220,255,0.22)'; ctx.strokeStyle = '#4cc9f0'; ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.arc(0, -24, 30, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    }
+    if (pj.escudo > 0 && (pj.escudo > 1.5 || Math.floor(e.t * 8) % 2 === 0)) poner(dib('burbuja', 76, 76, A.burbuja), 0, -26 * s, 1 + Math.sin(e.t * 5) * 0.02);
     ctx.restore();
+    if (!esRival && gameState === 'playing' && e.t > estela) {
+        estela = e.t + 0.035;
+        if (pj.cohete > 0) for (let i = 0; i < 2; i++) soltar({ tipo: i ? 'puf' : 'fuego', x: pj.x - 13 * (pj.mira || 1) + (Math.random() - 0.5) * 8, y: pj.y + 4, vx: (Math.random() - 0.5) * 40, vy: -150 - Math.random() * 80, d: 0.35 + i * 0.3, r: 7, detras: true });
+        else if (pj.vy > 1000) soltar({ tipo: 'estrella', c: ['#ffe27a', '#ffffff', '#8fe6ff'][Math.floor(Math.random() * 3)], x: pj.x + (Math.random() - 0.5) * 20, y: pj.y, vy: -60, d: 0.5, r: 4, detras: true });
+    }
 }
 function dibujarRival(e) {
     const s = vista.s, H = vista.h;
@@ -3669,12 +4187,12 @@ function dibujarRival(e) {
     if (y < -20 || y > H + 20) {
         // fuera de la vista: una flecha con su altura
         const arriba = y < 0;
-        const x = Math.max(30, Math.min(vista.w - 30, rival.x * s));
-        ctx.fillStyle = 'rgba(255,140,60,0.9)';
+        const x = Math.max(34, Math.min(vista.w - 34, rival.x * s));
         const ya = arriba ? 18 : H - 18;
-        ctx.beginPath(); ctx.moveTo(x, ya + (arriba ? -10 : 10)); ctx.lineTo(x - 9, ya); ctx.lineTo(x + 9, ya); ctx.closePath(); ctx.fill();
+        ctx.lineJoin = 'round'; ctx.strokeStyle = A.T; ctx.lineWidth = 4; ctx.fillStyle = '#ffa04d';
+        ctx.beginPath(); ctx.moveTo(x, ya + (arriba ? -10 : 10)); ctx.lineTo(x - 10, ya); ctx.lineTo(x + 10, ya); ctx.closePath(); ctx.stroke(); ctx.fill();
         ctx.font = '800 ' + Math.round(13 * Math.max(1, s)) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText(fmt(rival.m) + ' m', x, ya + (arriba ? 22 : -14));
+        ctx.strokeText(fmt(rival.m) + ' m', x, ya + (arriba ? 22 : -14)); ctx.fillText(fmt(rival.m) + ' m', x, ya + (arriba ? 22 : -14));
         return;
     }
     envolverDibujo(rival.x, rival.y, 40, (x2, y2) => astronauta(x2, y2, { vivo: rival.vivo, mira: 1, vy: 0, aterriza: 0, cohete: 0, escudo: 0 }, e, true));
@@ -3756,7 +4274,7 @@ function bucle(ts) {
         const antes = Math.ceil(cuenta / (CUENTA / 3));
         cuenta -= dt;
         const ahora = Math.ceil(cuenta / (CUENTA / 3));
-        if (ahora !== antes && ahora >= 1) sonido.cuenta(false);
+        if (ahora !== antes && ahora >= 1) sonar('cuenta');
         if (cuenta <= 0) empezarDeVerdad();
     } else {
         acum += dt;
@@ -3771,6 +4289,7 @@ function bucle(ts) {
         if (partida.tipo === 'carrera') duelo.cada(e);
         if (e.fin && gameState === 'playing') { gameState = 'cayendo'; setTimeout(finPartida, 450); }
     }
+    vivirAmbiente(ts);
     dibujar();
     /* solo si nadie lo ha pedido ya en este fotograma: si algo llama a
        arrancarBucle mientras corre bucle (raf vale 0 en ese momento),
@@ -3779,28 +4298,31 @@ function bucle(ts) {
 }
 function eventos(e) {
     for (const ev of e.ev) {
-        if (ev === 'salto') sonido.salto();
-        else if (ev === 'muelle') sonido.muelle();
-        else if (ev === 'trampolin') sonido.trampolin();
-        else if (ev === 'rompe') sonido.rompe();
-        else if (ev === 'nube') sonido.nube();
-        else if (ev === 'dispara') sonido.dispara();
-        else if (ev === 'mata' || ev === 'pisa') { sonido.mata(); chispas(e.pj.x, e.pj.y + 40, '#c77dff'); }
-        else if (ev === 'cohete') sonido.cohete();
-        else if (ev === 'escudo') sonido.escudo();
-        else if (ev === 'cae') sonido.cae();
-        else if (ev === 'muere') sonido.choca();
+        const pj = e.pj;
+        if (ev === 'salto') { sonar('salto'); for (const l of [-1, 1]) soltar({ tipo: 'puf', x: pj.x + l * 9, y: pj.y - 2, vx: l * 34, vy: 14, d: 0.34, r: 4 }); }
+        else if (ev === 'muelle' || ev === 'trampolin') { sonar(ev); chispas(pj.x, pj.y, '#ffe27a'); }
+        else if (ev === 'rompe') { sonar('rompe'); for (let i = 0; i < 7; i++) soltar({ x: pj.x + (Math.random() - 0.5) * 40, y: pj.y - 6, vx: (Math.random() - 0.5) * 130, vy: 60 + Math.random() * 90, g: 420, c: i % 2 ? '#c08a5c' : '#754625', d: 0.7, r: 2.4 }); }
+        else if (ev === 'nube') { sonar('nube'); for (let i = 0; i < 5; i++) soltar({ tipo: 'puf', x: pj.x + (i - 2) * 13, y: pj.y - 5, vx: (i - 2) * 26, vy: 16, d: 0.6, r: 7 }); }
+        else if (ev === 'dispara') sonar('dispara');
+        else if (ev === 'mata' || ev === 'pisa') { sonar(ev); const b = e.bichos.find((q) => !q.vivo && q.muere != null && e.t - q.muere < 0.05); chispas(b ? S.xBicho(b, e.t) : pj.x, b ? b.y : pj.y + 40, '#e0a8ff'); }
+        else if (ev === 'cohete') { sonar('cohete'); chispas(pj.x, pj.y + 20, '#ffd23d'); }
+        else if (ev === 'escudo') { sonar('escudo'); chispas(pj.x, pj.y + 20, '#8fe6ff'); }
+        else if (ev === 'cae') sonar('cae');
+        else if (ev === 'muere') { sonar(e.causa === 'agujero' ? 'traga' : 'choca'); chispas(pj.x, pj.y + 24, '#ff8a7a'); }
     }
     e.ev.length = 0;
+    // cada mil metros, una fanfarria corta
+    const mil = Math.floor(S.metros(e) / 1000);
+    if (mil > (partida.mil || 0)) { partida.mil = mil; if (e.pj.vivo) sonar('mil'); }
     // la meta del día, en cuanto se pasa
     if (partida.meta && !partida.metaHecha && S.metros(e) >= partida.meta) {
         partida.metaHecha = true;
-        sonido.meta();
+        sonar('meta');
         avisar('🗓️ ¡Reto del día hecho! Sigue subiendo');
         apuntarDia();
     }
 }
-function chispas(x, y, c) { const t0 = partida.e.t; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; particulas.push({ x, y, vx: Math.cos(a), vy: Math.sin(a), c, t0 }); } }
+function chispas(x, y, c) { for (let i = 0; i < (poco ? 5 : 10); i++) { const a = i / 10 * Math.PI * 2 + Math.random() * 0.4, v = 70 + Math.random() * 90; soltar({ tipo: 'estrella', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c, d: 0.55, r: 5 }); } }
 let avisoT = null;
 function avisar(t, ms) {
     const a = $('aviso');
@@ -3826,14 +4348,15 @@ function empezar(p) {
     ['capaFin', 'capaPausa'].forEach((c) => EST.cerrar(c));
     medir();
     p.e = S.crear({ semilla: p.semilla, alto: Math.max(MIN_ALTO, vista.alto) });
-    particulas = [];
+    particulas = []; estela = 0; tramoSonando = null;
+    musica.nueva();
     // control: si se pidió inclinar pero no hay sensor, se juega tocando
     controlReal = opciones.control;
     $('btnFuego').classList.toggle('vista', controlReal === 'tocar');
     sensor.muestras = []; sensor.eje = null;
     gameState = 'cuenta';
     cuenta = CUENTA;
-    sonido.cuenta(false);
+    sonar('cuenta');
     pintarBarra();
     arrancarBucle();
     if (EST.audio.musica) musica.arrancar();
@@ -3847,7 +4370,7 @@ function empezarDeVerdad() {
             avisar('No llega la inclinación: juega tocando los lados', 3200);
         } else calibrar();
     }
-    sonido.cuenta(true);
+    sonar('ya');
     gameState = 'playing';
     ultimo = performance.now(); acum = 0;
 }
@@ -3855,7 +4378,7 @@ function finPartida() {
     if (!partida || gameState === 'over') return;
     const e = partida.e;
     gameState = 'over';
-    musica.parar();
+    musica.parar(); pararAmbiente();
     const m = S.metros(e);
     $('finPuntos').textContent = fmt(m) + ' m';
     $('nameInputContainer').style.display = 'none';
@@ -3929,7 +4452,7 @@ function pausar() {
     if (gameState !== 'playing' && gameState !== 'cuenta') return;
     gameState = 'paused';
     pararBucle();
-    musica.parar();
+    musica.parar(); pararAmbiente();
     teclas.izq = teclas.der = false; dedos.clear(); recontar();
     $('pausaNota').textContent = partida && partida.tipo === 'carrera' ? 'Ojo: en la carrera tu rival sigue subiendo.' : 'La partida te espera.';
     $('btnReiniciar').style.display = partida && partida.tipo === 'carrera' ? 'none' : '';
@@ -3949,7 +4472,7 @@ function irMenu() {
     if (partida && partida.tipo === 'carrera') duelo.salir();
     pararBucle();
     gameState = 'menu';
-    musica.parar();
+    musica.parar(); pararAmbiente();
     ['capaPausa', 'capaFin'].forEach((c) => EST.cerrar(c));
     partida = null; rival = null;
     pintarMenu();
@@ -4032,7 +4555,7 @@ const duelo = (() => {
             $('finTitulo').textContent = yo > el ? '🏆 ¡GANAS TÚ!' : yo < el ? '🚀 GANA ' + otro.toUpperCase() : '🤝 ¡EMPATE!';
             $('finDetalle').textContent = 'Tú: ' + fmt(yo) + ' m · ' + otro + ': ' + fmt(el) + ' m';
             $('btnSiguiente').disabled = false;
-            if (yo > el) sonido.meta();
+            if (yo > el) sonar('meta');
         }
         $('finPuntos').textContent = fmt(red.miFin) + ' m';
         EST.abrir('capaFin');
@@ -4138,6 +4661,7 @@ window.__salta = {
     acabar: (m) => { const e = partida.e; e.max = m * C.METRO; e.fin = true; e.causa = 'cae'; e.pj.vivo = false; if (gameState === 'playing' || gameState === 'cuenta') { gameState = 'cayendo'; finPartida(); } },
     piloto: (on) => { pilotoOn = on; },
     duelo: () => duelo.estado(), alMensajeDuelo: (m) => duelo.alMensaje(m),
+    sonados: suena.sonados, cancion: () => musica.cancion(), voces: Orquesta.voces, aire: aireCielo.suena, FX, dibujos: () => guardados.cuantos(),
     sensor
 };
 })();
