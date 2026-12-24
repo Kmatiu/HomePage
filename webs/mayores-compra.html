@@ -1580,12 +1580,15 @@ const EST = (() => {
     } };
 })();
 const SonidoMayores = (() => {
-    const NIVEL = 0.5, HABLANDO = 0.07;
+    /* Eran 0,5 y 0,07 (24-12): donde la voz habla a cada toque (El Ahorcado), la
+       música pasaba el 70 % del tiempo casi muda y parecía que no sonaba. Ahora la
+       voz sigue mandando, pero la música se oye siempre por debajo */
+    const NIVEL = 0.8, HABLANDO = 0.42;
     /* Los estilos comunes, sin percusión: un bombo o unas palmas despistan */
     const LISTA = ['bosque', 'noche', 'montana', 'mar', 'jardin', 'otono', 'playa', 'invierno'];
     const PERCUSION = new Set(['bombo', 'caja0', 'plato', 'maraca', 'palma', 'escobilla', 'bloque', 'bongo', 'bongo2', 'timbal', 'cascabel', 'redoble', 'platillo']), componer = Compositor.componer;
     Compositor.componer = (...a) => { const C = componer(...a); C.notas = C.notas.filter(n => !PERCUSION.has(n.i)); return C; };
-    let cual = LISTA[Math.floor(Math.random() * LISTA.length)], suena = false, despierto = false, tope = null;
+    let quien = null, cual = LISTA[Math.floor(Math.random() * LISTA.length)], suena = false, despierto = false, tope = null;
     const mesa = Mesa({
         escena: () => cual, ritmo: () => 0.84,
         minimo: { toque: 40, no: 150, moneda: 40, carta: 40, cesta: 60, paso: 60, pieza: 40, tapar: 200, agua: 80, gema: 30, letra: 20 },
@@ -1611,10 +1614,12 @@ const SonidoMayores = (() => {
         })
     });
     const volumen = (v, seg) => { const g = EST.audio.busMusica, c = EST.contexto(); if (g && c) g.gain.setTargetAtTime(v, c.currentTime, seg); };
-    const callada = () => { clearTimeout(tope); tope = null; volumen(NIVEL, 0.5); };
+    const callada = () => { clearTimeout(tope); tope = null; quien = null; volumen(NIVEL, 0.25); };
+    /* En el iPhone la voz puede dejar el sonido «interrupted», que no es «suspended» */
+    const reanuda = () => { const c = EST.contexto(); if (c && c.state !== 'running' && c.state !== 'closed') try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
     return {
         NIVEL, FX: mesa.FX, estilos: () => LISTA.reduce((o, k) => (o[k] = EstilosMesa[k], o), {}), sonados: mesa.sonados, get suena() { return suena; }, get despierto() { return despierto; }, get cual() { return cual; },
-        despertar() { const c = EST.contexto(); despierto = true; if (c && c.state === 'suspended') c.resume(); },
+        despertar() { despierto = true; reanuda(); },
         efecto: (n, d) => mesa.sonar(n, d),
         /* Repite los colores: la misma nota siempre para el mismo botón */
         tono(f, dur) { const S = Orquesta.mesa(); if (!S) return; const t = S.c.currentTime + 0.01; Orquesta.nota(S, t, { f, d: dur, o: 'triangle', v: 0.3 }); Orquesta.nota(S, t, { f: f * 2, d: dur * 0.6, v: 0.07 }); },
@@ -1623,7 +1628,14 @@ const SonidoMayores = (() => {
         otraMusica() { cual = LISTA[(LISTA.indexOf(cual) + 1 + Math.floor(Math.random() * (LISTA.length - 1))) % LISTA.length]; mesa.musica.nueva(); if (suena) { suena = false; this.musica(true); } },
         /* La música se aparta mientras habla la voz. Hay móviles que no avisan
            de que ha terminado: por eso, además, un tope según lo largo del texto */
-        hablando(u, texto) { volumen(HABLANDO, 0.08); clearTimeout(tope); tope = setTimeout(callada, 1800 + texto.length * 95); u.onend = u.onerror = () => { clearTimeout(tope); tope = setTimeout(callada, 250); }; }
+        hablando(u, texto) {
+            volumen(HABLANDO, 0.08); clearTimeout(tope);
+            quien = u;      // sin guardarla, Chrome puede tirar la frase antes de avisar de que ha terminado
+            const limite = performance.now() + 1800 + texto.length * 95;
+            /* no basta con esperar el aviso: se mira si sigue hablando de verdad */
+            const mira = () => { tope = setTimeout(() => { if (quien !== u) return; let habla = true; try { habla = speechSynthesis.speaking || speechSynthesis.pending; } catch (e) {} if (!habla || performance.now() > limite) { reanuda(); callada(); } else mira(); }, 350); };
+            mira(); u.onend = u.onerror = () => { if (quien !== u) return; clearTimeout(tope); tope = setTimeout(() => { reanuda(); callada(); }, 120); };
+        }
     };
 })();
 window.SonidoMayores = SonidoMayores;    // para medir-sonido.js
