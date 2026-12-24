@@ -4792,12 +4792,12 @@ function listaDe(clave) {
     const l = tiempos[clave];
     return Array.isArray(l) ? l.filter(x => x && isFinite(Number(x.ms)) && Number(x.ms) > 0) : [];
 }
-function claveActual() { return actual.tipo === 'dia' ? 'dia' : String(actual.n); }
-/* el del día solo guarda los del día: al cambiar de fecha se empieza */
-function listaActual() {
-    if (actual.tipo !== 'dia') return listaDe(claveActual());
-    return tiempos.diaFecha === actual.fecha ? listaDe('dia') : [];
-}
+/* Los tiempos con nombre son solo de los niveles (24-12, pedido del usuario): el
+   laberinto del día se apunta como hecho, sin Top 5. Los guardados se quitan (ya
+   caducaban cada día) */
+if (tiempos.dia || tiempos.diaFecha) { delete tiempos.dia; delete tiempos.diaFecha; EST.guardar('laberintoTiempos3', tiempos); }
+function claveActual() { return String(actual.n); }
+function listaActual() { return listaDe(claveActual()); }
 function puestoTiempo(lista, ms) {
     if (lista.length >= TOP && !(ms < Number(lista[lista.length - 1].ms))) return 0;
     return lista.filter(x => Number(x.ms) <= ms).length + 1;
@@ -5468,7 +5468,7 @@ function acabarNivel() {
         for (const [id, s] of PREMIO_BOLA) if (s > totalAntes && s <= ahora && !progreso.fijos.includes(id)) resultado.premios.push('🎱 Nueva bola: ' + Arte.BOLAS[id].nombre);
         for (const [id, s] of PREMIO_TABLERO) if (s > totalAntes && s <= ahora && !progreso.fijos.includes(id)) resultado.premios.push('🖼️ Nuevo tablero: ' + Arte.TEMAS[id].nombre);
     }
-    resultado.puesto = puestoTiempo(listaActual(), ms);
+    resultado.puesto = actual.tipo === 'dia' ? 0 : puestoTiempo(listaActual(), ms);
     /* El del día, hecho: se apunta siempre (los tiempos del Top 5 solo se
        guardan si se escribe el nombre, y la portada necesita saber si el
        de hoy está hecho para su ✓ de Retos diarios) */
@@ -5500,7 +5500,7 @@ function mostrarFin() {
     /* el nombre: el último que se escribió, ya puesto */
     const campo = $('playerName');
     campo.value = typeof ajustes.nombre === 'string' ? ajustes.nombre : '';
-    $('textoPuesto').textContent = r.puesto === 1 ? '¡Récord del ' + (actual.tipo === 'dia' ? 'laberinto del día' : 'nivel') + '! Puesto 1 del Top 5.' : '¡Entras en el puesto ' + r.puesto + ' del Top 5 del ' + (actual.tipo === 'dia' ? 'día' : 'nivel') + '!';
+    $('textoPuesto').textContent = r.puesto === 1 ? '¡Récord del nivel! Puesto 1 del Top 5.' : '¡Entras en el puesto ' + r.puesto + ' del Top 5 del nivel!';
     $('nameInputContainer').style.display = r.puesto ? '' : 'none';
     // el puesto lo calcula el motor, no RANKING.entra (que es quien pone el desplegable)
     if (r.puesto) EST.ofrecerNombres(campo);
@@ -5524,7 +5524,6 @@ function guardarNombre() {
     lista.push({ nombre, ms: resultado.ms, estrellas: resultado.n, fecha });
     lista.sort((a, b) => Number(a.ms) - Number(b.ms));
     tiempos[claveActual()] = lista.slice(0, TOP);
-    if (actual.tipo === 'dia') tiempos.diaFecha = actual.fecha;
     EST.guardar('laberintoTiempos3', tiempos);
     ajustes.nombre = nombre; guardarAjustes();
     rehacerEstrellas();
@@ -5651,7 +5650,6 @@ function pintarRecords() {
     const antes = sel.value;
     sel.textContent = '';
     const op = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
-    if (tiempos.diaFecha === fechaHoy() && listaDe('dia').length) op('dia', '📅 Laberinto de hoy');
     for (let n = 1; n <= NIVELES.length; n++) if (listaDe(String(n)).length) op(String(n), 'Nivel ' + n + ' · ' + NIVELES[n - 1].aprende);
     if (!sel.options.length) op('', 'Todavía no hay tiempos');
     if ([...sel.options].some(o => o.value === antes)) sel.value = antes;

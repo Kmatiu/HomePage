@@ -760,7 +760,7 @@ body {
     <div class="caja">
         <h2>🏆 TOP 10</h2>
         <div class="est-lista" id="rankingList"></div>
-        <p style="font-size:0.7rem;">hasta dónde llegó (🏁 = Santa Mónica) · D domingero · V viajero · P piloto · 📅 ruta del día</p>
+        <p style="font-size:0.7rem;">hasta dónde llegó (🏁 = Santa Mónica) · D domingero · V viajero · P piloto</p>
         <div class="fila-btns">
             <button class="secundario" id="btnBorrarRanking" type="button">BORRAR</button>
             <button class="secundario" id="btnCerrarRanking" type="button">CERRAR</button>
@@ -820,7 +820,7 @@ body {
             </ul>
             <h3>RUTA DEL DÍA Y DUELO</h3>
             <ul>
-                <li>La <b>ruta del día</b> es la misma carretera para todos durante todo el día (en viajero).</li>
+                <li>La <b>ruta del día</b> es la misma carretera para todos durante todo el día (en viajero). No entra en los récords.</li>
                 <li><b>Con otro móvil:</b> la misma carretera en los dos. Ves el coche del otro (azul claro), pero no chocáis. Gana quien llegue a Santa Mónica antes o, si nadie llega, quien llegue más lejos.</li>
                 <li><b>Juntos, en la misma wifi:</b> uno pulsa <b>CREAR PARTIDA</b> y el otro <b>UNIRME</b>, y se leen los códigos con la cámara.</li>
                 <li><b>Cada uno en su casa</b>, con la wifi de casa (con datos móviles no conecta): quien crea pulsa <b>ESTAMOS LEJOS</b> y manda el código por WhatsApp.</li>
@@ -4735,6 +4735,12 @@ const miles = (n) => Math.round(n).toLocaleString('es-ES');
    RÉCORDS (la clave de siempre: «Mis récords» la lee como r66)
    ========================================================== */
 const RANKING = EST.ranking({ clave: 'route66_ranking_v1', nombre: 'name', puntos: 'score' });
+/* Los récords son solo del modo de juego (24-12, pedido del usuario): la ruta del
+   día ya no entra. Las que entraron antes se apartan a otra clave, sin borrarlas */
+(function () {
+    const l = EST.leer('route66_ranking_v1', []); if (!Array.isArray(l) || !l.some(x => x && x.dia)) return;
+    EST.guardar('ruta66.diaAntiguos', l.filter(x => x && x.dia)); EST.guardar('route66_ranking_v1', l.filter(x => !(x && x.dia)));
+})();
 const INICIAL = { domingero: 'D', viajero: 'V', piloto: 'P' };
 function puestoDe(p) {
     if (RANKING.puesto) return RANKING.puesto(p);
@@ -4983,7 +4989,7 @@ function mostrarFin() {
         pintarNotaDia();
     }
     $('nameInput').value = '';
-    const puesto = red ? 0 : puestoDe(e.puntos);
+    const puesto = red || modo === 'dia' ? 0 : puestoDe(e.puntos);
     $('textoPuesto').textContent = puesto === 1 ? '¡Entras en el puesto 1 del Top 10: el nuevo récord!' : '¡Entras en el puesto ' + puesto + ' del Top 10!';
     $('zonaNombre').style.display = puesto ? '' : 'none';
     // el puesto se calcula aquí y no con RANKING.entra, que es quien pone el desplegable
@@ -4998,12 +5004,12 @@ function guardarNombre() {
     const d = new Date();
     const fecha = String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
     const puesto = puestoDe(e.puntos);
-    RANKING.anadir({ name: nombre, score: e.puntos, tramo: e.estado === 'meta' ? '🏁' : e.ruta.tramos[e.tramo].estado, dificultad: e.dif, dia: modo === 'dia', date: fecha });
+    RANKING.anadir({ name: nombre, score: e.puntos, tramo: e.estado === 'meta' ? '🏁' : e.ruta.tramos[e.tramo].estado, dificultad: e.dif, date: fecha });
     $('zonaNombre').style.display = 'none';
     EST.avisar('¡Guardado en el puesto ' + puesto + '!');
 }
 function pintarRanking() {
-    RANKING.pintar($('rankingList'), (x) => (x.tramo ? ' · ' + x.tramo : '') + ' · ' + (x.dia ? '📅' : INICIAL[x.dificultad] || '·'));
+    RANKING.pintar($('rankingList'), (x) => (x.tramo ? ' · ' + x.tramo : '') + ' · ' + (INICIAL[x.dificultad] || '·'));
 }
 function pintarNotaDia() {
     const d = EST.leer('ruta66.dia', {}) || {};

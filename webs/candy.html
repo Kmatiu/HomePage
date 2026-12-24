@@ -673,7 +673,6 @@ body {
         </fieldset>
 
         <div class="fila-btns">
-            <button class="secundario" id="btnTop10" type="button">🏆 RÉCORDS</button>
             <button class="secundario" id="btnAyuda" type="button">📖 CÓMO SE JUEGA</button>
         </div>
     </div>
@@ -756,26 +755,12 @@ body {
         <div class="marcador" id="finPuntos">0</div>
         <p id="finDetalle"></p>
         <div class="falta-lista" id="finFalta"></div>
-        <div id="nameInputContainer" style="display:none;">
-            <p class="destacado">¡Entras en el Top 10 del nivel del día!</p>
-            <input type="text" class="est-campo" id="playerName" maxlength="20" autocomplete="off" placeholder="Tu nombre">
-            <button class="principal" id="btnSaveName" type="button" style="margin-top:8px;">GUARDAR</button>
-        </div>
         <button class="principal" id="btnSiguiente" type="button" style="margin-top:10px;">SIGUIENTE NIVEL</button>
         <div class="fila-btns">
             <button class="secundario" id="btnOtra" type="button">↺ OTRA VEZ</button>
             <button class="secundario" id="btnMapaFin" type="button">🗺️ MAPA</button>
             <button class="secundario" id="btnMenuFin" type="button">← MENÚ</button>
         </div>
-    </div>
-</div>
-
-<div class="capa" id="capaRanking">
-    <div class="caja">
-        <h2>🏆 TOP 10 · NIVEL DEL DÍA</h2>
-        <div class="est-lista" id="top10List"></div>
-        <p class="est-nota">Cada día hay un tablero nuevo, el mismo para todos. Entran los puntos al superarlo.</p>
-        <button class="principal" id="closeTop10" type="button" style="margin-top:10px;">CERRAR</button>
     </div>
 </div>
 
@@ -810,7 +795,7 @@ body {
             <h3>MODOS</h3>
             <ul>
                 <li><b>Los 60 niveles</b>, en cuatro mundos: la Mina de Cuarzo, el Río de Cristal, la Cueva del Musgo y el Volcán. Se abren de uno en uno. Cada nivel da de una a tres estrellas según los puntos.</li>
-                <li><b>Nivel del día:</b> un tablero nuevo cada día, igual para todos. Los mejores puntos van al Top 10.</li>
+                <li><b>Nivel del día:</b> un tablero nuevo cada día, igual para todos.</li>
                 <li><b>Duelo:</b> con otro móvil, el mismo tablero de salida y los mismos movimientos (15, 20 o 30): gana quien haga más puntos. Ves cómo va el otro arriba.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea el duelo pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo.</li>
             </ul>
@@ -4236,7 +4221,9 @@ const CLAVE = {
 };
 /* Top 10 del nivel del día: el mismo tablero para todos ese día. La clave
    va escrita entera para que la vea portal/records/comprobar-catalogo.js */
-const RK = EST.ranking({ clave: 'gemasDiaTop10', nombre: 'nombre', puntos: 'puntuacion' });
+/* Sin Top 10 (24-12, pedido del usuario): solo lo había del nivel del día, y los
+   récords son para el modo de juego, no para los retos. La clave gemasDiaTop10
+   puede seguir en los móviles: no la usa nadie; no reutilizarla. */
 
 const NOMBRE = ['rubíes', 'zafiros', 'esmeraldas', 'topacios', 'amatistas', 'ámbares'];
 const QUE = {
@@ -5545,14 +5532,11 @@ function finPartida() {
     if (t === 'duelo') return duelo.mostrarFin();
     const gana = e.fin === 'gana';
     const est = gana ? M.estrellas(e, partida.def.estrellas) : 0;
-    $('nameInputContainer').style.display = 'none';
-    $('playerName').value = '';
     $('finFalta').textContent = '';
     $('finPuntos').textContent = fmt(e.puntos);
     const fe = $('finEstrellas');
     fe.innerHTML = gana ? estrellasHTML(est) : '';
     fe.classList.remove('anima'); void fe.offsetWidth; if (gana && opciones.animar) fe.classList.add('anima');
-    partida.rk = null;
     if (gana) {
         if (opciones.animar) fiesta();
         $('finTitulo').textContent = t === 'dia' ? '🗓️ ¡NIVEL DEL DÍA SUPERADO!' : '🎉 ¡NIVEL ' + (partida.k + 1) + ' SUPERADO!';
@@ -5591,26 +5575,13 @@ function finPartida() {
             const antes = dias[partida.fecha];
             dias[partida.fecha] = { e: Math.max(est, antes ? antes.e : 0), p: Math.max(e.puntos, antes ? antes.p : 0) };
             EST.guardar(CLAVE.dias, dias);
-            partida.rk = RK;
-            if (RK.entra(e.puntos)) $('nameInputContainer').style.display = '';
         }
-        $('finDetalle').textContent = gana ? 'Mañana hay otro tablero. Puedes repetir este para mejorar los puntos.' : 'Lo que faltaba:';
+        $('finDetalle').textContent = gana ? 'Mañana hay otro tablero. Puedes repetir este para mejorar las estrellas.' : 'Lo que faltaba:';
         $('btnSiguiente').style.display = 'none';
         $('btnOtra').textContent = '↺ OTRA VEZ';
         $('btnMapaFin').style.display = 'none';
     }
     setTimeout(() => { if (gameState === 'over' && partida) EST.abrir('capaFin'); }, 250);
-}
-function guardarNombre() {
-    const campo = $('playerName');
-    const nombre = campo.value.trim().slice(0, 20);
-    if (!nombre) { EST.avisar('Escribe tu nombre', true); campo.focus(); return; }
-    if ($('nameInputContainer').style.display === 'none' || !partida || !partida.rk) return;
-    const e = partida.e;
-    partida.rk.anadir({ nombre, puntuacion: e.puntos, fecha: fechaCorta(), tablero: partida.def.dia || '' });
-    partida.rk = null;
-    $('nameInputContainer').style.display = 'none';
-    EST.avisar('¡Guardado!');
 }
 function fiesta() {
     Fiesta.confeti();
@@ -5859,7 +5830,6 @@ const duelo = (() => {
     function mostrarFin() {
         if (!red) return;
         const otro = red.nombres[1 - red.yo];
-        $('nameInputContainer').style.display = 'none';
         $('finFalta').textContent = '';
         $('finPuntos').textContent = fmt(red.mio != null ? red.mio : partida.e.puntos);
         $('btnMapaFin').style.display = 'none';
@@ -5977,7 +5947,6 @@ btn('btnConfirmarSi', () => {
 btn('btnConfirmarNo', () => { EST.cerrar('capaConfirmar'); if (gameState === 'paused') EST.abrir('capaPausa'); });
 btn('btnMenuFin', irMenu);
 btn('btnMapaFin', () => { const k = partida && partida.tipo === 'nivel' ? partida.k : null; irMapa(); void k; });
-btn('btnSaveName', guardarNombre);
 btn('btnSiguiente', () => {
     if (!partida) return;
     if (partida.tipo === 'duelo') return duelo.revancha();
@@ -5990,8 +5959,6 @@ btn('btnOtra', () => {
     pararTodo();
     if (p.tipo === 'dia') empezarDia(p.fecha); else empezarNivel(p.k);
 });
-btn('btnTop10', () => { RK.pintar($('top10List'), (x) => (x.fecha ? ' · ' + x.fecha : '')); EST.abrir('capaRanking'); });
-btn('closeTop10', () => EST.cerrar('capaRanking'));
 btn('btnAyuda', () => EST.abrir('capaAyuda'));
 btn('btnCerrarAyuda', () => EST.cerrar('capaAyuda'));
 btn('btnCrear', () => duelo.crear(Number(document.querySelector('#grpDuelo .opcion[aria-pressed="true"]').dataset.v)));
