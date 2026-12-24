@@ -4104,7 +4104,15 @@ const Pinceles = (() => {
         const m = new Map();
         const suelta = (L) => { L.c.width = L.c.height = 0; };   // Safari no suelta la memoria si no
         return {
-            pide(clave, w, h, esc, pinta) { let L = m.get(clave); if (!L) { if (m.size >= max) this.vacia(); L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; m.set(clave, L); } return L; },
+            /* Lleno, suelta SOLO el que más tiempo lleva sin usarse (24-12). Antes los vaciaba
+               todos, también los recién pedidos para este mismo fotograma: copiar un lienzo de
+               0 × 0 lanza un error y el bucle se para (Super Pang, fase 23 del viaje) */
+            pide(clave, w, h, esc, pinta) {
+                let L = m.get(clave);
+                if (L) m.delete(clave);
+                else { if (m.size >= max) { const [k, v] = m.entries().next().value; m.delete(k); suelta(v); } L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; }
+                m.set(clave, L); return L;      // al final de la fila: recién usado
+            },
             vacia() { m.forEach(suelta); m.clear(); }, cuantos: () => m.size
         };
     }
@@ -4576,7 +4584,7 @@ function escena() {
     const L = Pang.NIVELES[e.nivel];
     return { ciudad: L.ciudad, momento: L.momento, clave: e.nivel };
 }
-let lienzoFondo = null, claveFondo = null, nubes = [], escalaSprites = 0;
+let lienzoFondo = null, claveFondo = null, escalaSprites = 0;
 function hacerFondo() {
     const L = escena(); claveFondo = L.clave;
     if (escalaSprites !== escala) { sprites.vacia(); escalaSprites = escala; }
@@ -4586,13 +4594,16 @@ function hacerFondo() {
     /* opaco: copiarlo cuesta menos */
     const c = f.getContext('2d', { alpha: false }); c.setTransform(escala, 0, 0, escala, 0, 0);
     Ciudades.pinta(c, L.ciudad, L.momento, ORDEN_CIUDADES.indexOf(L.ciudad) * 7919 + 1);
-    const q = Ciudades.CIELOS[L.ciudad][Ciudades.M(L.momento)], noche = L.momento === 'noche', tarde = L.momento === 'tarde';
-    nubes = [0, 1, 2].map(i => sprites.pide(['nube', L.ciudad, L.momento, i].join(), 150 + i * 34, 58 + i * 8, Math.min(escala, 1.5), (g, w, h) => { g.translate(-w / 2, -h / 2); PZ.nube({ g, w, h }, noche ? [PZ.mezcla(q[2], '#ffffff', 0.2), q[1]] : tarde ? ['#fff0dc', PZ.mezcla(q[2], q[1], 0.4)] : ['#ffffff', '#ffffff', PZ.mezcla(q[1], '#ffffff', 0.4)], i + 3); }));
     fondo = f;
+}
+/* Se pide en cada fotograma, como los demás dibujos. Guardadas aparte, al llenarse la
+   caché se quedaban sin lienzo y la partida se paraba con solo el fondo (24-12) */
+function nubeDe(L, i) {
+    return sprites.pide(['nube', L.ciudad, L.momento, i].join(), 150 + i * 34, 58 + i * 8, Math.min(escala, 1.5), (g, w, h) => { const q = Ciudades.CIELOS[L.ciudad][Ciudades.M(L.momento)], noche = L.momento === 'noche', tarde = L.momento === 'tarde'; g.translate(-w / 2, -h / 2); PZ.nube({ g, w, h }, noche ? [PZ.mezcla(q[2], '#ffffff', 0.2), q[1]] : tarde ? ['#fff0dc', PZ.mezcla(q[2], q[1], 0.4)] : ['#ffffff', '#ffffff', PZ.mezcla(q[1], '#ffffff', 0.4)], i + 3); });
 }
 function pintarNubes(c, t) {
     const L = escena(); c.globalAlpha = L.momento === 'noche' ? 0.3 : 0.5;
-    for (let i = 0; i < 4; i++) { const n = nubes[i % 3], x = ((t * (7 + i * 3) + i * 330) % (W + 400)) - 200; PZ.poner(c, n, x, 76 + (i * 41) % 90); }
+    for (let i = 0; i < 4; i++) { const n = nubeDe(L, i % 3), x = ((t * (7 + i * 3) + i * 330) % (W + 400)) - 200; PZ.poner(c, n, x, 76 + (i * 41) % 90); }
     c.globalAlpha = 1;
 }
 /* Lo que flota en cada sitio: nieve, pétalos, arena, luciérnagas… Todo muy

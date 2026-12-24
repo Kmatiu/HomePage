@@ -4137,7 +4137,15 @@ const Pinceles = (() => {
         const m = new Map();
         const suelta = (L) => { L.c.width = L.c.height = 0; };   // Safari no suelta la memoria si no
         return {
-            pide(clave, w, h, esc, pinta) { let L = m.get(clave); if (!L) { if (m.size >= max) this.vacia(); L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; m.set(clave, L); } return L; },
+            /* Lleno, suelta SOLO el que más tiempo lleva sin usarse (24-12). Antes los vaciaba
+               todos, también los recién pedidos para este mismo fotograma: copiar un lienzo de
+               0 × 0 lanza un error y el bucle se para (Super Pang, fase 23 del viaje) */
+            pide(clave, w, h, esc, pinta) {
+                let L = m.get(clave);
+                if (L) m.delete(clave);
+                else { if (m.size >= max) { const [k, v] = m.entries().next().value; m.delete(k); suelta(v); } L = lienzo(w, h, esc); L.g.translate(w / 2, h / 2); pinta(L.g, w, h); L.g = null; }
+                m.set(clave, L); return L;      // al final de la fila: recién usado
+            },
             vacia() { m.forEach(suelta); m.clear(); }, cuantos: () => m.size
         };
     }
