@@ -914,22 +914,7 @@ body {
             <button class="opcion" type="button" data-v="cifras" aria-pressed="true">CIFRAS</button>
             <button class="opcion" type="button" data-v="letras" aria-pressed="false">LETRAS</button>
             <button class="opcion" type="button" data-v="mixta" aria-pressed="false">MIXTA</button>
-        </div>
-        <div class="opciones iguales" id="grpRankModo" style="margin-top:6px;">
-            <button class="opcion" type="button" data-v="partida" aria-pressed="true">PARTIDA</button>
             <button class="opcion" type="button" data-v="racha" aria-pressed="false">RACHA</button>
-            <button class="opcion" type="button" data-v="l9" aria-pressed="false">9 LETRAS</button>
-            <button class="opcion" type="button" data-v="l10" aria-pressed="false">10 LETRAS</button>
-        </div>
-        <div class="opciones iguales" id="grpRankTanda" style="margin-top:6px;">
-            <button class="opcion" type="button" data-v="0" aria-pressed="false">3 RONDAS</button>
-            <button class="opcion" type="button" data-v="1" aria-pressed="false">5 RONDAS</button>
-            <button class="opcion" type="button" data-v="2" aria-pressed="true">10 RONDAS</button>
-        </div>
-        <div class="opciones iguales" id="grpRankDif" style="margin-top:6px;">
-            <button class="opcion" type="button" data-v="f" aria-pressed="false">FÁCIL</button>
-            <button class="opcion" type="button" data-v="n" aria-pressed="true">NORMAL</button>
-            <button class="opcion" type="button" data-v="d" aria-pressed="false">DIFÍCIL</button>
         </div>
         <div class="est-lista" id="top10List" style="margin-top:8px;"></div>
         <p class="est-nota" id="rankNota"></p>
@@ -963,12 +948,13 @@ body {
             </ul>
             <h3>MODOS</h3>
             <ul>
-                <li><b>Partida:</b> una tanda de <b>3, 5 o 10 rondas</b>, la que elijas. Al Top 10 van los puntos, y cada largo tiene el suyo.</li>
+                <li><b>Partida:</b> una tanda de <b>3, 5 o 10 rondas</b>, la que elijas. Al Top 10 van los puntos: cuantas más rondas, más.</li>
                 <li><b>Mixta:</b> como en el concurso, dos de letras y una de cifras. Tandas de <b>3, 6 o 9</b>, para que el turno salga entero.</li>
-                <li><b>Racha</b> (cifras): rondas seguidas mientras aciertes el exacto. Al Top 10 va la racha.</li>
+                <li><b>Racha</b> (cifras): rondas seguidas mientras aciertes el exacto. Al Top 10 van 10 puntos por exacto.</li>
                 <li><b>Máquina</b> (letras): 3, 5 o 10 rondas contra un rival con las mismas letras. La palabra más larga se lleva sus puntos; si empatan, los dos.</li>
                 <li><b>Entreno:</b> sin reloj, con <b>PISTA</b> y la opción de repetir. En letras, al acabar se ven todas las palabras que salían.</li>
                 <li><b>Dificultad:</b> fácil (60 s), normal (45 s) y difícil (30 s). En cifras cambia cuántas cuentas hacen falta; en letras, lo cómodas que son las letras. Se pida lo que se pida, siempre hay una palabra de 7 letras (6 en difícil) y siempre hay forma de llegar al exacto.</li>
+                <li><b>Los récords</b> son cuatro: cifras, letras, mixta y racha. En normal los puntos valen × 1,5 y en difícil, × 2.</li>
                 <li><b>Del día:</b> unas cifras y unas letras iguales para todos (normal, 45 s). Un intento de cada al día.</li>
                 <li><b>Varios móviles</b> (de 2 a 4): lo mismo a la vez, con su marcador. En cifras, el exacto da 10 y, si nadie llega, 7 a quien más se acerque. En letras, las elegís por turnos y la palabra más larga se lleva sus puntos (si hay empate, todos los que empatan). Si a alguien se le corta, los demás seguís y puede volver.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea el duelo pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo.</li>
@@ -1009,6 +995,7 @@ body {
    EST.ranking({ clave, nombre, puntos, max })   — Top 10 con respaldo en memoria
        .entra(p) dice además en qué puesto entra (ver «EL PUESTO»)
        .puesto(p) → 1-10, o 0 si no entra
+   EST.verRanking({ titulo, filas, puesto })   — el ranking con tu puesto sombreado
    EST.misRecords(), EST.recordsDelOtro(datos), EST.olvidarOtro()
        — el Top 10 que se pasan dos móviles al conectar (lo usa el enlace)
    EST.escapar(texto)
@@ -1414,6 +1401,46 @@ const EST = (() => {
     /* ---------- RÉCORDS ----------
        Los nombres de campo son los que ya usaba cada juego, para no perder
        los récords guardados antes del cambio de menú */
+    /* ==== VER RANKING ====
+       Al guardar el nombre, el ranking tal como queda y tu puesto sombreado (24-12,
+       pedido del usuario). Lo llama anadir(); los juegos que guardan a su manera, a
+       mano: EST.verRanking({ titulo, filas: [{ nombre, valor }], puesto }). No usa nada
+       de fuera: menu-estandar/meter-ver-ranking.js lo copia también en los juegos sin
+       este menú. Se abre encima de la pantalla de fin y al cerrarla se sigue ahí. */
+    function verRanking(op) {
+        const vieja = document.getElementById('capaPuesto'); if (vieja) vieja.remove();
+        if (!document.getElementById('estilosPuesto')) {
+            const e = document.createElement('style'); e.id = 'estilosPuesto';
+            e.textContent = '#capaPuesto { z-index: 1100; } #capaPuesto .caja { display: flex; flex-direction: column; max-height: 100%; } #capaPuesto h2 { margin: 0 0 4px; outline: none; }' +
+                '#capaPuesto .res { margin: 0 0 8px; font-size: 0.86rem; line-height: 1.4; } #capaPuesto .res b { display: block; font-size: 1.15rem; color: var(--amarillo); }' +
+                '#capaPuesto ol { list-style: none; flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 0 10px; padding: 0; text-align: left; font-size: 0.86rem; }' +
+                '#capaPuesto li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 8px; border-bottom: 1px dashed var(--borde); box-sizing: border-box; }' +
+                '#capaPuesto li i { font-style: normal; flex: 0 0 1.9em; } #capaPuesto li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #capaPuesto li b { white-space: nowrap; } #capaPuesto li small { font-weight: normal; opacity: 0.8; }' +
+                /* sombreado, marco y flecha: que no dependa solo del color */
+                '#capaPuesto li.yo { border: 2px solid var(--acento); border-radius: 8px; background: color-mix(in srgb, var(--acento) 26%, transparent); font-weight: bold; } #capaPuesto li.yo::before { content: "\\25B6"; font-size: 0.7em; margin-right: -4px; color: var(--acento); }' +
+                /* tumbado, por encima del «¡Guardado!», que si no pisa el título */
+                '@media (max-height: 480px) { #capaPuesto { z-index: 100000; } #capaPuesto .caja { padding: 8px 14px; } #capaPuesto li { min-height: 26px; padding: 1px 8px; } #capaPuesto .res b { display: inline; margin-right: 8px; } }';
+            document.head.appendChild(e);
+        }
+        const n = op.puesto, capa = document.createElement('div'), pon = (que, donde, t, clase) => { const x = document.createElement(que); if (clase) x.className = clase; if (t !== undefined) x.textContent = t; donde.appendChild(x); return x; };
+        capa.className = 'capa activa'; capa.id = 'capaPuesto'; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-modal', 'true');
+        const caja = pon('div', capa, undefined, 'caja'), h = pon('h2', caja, '🏆 ' + (op.titulo || 'ASÍ QUEDA EL RANKING')), res = pon('p', caja, undefined, 'res'), delante = op.filas[n - 2]; h.tabIndex = -1;
+        pon('b', res, n === 1 ? '🥇 ¡Vas en cabeza!' : 'Quedas en el puesto\u00a0' + n);
+        res.append(delante ? 'Justo por delante, ' + delante.nombre + ' con ' + delante.valor + '.' : op.filas.length > 1 ? 'Nadie por delante.' : 'Eres quien estrena la lista.');
+        const ol = pon('ol', caja); let mia = null;
+        op.filas.forEach((f, i) => { const li = pon('li', ol, undefined, i === n - 1 ? 'yo' : ''); pon('i', li, ['🥇', '🥈', '🥉'][i] || (i + 1) + '.'); pon('span', li, f.nombre); const v = pon('b', li, f.valor); if (f.detalle) { v.append(' '); pon('small', v, f.detalle); } if (i === n - 1) { mia = li; li.setAttribute('aria-current', 'true'); } });
+        const b = pon('button', caja, 'CONTINUAR', 'principal'); b.type = 'button'; b.id = 'btnPuestoSeguir';
+        /* Con dos móviles, el otro puede empezar otra partida: si se cierra la pantalla
+           de fin que hay debajo, esta se va con ella y no se queda tapando el juego */
+        const debajo = [...document.querySelectorAll('.capa.activa')].pop(), ojo = new MutationObserver(() => { if (!debajo.classList.contains('activa')) cerrar(); });
+        const cerrar = () => { ojo.disconnect(); capa.remove(); };
+        if (debajo) ojo.observe(debajo, { attributes: true, attributeFilter: ['class'] });
+        b.addEventListener('click', cerrar);
+        /* las teclas no llegan al juego: Intro «otra partida» debajo sin querer */
+        capa.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') cerrar(); });
+        document.body.appendChild(capa); h.focus({ preventScroll: true }); if (mia) ol.scrollTop = mia.offsetTop - ol.offsetTop - ol.clientHeight / 2 + mia.offsetHeight / 2;
+    }
+    /* ==== FIN VER RANKING ==== */
     function ranking(cfg) {
         const c = Object.assign({ nombre: 'name', puntos: 'score', max: 10 }, cfg);
         const lista = () => {
@@ -1441,7 +1468,9 @@ const EST = (() => {
                 const r = lista();
                 r.push(entrada);
                 r.sort((a, b) => Number(b[c.puntos]) - Number(a[c.puntos]));
-                guardar(c.clave, r.slice(0, c.max));
+                const queda = r.slice(0, c.max), i = queda.indexOf(entrada);
+                guardar(c.clave, queda);
+                try { if (i >= 0) verRanking({ puesto: i + 1, filas: queda.map(e => ({ nombre: e[c.nombre] == null ? '—' : String(e[c.nombre]), valor: Number(e[c.puntos]).toLocaleString('es-ES') + (c.unidad || ''), detalle: c.detalle ? c.detalle(e) : '' })) }); } catch (e) {}
             },
             borrar() { borrar(c.clave); },
             /* detalle(e) → texto extra a la derecha (dificultad, nivel...) */
@@ -1506,7 +1535,7 @@ const EST = (() => {
 
     return {
         iniciar, audio, contexto, voz, efecto, ruido, musica, aplicarVolumenes, pintarBotonesSonido,
-        mostrar, abrir, cerrar, hayCapa, avisar, grupo, elegir, ranking, escapar, leer, guardar, almacenOK,
+        mostrar, abrir, cerrar, hayCapa, avisar, grupo, elegir, ranking, verRanking, escapar, leer, guardar, almacenOK,
         misRecords, recordsDelOtro, olvidarOtro, nombresGuardados, ofrecerNombres
     };
 })();
@@ -3869,6 +3898,26 @@ return {
 if (typeof module !== 'undefined') module.exports = MLetras;
 </script>
 <script>
+/* Los rankings de Cifras y Letras (24-12, pedido del usuario: «es un disparate de
+   rankings distintos para un solo juego»). Eran 39, uno por prueba, dificultad, largo
+   y formato. Quedan CUATRO, y lo difícil o lo largo da más puntos en vez de tener el
+   suyo: puntos × 1 en fácil, × 1,5 en normal y × 2 en difícil. En la racha, cada
+   exacto vale 10, como en una partida.
+   Lo guardado antes se convierte con la misma cuenta y se junta: no se pierde. Lo usan
+   el juego y «Mis récords» (por si se abre antes que el juego). Sin navegador. */
+(function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.UnirCifras = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
+    const POR = { f: 1, n: 1.5, d: 2 }, NUEVAS = { cifras: 'cifrasTop10', letras: 'letrasTop10', mixta: 'mixtaTop10', racha: 'rachaTop10' };
+    const puntos = (cual, valor, dif) => Math.round(valor * (cual === 'racha' ? 10 : 1) * (POR[dif] || 1));
+    /* [principio de la clave vieja, a cuál va, rondas, letras]; detrás lleva F, N o D */
+    const VIEJAS = [['calculoPartidaTop10', 'cifras', 10], ['calculoPartida5Top10', 'cifras', 5], ['calculoPartida3Top10', 'cifras', 3], ['calculoRachaTop10', 'racha', 0], ['letrasPartidaTop10', 'letras', 10, 9], ['letrasPartida5Top10', 'letras', 5, 9], ['letrasPartida3Top10', 'letras', 3, 9], ['letras10Top10', 'letras', 10, 10], ['letras10De5Top10', 'letras', 5, 10], ['letras10De3Top10', 'letras', 3, 10], ['mixtaPartidaTop10', 'mixta', 9], ['mixtaPartida6Top10', 'mixta', 6], ['mixtaPartida3Top10', 'mixta', 3]];
+    /* leer(clave) → lo guardado, o null. Devuelve { clave nueva: lista } */
+    function unir(leer) {
+        const o = {}; for (const k in NUEVAS) o[NUEVAS[k]] = [];
+        for (const [c, cual, rondas, formato] of VIEJAS) for (const dif of ['f', 'n', 'd']) { const l = leer(c + dif.toUpperCase()); if (Array.isArray(l)) for (const e of l) if (e && Number(e.puntuacion) > 0 && isFinite(Number(e.puntuacion))) { const x = { nombre: e.nombre, puntuacion: puntos(cual, Number(e.puntuacion), dif), fecha: e.fecha || '', dif }; if (rondas) x.rondas = rondas; if (formato) x.formato = formato; o[NUEVAS[cual]].push(x); } }
+        for (const k in o) o[k] = o[k].sort((a, b) => b.puntuacion - a.puntuacion).slice(0, 10); return o;
+    }
+    return { POR, NUEVAS, VIEJAS, puntos, unir };
+});
 /* ==========================================================
    CIFRAS Y LETRAS — el juego: pantalla, reloj, modos
    Reglas de cifras en motor-cifras.js (MCifras); de letras, en
@@ -3884,91 +3933,20 @@ const M = MCifras, L = MLetras;
 const $ = (id) => document.getElementById(id);
 // las claves siguen siendo «calculo.*»: así no se pierde lo guardado antes de las letras
 const CLAVE = { opciones: 'calculo.opciones', dias: 'calculo.dias', diasLetras: 'letras.dias', audio: 'calculo.audio', nombreRed: 'calculo.nombreRed' };
-/* Un Top 10 por prueba, modo y dificultad. Las claves van escritas enteras
-   para que las vea portal/records/comprobar-catalogo.js */
+/* Cuatro Top 10 (eran 39 hasta el 24-12): ver unir-records.js, que también convierte
+   lo guardado antes. Las claves van escritas enteras para que las vea
+   portal/records/comprobar-catalogo.js */
+const detalleRk = (e) => [NOMBRE_DIF[e.dif], e.rondas ? e.rondas + ' r' : ''].filter(Boolean).join(', ');
 const RK = {
-    cifras: {
-        partida: {
-            f: EST.ranking({ clave: 'calculoPartidaTop10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'calculoPartidaTop10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'calculoPartidaTop10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        racha: {
-            f: EST.ranking({ clave: 'calculoRachaTop10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'calculoRachaTop10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'calculoRachaTop10D', nombre: 'nombre', puntos: 'puntuacion' })
-        }
-    },
-    letras: {
-        l9: {
-            f: EST.ranking({ clave: 'letrasPartidaTop10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'letrasPartidaTop10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'letrasPartidaTop10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        l10: {
-            f: EST.ranking({ clave: 'letras10Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'letras10Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'letras10Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        }
-    },
-    mixta: {
-        partida: {
-            f: EST.ranking({ clave: 'mixtaPartidaTop10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'mixtaPartidaTop10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'mixtaPartidaTop10D', nombre: 'nombre', puntos: 'puntuacion' })
-        }
-    }
+    cifras: EST.ranking({ clave: 'cifrasTop10', nombre: 'nombre', puntos: 'puntuacion', detalle: (e) => detalleRk(e) }),
+    letras: EST.ranking({ clave: 'letrasTop10', nombre: 'nombre', puntos: 'puntuacion', detalle: (e) => detalleRk(e) }),
+    mixta: EST.ranking({ clave: 'mixtaTop10', nombre: 'nombre', puntos: 'puntuacion', detalle: (e) => detalleRk(e) }),
+    racha: EST.ranking({ clave: 'rachaTop10', nombre: 'nombre', puntos: 'puntuacion', detalle: (e) => detalleRk(e) })
 };
-/* Las tandas cortas (23-12) llevan su propio Top 10: tres rondas no pueden competir
-   con diez, y las marcas de antes se quedan donde estaban (son las de la tanda larga) */
-const RK_CORTAS = {
-    cifras: {
-        'partida-3': {
-            f: EST.ranking({ clave: 'calculoPartida3Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'calculoPartida3Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'calculoPartida3Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        'partida-5': {
-            f: EST.ranking({ clave: 'calculoPartida5Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'calculoPartida5Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'calculoPartida5Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        }
-    },
-    letras: {
-        'l9-3': {
-            f: EST.ranking({ clave: 'letrasPartida3Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'letrasPartida3Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'letrasPartida3Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        'l9-5': {
-            f: EST.ranking({ clave: 'letrasPartida5Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'letrasPartida5Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'letrasPartida5Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        'l10-3': {
-            f: EST.ranking({ clave: 'letras10De3Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'letras10De3Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'letras10De3Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        'l10-5': {
-            f: EST.ranking({ clave: 'letras10De5Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'letras10De5Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'letras10De5Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        }
-    },
-    mixta: {
-        'partida-3': {
-            f: EST.ranking({ clave: 'mixtaPartida3Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'mixtaPartida3Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'mixtaPartida3Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        },
-        'partida-6': {
-            f: EST.ranking({ clave: 'mixtaPartida6Top10F', nombre: 'nombre', puntos: 'puntuacion' }),
-            n: EST.ranking({ clave: 'mixtaPartida6Top10N', nombre: 'nombre', puntos: 'puntuacion' }),
-            d: EST.ranking({ clave: 'mixtaPartida6Top10D', nombre: 'nombre', puntos: 'puntuacion' })
-        }
-    }
-};
+if (!EST.leer('cifras.unidos', false)) {
+    const u = UnirCifras.unir((k) => EST.leer(k, null)); for (const k in u) if (u[k].length && !EST.leer(k, null)) EST.guardar(k, u[k]);
+    EST.guardar('cifras.unidos', true);      // las listas viejas se quedan donde están, sin uso
+}
 const NOMBRE_DIF = { f: 'fácil', n: 'normal', d: 'difícil' };
 const NOMBRE_MAQ = { f: 'fácil', n: 'normal', d: 'difícil', x: 'experta' };
 const LEER_OP = { '+': 'más', '-': 'menos', 'x': 'por', '/': 'entre' };
@@ -5230,12 +5208,9 @@ function mostrarRondaLetras() {
 }
 
 /* ---------- fin de partida ---------- */
-/* La tanda larga y la racha, en los Top 10 de siempre; las cortas, en el suyo */
-const topDe = (prueba, modo, rondas) => RK_CORTAS[prueba][modo + '-' + rondas] || RK[prueba][modo];
-function rankingDe(p) {
-    const modo = p.prueba === 'letras' ? (p.formato === 10 ? 'l10' : 'l9') : p.modo === 'racha' ? 'racha' : 'partida';
-    return topDe(p.prueba, modo, p.rondas)[p.dif];
-}
+/* A cuál va una partida y con cuántos puntos: lo difícil vale más */
+const cualRk = (p) => (p.modo === 'racha' ? 'racha' : p.prueba);
+const puntosRk = (p) => UnirCifras.puntos(cualRk(p), p.modo === 'racha' ? p.exactos : p.puntos, p.dif);
 function finPartida() {
     const p = partida;
     gameState = 'over';
@@ -5260,10 +5235,11 @@ function finPartida() {
     else if (p.prueba === 'cifras') $('finDetalle').textContent = pts + ' en ' + p.rondas + ' rondas (' + p.exactos + (p.exactos === 1 ? ' exacto' : ' exactos') + '), en ' + NOMBRE_DIF[p.dif] + '.';
     else if (p.prueba === 'letras') $('finDetalle').textContent = pts + ' en ' + p.rondas + ' rondas de ' + p.formato + ' letras, en ' + NOMBRE_DIF[p.dif] + '.' + mejor;
     else $('finDetalle').textContent = pts + ' en ' + p.rondas + ' rondas (' + p.rondas * 2 / 3 + ' de letras y ' + p.rondas / 3 + ' de cifras, ' + p.exactos + (p.exactos === 1 ? ' exacto' : ' exactos') + '), en ' + NOMBRE_DIF[p.dif] + '.' + mejor;
-    const rk = rankingDe(p);
+    const rk = RK[cualRk(p)], paraRk = puntosRk(p);
+    if (valor > 0 && paraRk !== valor) $('finDetalle').textContent += ' Para el ranking: ' + valor + (p.modo === 'racha' ? ' × 10' : '') + (UnirCifras.POR[p.dif] !== 1 ? ' × ' + fmt(UnirCifras.POR[p.dif]) + ' por ' + NOMBRE_DIF[p.dif] : '') + ' = ' + fmt(paraRk) + '.';
     // entra() escribe él mismo «¡Entras en el puesto N del Top 10!» en #finTop:
     // no se toca después (el modo y la dificultad ya van en el detalle)
-    if (valor > 0 && rk.entra(valor)) { p.rk = rk; $('nameInputContainer').style.display = ''; }
+    if (valor > 0 && rk.entra(paraRk)) { p.rk = rk; $('nameInputContainer').style.display = ''; }
     EST.abrir('capaFin');
 }
 function guardarNombre() {
@@ -5271,8 +5247,10 @@ function guardarNombre() {
     const nombre = campo.value.trim().slice(0, 20);
     if (!nombre) { EST.avisar('Escribe tu nombre', true); campo.focus(); return; }
     if (!partida || !partida.rk || $('nameInputContainer').style.display === 'none') return;
-    const valor = partida.modo === 'racha' ? partida.exactos : partida.puntos;
-    partida.rk.anadir({ nombre, puntuacion: valor, fecha: fechaCorta() });
+    const p = partida, entrada = { nombre, puntuacion: puntosRk(p), fecha: fechaCorta(), dif: p.dif };
+    if (p.modo !== 'racha') entrada.rondas = p.rondas;
+    if (p.prueba === 'letras') entrada.formato = p.formato;
+    p.rk.anadir(entrada);
     partida.rk = null;
     $('nameInputContainer').style.display = 'none';
     EST.avisar('¡Guardado!');
@@ -5735,34 +5713,25 @@ btn('btnAyuda', () => EST.abrir('capaAyuda'));
 btn('btnCerrarAyuda', () => EST.cerrar('capaAyuda'));
 
 /* ---------- récords ---------- */
-let rankPrueba = 'cifras', rankModo = 'partida', rankDif = 'n', rankTanda = 2;
-const MODOS_RANK = { cifras: ['partida', 'racha'], letras: ['l9', 'l10'], mixta: ['partida'] };
+let rankCual = 'cifras';
 const NOTA_RANK = {
-    cifras: 'Partida: los puntos de la tanda (10 el exacto, 7 si te quedas a 10 o menos). Racha: exactos seguidos. Cada largo de tanda tiene su Top 10.',
-    letras: 'Los puntos de la tanda: uno por letra, desde 5 letras. Cada largo de tanda tiene su Top 10.',
-    mixta: 'Los puntos de la tanda: dos rondas de letras por cada una de cifras. Cada largo de tanda tiene su Top 10.'
+    cifras: 'Los puntos de la partida. En normal valen × 1,5 y en difícil, × 2. Cuantas más rondas, más puntos.',
+    letras: 'Los puntos de la partida, con 9 o 10 letras. En normal valen × 1,5 y en difícil, × 2. Cuantas más rondas, más puntos.',
+    mixta: 'Los puntos de la partida. En normal valen × 1,5 y en difícil, × 2. Cuantas más rondas, más puntos.',
+    racha: '10 puntos por cada exacto seguido. En normal valen × 1,5 y en difícil, × 2.'
 };
 function pintarRanking() {
-    if (!MODOS_RANK[rankPrueba].includes(rankModo)) rankModo = MODOS_RANK[rankPrueba][0];
-    document.querySelectorAll('#grpRankModo .opcion').forEach((b) => b.classList.toggle('oculta', !MODOS_RANK[rankPrueba].includes(b.dataset.v) || rankPrueba === 'mixta'));
-    marcarGrupo('grpRankPrueba', rankPrueba); marcarGrupo('grpRankModo', rankModo); marcarGrupo('grpRankDif', rankDif);
-    $('rankNota').textContent = NOTA_RANK[rankPrueba];
-    const T = TANDAS[rankPrueba]; marcarGrupo('grpRankTanda', rankTanda); $('grpRankTanda').classList.toggle('oculta', rankModo === 'racha');
-    document.querySelectorAll('#grpRankTanda .opcion').forEach((b) => { b.textContent = T[b.dataset.v] + ' RONDAS'; });
-    topDe(rankPrueba, rankModo, T[rankTanda])[rankDif].pintar($('top10List'), (x) => (x.fecha ? ' · ' + x.fecha : ''));
+    marcarGrupo('grpRankPrueba', rankCual); $('rankNota').textContent = NOTA_RANK[rankCual];
+    RK[rankCual].pintar($('top10List'), (x) => { const d = detalleRk(x); return d ? ' · ' + d : ''; });
 }
 btn('btnTop10', () => {
-    rankPrueba = opciones.prueba; rankDif = opciones.dif; rankTanda = opciones.tanda;
-    rankModo = rankPrueba === 'cifras' ? (opciones.modo === 'racha' ? 'racha' : 'partida') : rankPrueba === 'letras' ? (opciones.formato === 10 ? 'l10' : 'l9') : 'partida';
+    rankCual = opciones.modo === 'racha' && opciones.prueba === 'cifras' ? 'racha' : opciones.prueba;
     pintarRanking();
     EST.abrir('capaRanking');
 });
 btn('closeTop10', () => EST.cerrar('capaRanking'));
 function marcarGrupo(id, v) { document.querySelectorAll('#' + id + ' .opcion').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v)))); }
-EST.grupo('grpRankPrueba', (v) => { rankPrueba = v; pintarRanking(); });
-EST.grupo('grpRankModo', (v) => { rankModo = v; pintarRanking(); });
-EST.grupo('grpRankTanda', (v) => { rankTanda = Number(v); pintarRanking(); });
-EST.grupo('grpRankDif', (v) => { rankDif = v; pintarRanking(); });
+EST.grupo('grpRankPrueba', (v) => { rankCual = v; pintarRanking(); });
 
 /* ---------- menú ---------- */
 const guardarOpciones = () => EST.guardar(CLAVE.opciones, opciones);
