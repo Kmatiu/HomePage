@@ -65,6 +65,20 @@
     button.secundario { border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto); }
     label { display: block; font-size: 0.9rem; color: var(--apagado); margin-bottom: 6px; }
     input[type="text"] { width: 100%; max-width: 320px; min-height: 46px; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--borde); background: rgba(0, 0, 0, 0.25); color: var(--texto); }
+    select { width: 100%; max-width: 320px; min-height: 46px; font: inherit; font-size: 16px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--borde); background: #1e1a4a; color: var(--texto); }
+    [hidden] { display: none !important; }
+
+    /* editar nombres */
+    .editar { display: grid; gap: 8px; margin-top: 12px; }
+    .editar .uno { padding: 10px 12px; border-radius: 12px; background: var(--tarjeta); border: 1px solid var(--borde); }
+    .editar .linea { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .editar .quien { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+    .editar .quien small { display: block; color: var(--apagado); }
+    .editar button { min-height: 44px; padding: 8px 12px; border-radius: 10px; font: inherit; font-size: 0.88rem; font-weight: bold; border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto); cursor: pointer; }
+    .editar button.si { border-color: var(--acento); color: var(--acento); }
+    .editar button.borra { border-color: #ff6b7d; color: #ff9aa7; }
+    .editar input { flex: 1 1 9rem; min-width: 0; }
+    .editar p { margin: 0 0 8px; line-height: 1.45; overflow-wrap: anywhere; }
     .qr { margin-top: 14px; text-align: center; }
     .qr img { width: min(240px, 70vw); height: auto; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 10px; }
     .enlace-texto { word-break: break-all; font-size: 0.78rem; color: var(--apagado); margin-top: 8px; }
@@ -100,6 +114,8 @@
     <section class="panel" id="reto" hidden>
         <h2 id="retoTitulo" style="margin-top:0;"></h2>
         <p class="marcador" id="marcador"></p>
+        <label for="contra">Comparar con</label>
+        <select id="contra"></select>
         <p class="nota" id="retoNota"></p>
         <div class="cabecera-duelo" aria-hidden="true"><span></span><span>Juego</span><span id="cabEl"></span><span id="cabYo">Tú</span></div>
         <div class="duelo" id="duelo"></div>
@@ -121,6 +137,11 @@
         <h2>¿De quién?</h2>
         <div class="chips" id="nombres" role="group" aria-label="De quién son los récords"></div>
         <p class="nota" id="notaNombres"></p>
+        <div class="acciones">
+            <button type="button" class="secundario" id="btnEditar" aria-expanded="false">✏️ EDITAR NOMBRES</button>
+            <button type="button" class="secundario" id="btnDeshacer" hidden>↩️ DESHACER</button>
+        </div>
+        <div class="editar" id="editar" hidden></div>
     </section>
 
     <section>
@@ -134,18 +155,27 @@
 
     <section class="panel" id="secCompartir">
         <h2 style="margin-top:0;">📤 Compartir con un amigo</h2>
-        <label for="miNombre">Tu nombre en el reto</label>
-        <input type="text" id="miNombre" maxlength="24" autocomplete="off" placeholder="Por ejemplo, Pepe">
+        <label for="deQuien">¿Los récords de quién?</label>
+        <select id="deQuien"></select>
+        <p class="nota" id="notaEnviar"></p>
         <div class="acciones">
             <button type="button" class="principal" id="btnCompartir">COMPARTIR</button>
             <button type="button" class="secundario" id="btnCopiar">COPIAR ENLACE</button>
             <button type="button" class="secundario" id="btnQR">VER QR</button>
         </div>
-        <p class="nota">Va todo dentro del enlace: tus marcas y el nombre que pongas, nada más. No pasa por ningún sitio ni hace falta cuenta. Tu amigo lo abre en su móvil y ve juego por juego quién gana.</p>
+        <p class="nota">Va todo dentro del enlace: las marcas y el nombre elegido, nada más. No pasa por ningún sitio ni hace falta cuenta. Quien lo abra elige su nombre y ve, juego por juego, quién gana.</p>
         <div class="qr" id="qr" hidden>
             <img id="qrImg" alt="Código QR con tus récords">
             <p class="enlace-texto" id="enlaceTexto"></p>
         </div>
+    </section>
+
+    <section class="panel" id="secCargar">
+        <h2 style="margin-top:0;">📥 Cargar los récords de otro</h2>
+        <label for="pegado">Pega aquí el enlace que te han mandado</label>
+        <input type="text" id="pegado" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…">
+        <div class="acciones"><button type="button" class="secundario" id="btnCargar">CARGAR Y COMPARAR</button></div>
+        <p class="nota">Normalmente basta con tocar el enlace. En el iPhone, si tienes los juegos en la pantalla de inicio, cópialo y pégalo aquí: tus récords están en esa app y no en Safari.</p>
     </section>
 </main>
 <div class="aviso" id="aviso" role="status" aria-live="polite" hidden></div>
@@ -364,7 +394,69 @@ function texto(j, v) {
     return Math.round(v).toLocaleString('es-ES');
 }
 
-const api = { JUEGOS, POR_ID, clave, entradas, mejores, nombres, codificar, decodificar, comparar, texto, mejorQue };
+/* Lo que se pega en «Cargar»: el mensaje entero de WhatsApp, el enlace o solo
+   su final. Algunas apps escapan el «*» y los «:» al reenviarlo. */
+function extraer(t) {
+    let m = /#reto=([^\s&]+)/.exec(String(t || '')), x = m ? m[1] : String(t || '').trim();
+    if (!x.includes('*')) try { x = decodeURIComponent(x); } catch (e) {}
+    return decodificar(x);
+}
+
+/* ---------- editar y eliminar nombres (24-12) ----------
+   Un nombre está en los rankings de cada juego y, suelto, en «tu nombre» de los
+   juegos con varios móviles. Solo se tocan esas claves: una partida a medias
+   también guarda jugadores con nombre y puntos, y quitarle uno la rompería. */
+const ES_RANKING = /top10|scores|ranking|records$|tiempos|estrellas|diaantiguos/i;
+const ES_NOMBRE = /(^|\.)(nombreRed|nombre)$/;      // d2048.nombreRed, sala.nombre…
+const suyo = (e, k) => { if (!e || typeof e !== 'object') return ''; const c = typeof e.nombre === 'string' ? 'nombre' : typeof e.name === 'string' ? 'name' : ''; return c && clave(e[c]) === k ? c : ''; };
+const CLAVES = new Set(JUEGOS.map(j => j.clave));      // «pbobbleArcade» y otras no se reconocen por el nombre
+const deRanking = (k) => (CLAVES.has(k) || ES_RANKING.test(k)) && !k.startsWith('portal.');
+function listas(v) {      // las listas de un ranking: una, o una por nivel o dificultad
+    return Array.isArray(v) ? [v] : v && typeof v === 'object' ? Object.values(v).filter(Array.isArray) : [];
+}
+const parse = (t) => { try { return JSON.parse(t); } catch (e) { return null; } };
+/* Todos los nombres con algo guardado, también en rankings que ya no se usan */
+function todosLosNombres(textos, leer) {
+    const l = nombres(leer), vistos = new Set(l.map(clave));
+    for (const k in textos) if (deRanking(k)) for (const x of listas(parse(textos[k]))) for (const e of x) {
+        const n = e && (typeof e.nombre === 'string' ? e.nombre : e.name), q = typeof n === 'string' ? clave(n) : '';
+        if (q && q !== '—' && !vistos.has(q)) { vistos.add(q); l.push(n.trim().replace(/\s+/g, ' ')); }
+    }
+    return l;
+}
+/* textos: { clave: texto guardado }. Con nuevo, cambia el nombre; con null, borra
+   sus récords. Devuelve solo lo que cambia, { clave: texto nuevo }; no guarda nada. */
+function cambiarNombre(textos, viejo, nuevo) {
+    const q = clave(viejo), r = {}; if (!q) return r;
+    const arregla = (l) => (nuevo === null ? l.filter(e => !suyo(e, q)) : l.map(e => { const c = suyo(e, q); return c ? Object.assign({}, e, { [c]: nuevo }) : e; }));
+    for (const k in textos) {
+        const t = textos[k];
+        if (ES_NOMBRE.test(k) && !k.startsWith('portal.')) {
+            const v = parse(t), json = typeof v === 'string';      // sala.nombre se guarda tal cual, sin JSON
+            if (clave(json ? v : t) === q) r[k] = json ? JSON.stringify(nuevo || '') : nuevo || '';
+            continue;
+        }
+        const v = parse(t);
+        if (k === 'laberinto.ajustes' && v && clave(v.nombre) === q) { v.nombre = nuevo || ''; r[k] = JSON.stringify(v); continue; }
+        if (!deRanking(k) || !listas(v).some(l => l.some(e => suyo(e, q)))) continue;
+        if (Array.isArray(v)) r[k] = JSON.stringify(arregla(v));
+        else { for (const s in v) if (Array.isArray(v[s])) v[s] = arregla(v[s]); r[k] = JSON.stringify(v); }
+    }
+    /* Las estrellas del Laberinto salen de sus tiempos (rehacerEstrellas en su
+       juego.js): al juntar dos nombres no basta con cambiarlos, hay que sumar de nuevo */
+    if (r.laberintoTiempos3) {
+        const suma = new Map(), v = parse(r.laberintoTiempos3);
+        for (const l of listas(v)) {
+            const mejor = new Map();
+            for (const x of l) { const n = x && clave(x.nombre); if (n) mejor.set(n, { v: Math.max((mejor.get(n) || { v: 0 }).v, Math.min(3, x.estrellas | 0)), nombre: String(x.nombre) }); }
+            for (const [n, m] of mejor) { const s = suma.get(n) || { estrellas: 0, nombre: m.nombre }; s.estrellas += m.v; suma.set(n, s); }
+        }
+        r.laberintoEstrellas = JSON.stringify([...suma.values()].filter(s => s.estrellas > 0).sort((a, b) => b.estrellas - a.estrellas).slice(0, 10));
+    }
+    return r;
+}
+
+const api = { extraer, todosLosNombres, cambiarNombre, JUEGOS, POR_ID, clave, entradas, mejores, nombres, codificar, decodificar, comparar, texto, mejorQue };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else global.Records = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -417,6 +509,14 @@ function el(tag, clase, texto) {
 }
 
 /* ---------- de quién ---------- */
+/* Un solo «quién» para toda la página: la lista, lo que se envía y con quién se
+   compara lo que llega. Antes el nombre del enlace se escribía aparte y podía
+   salir uno con los récords de otro. */
+function elegir(valor) { elegido = valor; ajustes.nombre = valor; guardarJSON('portal.records', ajustes); $('qr').hidden = true; pintarTodo(); }
+function pintarDesplegables(lista) {
+    const llena = (s, primera) => { s.textContent = ''; for (const [v, t] of [['', primera], ...lista.map(n => [n, n])]) { const o = el('option', '', t); o.value = v; s.appendChild(o); } s.value = lista.find(n => R.clave(n) === R.clave(elegido)) || ''; };
+    llena($('contra'), 'Lo mejor de este móvil'); llena($('deQuien'), 'Elige un nombre');
+}
 function pintarNombres() {
     const lista = R.nombres(leerJSON);
     /* el elegido que ya no está en ningún récord se olvida */
@@ -427,18 +527,14 @@ function pintarNombres() {
         const b = el('button', 'chip', texto);
         b.type = 'button';
         b.setAttribute('aria-pressed', String(R.clave(valor) === R.clave(elegido)));
-        b.addEventListener('click', () => {
-            elegido = valor;
-            ajustes.nombre = valor; guardarJSON('portal.records', ajustes);
-            if (valor) $('miNombre').value = valor;
-            pintarTodo();
-        });
+        b.addEventListener('click', () => elegir(valor));
         cont.appendChild(b);
     };
     chip('Todos', '');
     lista.forEach(n => chip(n, n));
+    pintarDesplegables(lista);
     $('notaNombres').textContent = lista.length > 1
-        ? 'En este móvil juega más de uno: elige de quién quieres ver (y compartir) los récords.'
+        ? 'En este móvil juega más de uno: elige de quién quieres ver (y enviar) los récords.'
         : (lista.length ? '' : 'Todavía no hay récords en este móvil. ¡A jugar!');
 }
 
@@ -468,29 +564,33 @@ function pintarLista() {
     $('resumenSin').textContent = 'Sin récord todavía (' + sin.length + ')';
     $('sinRecord').textContent = sin.join(' · ');
     $('btnCompartir').disabled = $('btnCopiar').disabled = $('btnQR').disabled = !n;
+    $('notaEnviar').textContent = elegido && n ? 'Se envía su mejor marca en ' + n + (n === 1 ? ' ranking.' : ' rankings.') : '';
 }
 
 /* ---------- compartir ---------- */
 function enlace() {
     const base = location.href.split('#')[0];
-    return base + '#reto=' + R.codificar($('miNombre').value || elegido, misMarcas());
+    return base + '#reto=' + R.codificar(elegido, misMarcas());
 }
-function guardarMiNombre() { ajustes.miNombre = $('miNombre').value.trim().slice(0, 24); guardarJSON('portal.records', ajustes); }
+/* Con un solo nombre en el móvil no hay nada que elegir */
+function hayNombre() {
+    if (!elegido) { const l = R.nombres(leerJSON); if (l.length === 1) elegir(l[0]); }
+    if (elegido) return true;
+    avisar('Elige primero de quién son los récords'); $('deQuien').focus(); return false;
+}
 async function compartir() {
-    if (!$('miNombre').value.trim()) { avisar('Escribe tu nombre: es el que verá tu amigo'); $('miNombre').focus(); return; }
-    guardarMiNombre();
+    if (!hayNombre()) return;
     const url = enlace();
-    const texto = '🏆 ¿Me superas? Estos son mis récords en los videojuegos:';
+    const texto = '🏆 ¿Superas a ' + elegido + '? Estos son sus récords en los videojuegos:';
     if (navigator.share) {
-        try { await navigator.share({ title: 'Mis récords', text: texto, url }); return; }
+        try { await navigator.share({ title: 'Los récords de ' + elegido, text: texto, url }); return; }
         catch (e) { if (e && e.name === 'AbortError') return; }
     }
     /* sin «compartir» del sistema (ordenador): WhatsApp con el texto */
     window.open('https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url), '_blank', 'noopener');
 }
 async function copiar() {
-    if (!$('miNombre').value.trim()) { avisar('Escribe tu nombre: es el que verá tu amigo'); $('miNombre').focus(); return; }
-    guardarMiNombre();
+    if (!hayNombre()) return;
     const url = enlace();
     let ok = false;
     try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {}
@@ -504,8 +604,7 @@ async function copiar() {
     avisar(ok ? 'Enlace copiado: pégalo en un mensaje' : 'No se ha podido copiar: usa COMPARTIR');
 }
 function verQR() {
-    if (!$('miNombre').value.trim()) { avisar('Escribe tu nombre: es el que verá tu amigo'); $('miNombre').focus(); return; }
-    guardarMiNombre();
+    if (!hayNombre()) return;
     const url = enlace();
     const q = qrcode(0, 'L');
     q.addData(url);
@@ -549,7 +648,7 @@ function abrirReto(r) {
     }
     const partes = [];
     if (c.soloEl.length) partes.push('Solo ' + r.nombre + ': ' + c.soloEl.map(id => nombreJuego(R.POR_ID[id]) + ' ' + R.texto(R.POR_ID[id], r.marcas[id])).join(' · ') + '.');
-    if (c.soloYo.length) partes.push('Solo ' + (elegido || 'tú') + ': ' + c.soloYo.map(id => nombreJuego(R.POR_ID[id])).join(' · ') + '.');
+    if (c.soloYo.length) partes.push('Solo ' + (elegido || 'tú') + ': ' + c.soloYo.map(id => nombreJuego(R.POR_ID[id]) + ' ' + R.texto(R.POR_ID[id], tuyo[id])).join(' · ') + '.');
     $('soloUno').textContent = partes.join(' ');
     const yaGuardado = rivales.some(x => R.clave(x.nombre) === R.clave(r.nombre));
     $('btnGuardarRival').hidden = !!r.guardado;
@@ -593,23 +692,98 @@ function cerrarReto() {
     pintarRivales();
 }
 
+/* ---------- editar nombres ---------- */
+let deshacer = null;                    // { antes: { clave: texto }, puesto: { clave: texto }, elegido }
+const enCurso = { quien: '', que: '' }; // qué fila está abierta y para qué
+function textosGuardados() {
+    const t = {};
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); t[k] = localStorage.getItem(k); } } catch (e) {}
+    return t;
+}
+function aplicarNombre(viejo, nuevo) {
+    const todo = textosGuardados(), puesto = R.cambiarNombre(todo, viejo, nuevo), antes = {}, eraElegido = elegido;
+    try { for (const k in puesto) { antes[k] = todo[k]; localStorage.setItem(k, puesto[k]); } }
+    catch (e) { ponerTextos(antes); avisar('No se ha podido guardar el cambio'); return; }     // a medias, nunca
+    deshacer = { antes, puesto, elegido: eraElegido };
+    enCurso.quien = '';
+    if (R.clave(elegido) === R.clave(viejo)) elegir(nuevo || '');
+    else pintarTodo();
+    avisar(nuevo ? viejo + ' ahora es ' + nuevo : 'Eliminado: ' + viejo + ' y sus récords');
+}
+function ponerTextos(t) { for (const k in t) try { if (t[k] === undefined) localStorage.removeItem(k); else localStorage.setItem(k, t[k]); } catch (e) {} }
+function deshacerCambio() {
+    const d = deshacer, ahora = textosGuardados(); deshacer = null;
+    /* si se ha jugado entretanto, volver atrás borraría el récord nuevo */
+    if (Object.keys(d.puesto).some(k => ahora[k] !== d.puesto[k])) { avisar('Ya hay récords nuevos: no se puede deshacer'); pintarTodo(); return; }
+    ponerTextos(d.antes); elegir(d.elegido); avisar('Deshecho');
+}
+function pintarEditar() {
+    $('btnDeshacer').hidden = !deshacer;
+    const cont = $('editar'); if (cont.hidden) return;
+    const lista = R.todosLosNombres(textosGuardados(), leerJSON); cont.textContent = '';
+    if (!lista.length) cont.appendChild(el('p', 'nota', 'No hay nombres guardados.'));
+    const boton = (donde, t, clase, f) => { const b = el('button', clase, t); b.type = 'button'; b.addEventListener('click', f); donde.appendChild(b); return b; };
+    const abre = (quien, que) => { enCurso.quien = quien; enCurso.que = que; pintarEditar(); };
+    for (const n of lista) {
+        const cuantos = Object.keys(R.mejores(leerJSON, n)).length, sus = cuantos === 1 ? '1 ranking' : cuantos + ' rankings';
+        const uno = el('div', 'uno'), linea = el('div', 'linea'); cont.appendChild(uno);
+        if (enCurso.quien !== n) {
+            const q = el('span', 'quien', n); q.appendChild(el('small', '', cuantos ? 'en ' + sus : 'en listas antiguas')); linea.appendChild(q);
+            boton(linea, 'EDITAR', '', () => abre(n, 'editar')).setAttribute('aria-label', 'Editar ' + n);
+            boton(linea, 'ELIMINAR', 'borra', () => abre(n, 'borrar')).setAttribute('aria-label', 'Eliminar ' + n);
+        } else if (enCurso.que === 'borrar') {
+            uno.appendChild(el('p', '', '¿Eliminar a ' + n + ' y todos sus récords' + (cuantos ? ' (está en ' + sus + ')' : '') + '?'));
+            boton(linea, 'SÍ, ELIMINAR', 'borra', () => aplicarNombre(n, null));
+            setTimeout((b) => b.focus(), 0, boton(linea, 'CANCELAR', '', () => abre('', '')));
+        } else {
+            const i = el('input'); i.type = 'text'; i.maxLength = 20; i.value = n; i.autocomplete = 'off'; i.setAttribute('aria-label', 'Nombre nuevo para ' + n); linea.appendChild(i);
+            const nota = el('p', 'nota'); let juntar = '';
+            const guardar = () => {
+                const v = i.value.trim().replace(/\s+/g, ' ');
+                if (!R.clave(v) || R.clave(v) === '—') { nota.textContent = 'Escribe un nombre.'; i.focus(); return; }
+                if (v === n) { abre('', ''); return; }
+                const otro = lista.find(x => x !== n && R.clave(x) === R.clave(v));
+                if (otro && juntar !== v) { juntar = v; nota.textContent = 'Ya hay alguien que se llama ' + otro + '. Si sigues, sus récords se juntan con los de ' + n + '.'; b.textContent = 'JUNTAR'; return; }
+                aplicarNombre(n, otro || v);
+            };
+            const b = boton(linea, 'GUARDAR', 'si', guardar); boton(linea, 'CANCELAR', '', () => abre('', ''));
+            i.addEventListener('input', () => { juntar = ''; nota.textContent = ''; b.textContent = 'GUARDAR'; });
+            i.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardar(); else if (e.key === 'Escape') abre('', ''); });
+            setTimeout(() => i.focus(), 0); uno.appendChild(linea); uno.appendChild(nota); continue;
+        }
+        uno.appendChild(linea);
+    }
+}
+
 function pintarTodo() {
     pintarNombres();
     pintarLista();
     if (reto) abrirReto(reto);
     pintarRivales();
+    /* con un nombre a medio escribir no se repinta: se perdería al cambiar de app */
+    if (!(enCurso.quien && enCurso.que === 'editar' && $('editar').querySelector('input'))) pintarEditar();
 }
 
 /* ---------- arranque ---------- */
-$('miNombre').value = ajustes.miNombre || elegido || '';
 $('btnCompartir').addEventListener('click', compartir);
 $('btnCopiar').addEventListener('click', copiar);
 $('btnQR').addEventListener('click', verQR);
 $('btnGuardarRival').addEventListener('click', guardarRival);
 $('btnOlvidarRival').addEventListener('click', olvidarRival);
 $('btnCerrarReto').addEventListener('click', cerrarReto);
-$('btnResponder').addEventListener('click', () => { $('secCompartir').scrollIntoView({ block: 'start' }); $('miNombre').focus(); });
-$('miNombre').addEventListener('input', () => { $('qr').hidden = true; });
+$('btnResponder').addEventListener('click', () => { $('secCompartir').scrollIntoView({ block: 'start' }); $('deQuien').focus({ preventScroll: true }); });
+$('contra').addEventListener('change', () => elegir($('contra').value));
+$('deQuien').addEventListener('change', () => elegir($('deQuien').value));
+$('btnEditar').addEventListener('click', () => { const e = $('editar'); e.hidden = !e.hidden; enCurso.quien = ''; $('btnEditar').setAttribute('aria-expanded', String(!e.hidden)); $('btnEditar').textContent = e.hidden ? '✏️ EDITAR NOMBRES' : 'CERRAR LA EDICIÓN'; pintarEditar(); });
+$('btnDeshacer').addEventListener('click', deshacerCambio);
+function cargar() {
+    const r = R.extraer($('pegado').value);
+    if (!r) { avisar('Eso no es un enlace de récords: cópialo entero'); $('pegado').focus(); return; }
+    $('pegado').value = ''; $('pegado').blur();
+    abrirReto(Object.assign(r, { guardado: false })); pintarRivales(); $('reto').scrollIntoView({ block: 'start' });
+}
+$('btnCargar').addEventListener('click', cargar);
+$('pegado').addEventListener('keydown', (e) => { if (e.key === 'Enter') cargar(); });
 
 function leerEnlace() {
     const m = /#reto=([^&]*)/.exec(location.hash);
