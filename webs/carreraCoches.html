@@ -389,7 +389,6 @@ body {
         .invitacion { margin: 0 0 12px; padding: 10px; border: 2px solid var(--amarillo, #ffd23f); border-radius: 10px;
             color: var(--amarillo, #ffd23f); font-size: 0.78rem; text-align: center; }
         #grpDif .sub, #grpJugadores .sub { font-size: 0.6rem; }
-        #notaDia { margin: 6px 0 0; font-size: 0.72rem; text-align: center; color: var(--apagado); }
 
         /* ---------- PANTALLA DE JUEGO ----------
            De pie: la carretera arriba, todo lo alto que quepa, y debajo una
@@ -688,10 +687,6 @@ body {
         </fieldset>
 
         <button class="principal" id="btnJugar" type="button">JUGAR</button>
-        <div id="zonaDia">
-            <button class="secundario" id="btnDia" type="button" style="width:100%;">📅 RUTA DEL DÍA</button>
-            <p id="notaDia"></p>
-        </div>
         <div class="fila-btns" id="btnsRed" style="display:none;">
             <button class="principal" id="btnCrear" type="button">CREAR PARTIDA</button>
             <button class="principal" id="btnUnirme" type="button">UNIRME</button>
@@ -818,9 +813,8 @@ body {
                 <li>Los <b>escudos 66</b> dan puntos y se guardan: con ellos se abren coches en el <b>GARAJE</b>. La <b>llave 🔧</b> da una vida.</li>
                 <li>Cada tramo acabado suma, más la gasolina que te quede; en Santa Mónica, las vidas.</li>
             </ul>
-            <h3>RUTA DEL DÍA Y DUELO</h3>
+            <h3>DUELO</h3>
             <ul>
-                <li>La <b>ruta del día</b> es la misma carretera para todos durante todo el día (en viajero). No entra en los récords.</li>
                 <li><b>Con otro móvil:</b> la misma carretera en los dos. Ves el coche del otro (azul claro), pero no chocáis. Gana quien llegue a Santa Mónica antes o, si nadie llega, quien llegue más lejos.</li>
                 <li><b>Juntos, en la misma wifi:</b> uno pulsa <b>CREAR PARTIDA</b> y el otro <b>UNIRME</b>, y se leen los códigos con la cámara.</li>
                 <li><b>Cada uno en su casa</b>, con la wifi de casa (con datos móviles no conecta): quien crea pulsa <b>ESTAMOS LEJOS</b> y manda el código por WhatsApp.</li>
@@ -4592,7 +4586,6 @@ function pintarMarcador() {
     ctx.fillStyle = 'rgba(20,12,34,0.88)'; A.rr(ctx, cx - bw / 2 - 3, by - 2, bw + 6, 10, 5); ctx.fill(); ctx.fillStyle = '#4a4262'; A.rr(ctx, cx - bw / 2, by + 0.5, bw, 5, 2.5); ctx.fill(); ctx.fillStyle = '#4ae05a'; A.rr(ctx, cx - bw / 2, by + 0.5, Math.max(5, bw * k), 5, 2.5); ctx.fill();
     ctx.fillStyle = '#fff'; for (const t of e.ruta.tramos) { A.elipse(ctx, cx - bw / 2 + bw * t.hasta / e.ruta.largo, by + 3, 2.2, 2.2); ctx.fill(); } const w = p * 1.5; A.poner(ctx, A.coche(cocheElegido(), w * dpr, false, '', 0), cx - bw / 2 + bw * k - w / 2, by + 5 - w * 0.6, w, w * 0.62);
     if (e.combo > 1) sombra('RACHA ×' + e.combo, cx, by + 12, '#ffae4a', 'center', p * (0.95 + (poco ? 0 : 0.06 * Math.sin(reloj * 12))));
-    if (modo === 'dia') sombra('📅 RUTA DEL DÍA', cx, by + (e.combo > 1 ? 13 + p * 1.2 : 13), '#ffd23f', 'center', p * 0.7);
     /* el otro móvil: quién va delante */
     if (red && red.otro && e.estado !== 'cuenta') {
         const o = otroAhora(), delante = e.z >= o.z;
@@ -4714,12 +4707,12 @@ const SUELTOS = {
 let sueltoEn = 0; function vivirAmbiente() { if (!EST.audio.efectos || !e || reloj < sueltoEn) return; const nuevo = sueltoEn === 0; sueltoEn = reloj + az(5, 11); if (nuevo) return; const S = Orquesta.mesa(); if (S && S.activos < 40) SUELTOS[temaAhora()](S, S.c.currentTime + 0.01); }
 
 /* ==========================================================
-   RUTA 66 — el flujo: mandos, menús, garaje, logros, ruta del día y duelo.
+   RUTA 66 — el flujo: mandos, menús, garaje, logros y duelo.
    El motor (Motor66) decide todo lo que pasa; los dibujos están en arte.js, la
    carretera y el marcador en dibujo.js, y el sonido en sonido.js y estilos.js.
    ========================================================== */
 let gameState = 'menu';                // menu, playing, paused, fin
-let e = null, modo = 'normal';
+let e = null;
 let ajustes = {};
 let bucleId = null, ultimo = 0, reloj = 0;
 let efectos = [], cartel = null, temblor = 0, destello = 0, fondoX = 0;
@@ -4736,7 +4729,7 @@ const miles = (n) => Math.round(n).toLocaleString('es-ES');
    ========================================================== */
 const RANKING = EST.ranking({ clave: 'route66_ranking_v1', nombre: 'name', puntos: 'score' });
 /* Los récords son solo del modo de juego (24-12, pedido del usuario): la ruta del
-   día ya no entra. Las que entraron antes se apartan a otra clave, sin borrarlas */
+   día ya no entra (y desde ese mismo día tampoco existe: la quitó el usuario). Las que entraron antes se apartan a otra clave, sin borrarlas */
 (function () {
     const l = EST.leer('route66_ranking_v1', []); if (!Array.isArray(l) || !l.some(x => x && x.dia)) return;
     EST.guardar('ruta66.diaAntiguos', l.filter(x => x && x.dia)); EST.guardar('route66_ranking_v1', l.filter(x => !(x && x.dia)));
@@ -4767,7 +4760,6 @@ const LOGROS = [
     ['reserva', '⛽', 'Con la reserva', 'Coge un bidón con el depósito por debajo del 10 %.'],
     ['aceite', '🛢️', 'Derrape controlado', 'Pisa una mancha de aceite y no choques en los 3 segundos siguientes.'],
     ['velocidad', '⚡', 'A fondo', 'Llega a 240 km/h.'],
-    ['dia', '📅', 'Cada día una', 'Juega la ruta del día.'],
     ['red', '🤝', 'Duelo', 'Juega un duelo contra otro móvil.'],
     ['ganaRed', '🏆', 'El más lejos', 'Gana un duelo contra otro móvil.']
 ];
@@ -4939,16 +4931,14 @@ function acabarPartida() {
 /* lo que sale en todos los tramos */
 const FIJAS = ['cono', 'barril', 'valla', 'paca', 'roca', 'vaca', 'bache', 'aceite', 'bidon', 'escudo', 'llave', 'rodadora'];
 let difElegida = 'viajero';
-const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function nuevaSemilla() { return ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0 || 1; }
 function empezarPartida(op) {
     op = op || {};
     if (red && red.papel === 'invitado' && !op.desdeRed) { pedirOtra(); return; }
     parar();
     ['capaFin', 'capaPausa', 'capaRanking', 'capaAyuda', 'capaLogros', 'capaGaraje'].forEach(EST.cerrar);
-    modo = op.dia ? 'dia' : 'normal';
-    const dif = op.dia ? 'viajero' : (op.dif || difElegida);
-    const semilla = op.dia ? R.semillaDe('ruta66/' + hoy()) : (op.semilla || nuevaSemilla());
+    const dif = op.dif || difElegida;
+    const semilla = op.semilla || nuevaSemilla();
     e = M.crear({ dif, semilla }); musica.nueva(); sueltoEn = 0; llamaEn = -9;
     A.olvidar(); A.preparar('ciudad', vistaH * dpr, FIJAS);
     /* el resultado del duelo se guarda aparte para que siga a la vista si el
@@ -4959,7 +4949,6 @@ function empezarPartida(op) {
         if (red.papel === 'anfitrion') enlace.enviar({ tipo: 'empezar', dif, semilla });
         lograr('red');
     }
-    if (op.dia) lograr('dia');
     document.body.classList.add('jugando');
     EST.mostrar('pJuego');
     efectos = []; cartel = null; finEn = null; temblor = 0; destello = 0; logrosPartida = []; fondoX = 0; aceiteT = -1;
@@ -4979,17 +4968,12 @@ function mostrarFin() {
     $('finTitulo').textContent = titulos[e.estado] || 'FIN DEL VIAJE';
     $('finMarcador').textContent = miles(e.puntos);
     $('finDetalle').textContent = (e.estado === 'meta' ? 'Ruta completa: ' : 'Llegaste a ' + T.nombre + ': ') + (e.z / 1000).toFixed(1).replace('.', ',') + ' km · ' +
-        e.choques + ' choques · ' + e.roces + ' roces · 🛡️ ' + e.escudos + ' · ' + (modo === 'dia' ? '📅 ruta del día' : R.DIF[e.dif].nombre);
+        e.choques + ' choques · ' + e.roces + ' roces · 🛡️ ' + e.escudos + ' · ' + R.DIF[e.dif].nombre;
     pintarResultadoRed();
     const ln = $('logrosNuevos'); ln.textContent = '';
     for (const id of logrosPartida) { const d = LOGROS.find(l => l[0] === id); const p = document.createElement('p'); p.className = 'destacado'; p.textContent = d[1] + ' Logro: ' + d[2]; ln.appendChild(p); }
-    if (modo === 'dia') {
-        const d = EST.leer('ruta66.dia', {}) || {};
-        if (d.fecha !== hoy() || !(d.mejor >= e.puntos)) { EST.guardar('ruta66.dia', { fecha: hoy(), mejor: e.puntos }); const p = document.createElement('p'); p.className = 'destacado'; p.textContent = '📅 ¡Tu mejor marca de hoy!'; ln.appendChild(p); }
-        pintarNotaDia();
-    }
     $('nameInput').value = '';
-    const puesto = red || modo === 'dia' ? 0 : puestoDe(e.puntos);
+    const puesto = red ? 0 : puestoDe(e.puntos);
     $('textoPuesto').textContent = puesto === 1 ? '¡Entras en el puesto 1 del Top 10: el nuevo récord!' : '¡Entras en el puesto ' + puesto + ' del Top 10!';
     $('zonaNombre').style.display = puesto ? '' : 'none';
     // el puesto se calcula aquí y no con RANKING.entra, que es quien pone el desplegable
@@ -5011,11 +4995,6 @@ function guardarNombre() {
 function pintarRanking() {
     RANKING.pintar($('rankingList'), (x) => (x.tramo ? ' · ' + x.tramo : '') + ' · ' + (INICIAL[x.dificultad] || '·'));
 }
-function pintarNotaDia() {
-    const d = EST.leer('ruta66.dia', {}) || {};
-    $('notaDia').textContent = d.fecha === hoy() ? 'Tu mejor marca de hoy: ' + miles(d.mejor) + ' puntos' : 'La misma carretera para todos hoy (en viajero)';
-}
-
 /* ---------- PAUSA ---------- */
 function pausar(quien) {
     if (gameState !== 'playing' || finEn) return;
@@ -5044,7 +5023,6 @@ function volverAlMenu() {
     e = null; cartel = null; finEn = null;
     ['capaFin', 'capaPausa'].forEach(EST.cerrar);
     EST.mostrar('pMenu');
-    pintarNotaDia();
 }
 function alCambiarMusica(on) { if (on && gameState === 'playing' && e && e.estado === 'carrera') musica.arrancar(); else musica.parar(); }
 
@@ -5113,13 +5091,11 @@ EST.grupo('grpDif', (v) => { difElegida = v; ajustes.dif = v; guardarAjustes(); 
 EST.elegir('grpDif', difElegida);
 function pintarMenuJugadores(v) {
     $('btnJugar').style.display = v === 'red' ? 'none' : '';
-    $('zonaDia').style.display = v === 'red' ? 'none' : '';
     $('btnsRed').style.display = v === 'red' ? '' : 'none';
 }
 EST.grupo('grpJugadores', pintarMenuJugadores);
 const btn = (id, fn) => $(id).addEventListener('click', fn);
 btn('btnJugar', () => empezarPartida());
-btn('btnDia', () => empezarPartida({ dia: true }));
 btn('btnTop10', () => { pintarRanking(); EST.abrir('capaRanking'); });
 btn('btnCerrarRanking', () => EST.cerrar('capaRanking'));
 btn('btnBorrarRanking', () => { if (!confirm('¿Borrar los récords?')) return; RANKING.borrar(); pintarRanking(); });
@@ -5129,7 +5105,7 @@ btn('btnLogros', () => { pintarLogros(); EST.abrir('capaLogros'); });
 btn('btnCerrarLogros', () => EST.cerrar('capaLogros'));
 btn('btnAyuda', () => EST.abrir('capaAyuda'));
 btn('btnCerrarAyuda', () => EST.cerrar('capaAyuda'));
-btn('btnOtra', () => (red ? pedirOtra() : empezarPartida({ dia: modo === 'dia' })));
+btn('btnOtra', () => (red ? pedirOtra() : empezarPartida()));
 btn('btnMenuFin', volverAlMenu);
 btn('btnSeguir', () => seguir());
 btn('btnAbandonar', volverAlMenu);
@@ -5137,7 +5113,6 @@ btn('btnGuardar', guardarNombre);
 btn('btnCrear', () => usarEnlace().anfitrion());
 btn('btnUnirme', () => { const c = codigoInvitacion; codigoInvitacion = null; $('invitacion').style.display = 'none'; usarEnlace().invitado(c); });
 $('pauseTouchBtn').addEventListener('click', () => { if (gameState === 'paused') seguir(); else pausar(); });
-pintarNotaDia();
 EST.iniciar({ claveAudio: 'ruta66Audio', alCambiarMusica });
 
 /* ==========================================================
@@ -5234,11 +5209,6 @@ if (codigoInvitacion) {
     pintarMenuJugadores('red');
     $('invitacion').style.display = '';
 }
-/* Retos diarios (27-11): la portada abre este juego con «?reto=dia» para
-   entrar directo al reto de hoy. Con una invitación del enlace en la
-   dirección manda la invitación */
-try { if (new URLSearchParams(location.search).get('reto') === 'dia' && !codigoInvitacion) empezarPartida({ dia: true }); } catch (x) {}
-
 /* Con el menú quieto se van pintando los dibujos del primer tramo, a ratos cortos */
 (function prepara() { if (gameState !== 'menu') return; A.preparar('ciudad', 700, FIJAS); if (document.hidden || A.calentar(8)) setTimeout(prepara, document.hidden ? 1000 : 30); })();
 

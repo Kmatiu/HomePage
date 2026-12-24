@@ -1310,6 +1310,80 @@ const EST = (() => {
 /* ==== FIN ESTÁNDAR JS ==== */
 </script>
 <script>
+/* CALENDARIO DE LOS RETOS DEL DÍA (24-12, pedido del usuario: «lo mismo que en
+   el Mahjong»). Los días hechos salen marcados y los pasados sin hacer se pueden
+   jugar. Lo mete en cada juego meter-calendario.js, detrás del menú estándar.
+
+     const calendario = Calendario.crear({
+         titulo: '🗓️ NIVEL DEL DÍA', nota: 'Una línea debajo del mes.',
+         hoy: () => 'AAAA-MM-DD',
+         marca: (f) => null | { t: '★★', dice: 'dos estrellas', medio: true },
+         jugar: (f) => {},          // hoy o un día pasado; a medias, lo sigue el juego
+         volver: () => {},          // de la pantalla final al menú
+         desde: '2026-12-01'        // primer día que se puede jugar
+     });
+     calendario.abrir();  calendario.enFin('capaFin', esDelDia);
+   medio: jugado pero no superado; no cuenta en «hechos». */
+const Calendario = (() => {
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'], dos = (n) => String(n).padStart(2, '0');
+    function estilos() {
+        if (document.getElementById('estilosCalendario')) return; const e = document.createElement('style'); e.id = 'estilosCalendario';
+        e.textContent = `
+#capaCalendario .mes { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+#capaCalendario .mes button { width: 48px; height: 48px; margin: 0; padding: 0; border: 2px solid var(--borde); border-radius: 10px; background: transparent; color: var(--texto); font: bold 1.3rem/1 inherit; cursor: pointer; }
+#capaCalendario .mes button:disabled { visibility: hidden; }
+#capaCalendario .mes b { flex: 1; font-size: 0.95rem; } #capaCalendario .mes small { display: block; font-weight: normal; font-size: 0.78rem; color: var(--apagado); }
+#capaCalendario .dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 8px 0; }
+#capaCalendario .dias i { font-style: normal; font-size: 0.68rem; color: var(--apagado); text-align: center; }
+#capaCalendario .dias button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 44px; margin: 0; padding: 0; border: 1px solid var(--borde); border-radius: 8px; background: var(--panel); color: var(--texto); font-family: inherit; font-size: 0.9rem; font-weight: bold; line-height: 1; cursor: pointer; touch-action: manipulation; }
+#capaCalendario .dias button span { font-size: 0.6rem; letter-spacing: -0.5px; white-space: nowrap; }
+#capaCalendario .dias button.hecho { background: #1f6b43; border-color: #46c27a; color: #fff; }
+#capaCalendario .dias button.medio { border-style: dashed; border-color: var(--amarillo); }
+#capaCalendario .dias button.hoy { outline: 3px solid var(--acento); outline-offset: 1px; }
+#capaCalendario .dias button:disabled { opacity: 0.35; cursor: default; }
+#capaCalendario .nota { margin: 0 0 10px; font-size: 0.76rem; line-height: 1.45; color: var(--apagado); }
+.boton-calendario { margin-top: 8px; width: 100%; }
+@media (max-height: 600px) { #capaCalendario { padding: 8px; } #capaCalendario .caja { padding: 10px 12px; } #capaCalendario h2 { margin: 0; } #capaCalendario .mes { margin: 2px 0; } #capaCalendario .dias { margin: 4px 0; } #capaCalendario .dias button { height: 40px; } #capaCalendario .nota { margin-bottom: 6px; line-height: 1.35; } #capaCalendario .fila-btns { margin-top: 6px; } }
+@media (max-height: 480px) { #capaCalendario .caja { max-width: 560px; padding: 10px 14px; } #capaCalendario h2 { margin: 0; font-size: 1rem; } #capaCalendario .dias { gap: 3px; margin: 3px 0; } #capaCalendario .dias button { height: 34px; } }
+`; document.head.appendChild(e);
+    }
+    function crear(op) {
+        const desde = op.desde || '2026-12-01'; let capa = null, mes = null;
+        const q = (s) => capa.querySelector(s), otroMes = (d) => { const [a, m] = mes.split('-').map(Number), t = a * 12 + m - 1 + d; mes = Math.floor(t / 12) + '-' + dos(t % 12 + 1); pintar(); };
+        const jugar = (f) => { cerrar(); op.jugar(f); };
+        function montar() {
+            estilos(); const vieja = document.getElementById('capaCalendario'); if (vieja) vieja.remove(); capa = document.createElement('div'); capa.className = 'capa'; capa.id = 'capaCalendario'; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-modal', 'true'); capa.setAttribute('aria-labelledby', 'calTitulo');
+            capa.innerHTML = '<div class="caja"><h2 id="calTitulo" tabindex="-1" style="outline:none"></h2><div class="mes"><button type="button" id="calAntes" aria-label="Mes anterior">‹</button><b id="calMes" aria-live="polite"></b><button type="button" id="calDespues" aria-label="Mes siguiente">›</button></div><div class="dias" id="calDias"></div><p class="nota"></p><button class="principal" type="button" id="calHoy"></button><div class="fila-btns"><button class="secundario" type="button" id="calCerrar">CERRAR</button></div></div>';
+            document.body.appendChild(capa); q('.nota').textContent = op.nota || '';
+            q('#calAntes').addEventListener('click', () => otroMes(-1)); q('#calDespues').addEventListener('click', () => otroMes(1)); q('#calHoy').addEventListener('click', () => jugar(op.hoy())); q('#calCerrar').addEventListener('click', cerrar);
+            /* un solo escuchador para todos los días, y las teclas no llegan al juego de debajo */
+            q('#calDias').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && !b.disabled) jugar(b.dataset.f); });
+            capa.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') cerrar(); });
+        }
+        function pintar() {
+            const hoy = op.hoy(), [a, m] = mes.split('-').map(Number), n = new Date(a, m, 0).getDate(), c = q('#calDias'); let hechos = 0, posibles = 0; c.textContent = '';
+            for (const d of 'LMXJVSD') { const i = document.createElement('i'); i.textContent = d; c.appendChild(i); } for (let i = (new Date(a, m - 1, 1).getDay() + 6) % 7; i > 0; i--) c.appendChild(document.createElement('div'));
+            for (let d = 1; d <= n; d++) {
+                const f = mes + '-' + dos(d), b = document.createElement('button'), x = f <= hoy ? op.marca(f) : null, vale = f <= hoy && f >= desde, hecho = !!x && !x.medio; if (f >= desde) posibles++; if (hecho) hechos++;
+                b.type = 'button'; b.dataset.f = f; b.disabled = !vale; b.append(String(d)); if (x) { const s = document.createElement('span'); s.textContent = x.t || (hecho ? '✓' : '·'); b.appendChild(s); }
+                b.className = (hecho ? 'hecho' : x ? 'medio' : '') + (f === hoy ? ' hoy' : ''); b.setAttribute('aria-label', d + ' de ' + MESES[m - 1] + (f === hoy ? ', hoy' : '') + (hecho ? ', hecho' : x ? ', jugado sin superar' : vale ? ', sin hacer' : '') + (x && x.dice ? ', ' + x.dice : '')); c.appendChild(b);
+            }
+            const t = q('#calMes'), s = document.createElement('small'); t.textContent = MESES[m - 1].toUpperCase() + ' ' + a; s.textContent = hechos >= posibles && posibles ? '🏅 ¡Mes completo!' : hechos + ' de ' + posibles + ' hechos'; t.appendChild(s);
+            q('#calAntes').disabled = mes <= desde.slice(0, 7); q('#calDespues').disabled = mes >= hoy.slice(0, 7); const y = op.marca(hoy); q('#calHoy').textContent = y && !y.medio ? '▶ OTRA VEZ EL DE HOY' : '▶ JUGAR EL DE HOY';
+        }
+        function abrir(f) { montar(); q('#calTitulo').textContent = op.titulo; mes = (f || op.hoy()).slice(0, 7); pintar(); EST.abrir('capaCalendario'); q('.caja').scrollTop = 0; q('#calTitulo').focus({ preventScroll: true }); }
+        function cerrar() { EST.cerrar('capaCalendario'); }
+        /* botón de la pantalla final: vuelve al menú y enseña el mes de ese día */
+        function enFin(id, si, f) {
+            const caja = document.querySelector('#' + id + ' .caja') || document.getElementById(id); let b = caja.querySelector('.boton-calendario'); if (!b) { if (!si) return; estilos(); b = document.createElement('button'); b.type = 'button'; b.className = 'secundario boton-calendario'; b.textContent = '📅 CALENDARIO'; }
+            b.style.display = si ? '' : 'none'; if (si) { caja.appendChild(b); b.onclick = () => { op.volver(); abrir(f); }; }
+        }
+        return { abrir, cerrar, enFin };
+    }
+    return { crear };
+})();
+</script>
+<script>
 /* ============================================================
    SOLITARIO (KLONDIKE) — reglas, sin nada de pantalla.
    Carta: número 0-51. palo = c / 13 (0 ♥, 1 ♦, 2 ♠, 3 ♣), valor = c % 13 + 1
@@ -2816,7 +2890,8 @@ function victoria() {
     guardarEst();
     const lineas = ['Tiempo ' + mmss(tiempo) + (recordT ? ' (¡tu mejor!)' : ''), e.movs + ' movimientos', e.puntos + ' puntos' + (recordP ? ' (¡récord!)' : ''), m.racha > 1 ? m.racha + ' seguidas' : ''];
     $('finTitulo').textContent = diaria ? '📅 ¡PARTIDA DEL DÍA RESUELTA!' : '🏆 ¡RESUELTO!';
-    $('finDetalle').textContent = lineas.filter(Boolean).join(' · ') + '.' + (diaria && !primeraDiaria ? ' Ya la habías resuelto hoy.' : '') + ' Partida nº ' + e.semilla + ', robando de ' + e.robo + '.';
+    $('finDetalle').textContent = lineas.filter(Boolean).join(' · ') + '.' + (diaria && !primeraDiaria ? ' Ya la habías resuelto antes.' : '') + ' Partida nº ' + e.semilla + ', robando de ' + e.robo + '.';
+    calendario.enFin('capaFin', !!diaria, diaria);
     celebrar();
     setTimeout(() => { if (gameState === 'fin') EST.abrir('capaFin'); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 1900);
 }
@@ -2875,8 +2950,11 @@ function pintarMenu() {
     const hecha = est.dia[Diarias.hoy() + '/' + ajustes.robo];
     $('subDiaria').textContent = hecha ? '✓ resuelta hoy en ' + mmss(hecha.t) + ' · robando de ' + ajustes.robo : 'robando de ' + ajustes.robo + ' · tiene solución seguro';
 }
-function partidaDelDia() {
-    const f = Diarias.hoy(), robo = ajustes.robo;
+const calendario = Calendario.crear({ titulo: '📅 PARTIDA DEL DÍA', nota: 'Cada día, un reparto con solución seguro. Debajo del día, si la resolviste robando de 1 o de 3. Se juega con lo que tengas elegido en el menú.', hoy: () => Diarias.hoy(), desde: Diarias.DESDE,
+    marca: (f) => { const l = [1, 3].filter(n => est.dia[f + '/' + n]); return l.length ? { t: '✓' + l.join('·'), dice: 'robando de ' + l.join(' y de ') } : null; },
+    jugar: (f) => { const g = leerGuardada(); if (g && g.diaria === f) continuar(); else partidaDelDia(f); }, volver: () => volverAlMenu() });
+function partidaDelDia(f) {
+    f = f || Diarias.hoy(); const robo = ajustes.robo;
     /* Dentro de la tabla es inmediato; fuera, el móvil busca un reparto con
        solución (puede tardar unos segundos): se avisa antes */
     const enTabla = Diarias.semillaTabla(f, robo) !== null;
@@ -2901,7 +2979,7 @@ EST.grupo('grpRobo', (v) => { ajustes.robo = +v; guardarAjustes(); pintarMenu();
 EST.elegir('grpRobo', String(ajustes.robo));
 btn('btnJugar', () => nuevaPartida(null, ajustes.robo, null));
 btn('btnContinuar', continuar);
-btn('btnDiaria', partidaDelDia);
+btn('btnDiaria', () => calendario.abrir());
 btn('btnEstadisticas', () => { pintarEstadisticas(); EST.abrir('capaEstadisticas'); });
 btn('btnCerrarEst', () => EST.cerrar('capaEstadisticas'));
 btn('btnBorrarEst', () => { if (!confirm('¿Borrar todas las estadísticas?')) return; est = { r1: MODO_VACIO(), r3: MODO_VACIO(), dia: {} }; guardarEst(); pintarEstadisticas(); pintarMenu(); });
