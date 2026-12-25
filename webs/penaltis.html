@@ -748,7 +748,12 @@ body {
             </ul>
             <h3>PARAR</h3>
             <ul>
-                <li>Cuando tira el rival, <b>toca hacia dónde te tiras</b>. Puedes adivinar antes del chut o reaccionar cuando sale el balón.</li>
+                <li>Cuando tira el rival, <b>toca hacia dónde te tiras</b>. Fíjate en el lanzador, que se delata:</li>
+                <li><b>La cabeza</b> mira a un lado desde el principio… pero a veces engaña, más cuanto más difícil.</li>
+                <li><b>El pie de apoyo</b> (la bota amarilla) apunta al lado del tiro justo antes de chutar. No engaña nunca. Si apunta al frente, va al centro.</li>
+                <li><b>El brazo izquierdo</b>: arriba, tiro alto; abajo, raso. Tampoco engaña.</li>
+                <li><b>No te tires antes de que apoye el pie</b>: en normal y en difícil puede verte y cambiar de lado.</li>
+                <li>Si te tiras cerca del balón, el portero estira las manos hacia él.</li>
                 <li>El portero solo para lo que toca con el cuerpo o los guantes: lo que ves es lo que cuenta.</li>
                 <li>Las escuadras no las alcanza nadie.</li>
             </ul>
@@ -3168,6 +3173,36 @@ const Enlace = (() => {
         };
     }
 
+    /* ---------- LAS PISTAS DEL LANZADOR (25-12) ----------
+       Parar era adivinar: el balón tarda medio segundo y con el dedo no da tiempo a
+       verlo. Ahora el lanzador da pistas en la carrera:
+       - la mirada, desde el principio: el lado, pero «miente» a veces;
+       - «planta» segundos antes del chut apoya el pie, que apunta al lado de verdad,
+         y levanta el brazo si va alto o lo baja si va raso. Estas dos no mienten.
+       Y si te tiras antes de que apoye el pie, puede cambiar de lado («cambia»). */
+    const PISTAS = {
+        facil:   { carrera: 1.7, planta: 0.55, miente: 0.10, cambia: 0, mano: 0.95 },
+        normal:  { carrera: 1.5, planta: 0.42, miente: 0.25, cambia: 0.5, mano: 0.75 },
+        dificil: { carrera: 1.3, planta: 0.30, miente: 0.40, cambia: 0.85, mano: 0.6 }
+    };
+    const ladoDe = (x) => (x > 1.1 ? 1 : x < -1.1 ? -1 : 0);
+    function gestos(nivel, llegada, rnd) {
+        const pie = ladoDe(llegada.x), miente = rnd() < PISTAS[nivel].miente, otros = [-1, 0, 1].filter((q) => q !== pie);
+        return { pie, alto: llegada.y > 1.2, mira: miente ? otros[Math.floor(rnd() * 2)] : pie };
+    }
+    /* Buscar el balón con las manos: el sitio tocado se acerca al del balón, «mano»
+       metros como mucho. Sin esto, acertar el lado y la altura solo paraba 3 de 10: el
+       guante pasaba a dos palmos. Se ve igual que cuenta: es adonde se estira. */
+    function buscaMano(nivel, llegada, x, y) {
+        const dx = llegada.x - x, dy = llegada.y - y, d = Math.hypot(dx, dy), k = d ? Math.min(1, PISTAS[nivel].mano / d) : 0;
+        return { x: x + dx * k, y: y + dy * k };
+    }
+    /* Al apoyar el pie: si el portero ya se ha vencido hacia ese lado, quizá al otro */
+    function rectifica(nivel, llegada, tirada, rnd) {
+        if (!tirada || !ladoDe(tirada.tx) || ladoDe(tirada.tx) !== ladoDe(llegada.x) || rnd() >= PISTAS[nivel].cambia) return llegada;
+        return Object.assign({}, llegada, { x: -llegada.x });
+    }
+
     /* ---------- TANDA ----------
        a y b: listas de booleanos (gol o no) de cada equipo, que tira primero
        a. Acaba en cuanto uno ya no puede alcanzar al otro (como en la regla
@@ -3188,7 +3223,7 @@ const Enlace = (() => {
         return { acabada: false, ga, gb, muerte: true };
     }
 
-    const API = { CAMPO, DIF, DUR_HUMANO, vuelo, desvio, pose, capsulas, tocaPortero, tocaPalo, resolver, tiro, tiroPC, decidirPortero, porteroRacha, estadoTanda, gauss };
+    const API = { CAMPO, DIF, DUR_HUMANO, vuelo, desvio, pose, capsulas, tocaPortero, tocaPalo, resolver, tiro, tiroPC, decidirPortero, PISTAS, ladoDe, gestos, buscaMano, rectifica, porteroRacha, estadoTanda, gauss };
     if (typeof module !== 'undefined' && module.exports) module.exports = API;
     else raiz.Penaltis = API;
 })(typeof window !== 'undefined' ? window : this);
@@ -3685,6 +3720,17 @@ function vivirAmbiente(ahora) {
 const pararAmbiente = () => { murmullo.para(); sueltoEn = 0; };
 
 
+/* Entre móviles, las pistas del nivel normal: las da el muñeco, no el otro jugador */
+const nivelPistas = () => (enRed() ? 'normal' : partido.dif);
+/* La carrerilla del rival: el tiro ya está decidido, y con él los gestos que lo delatan */
+function empezarCarrera(llegada) {
+    ronda.fase = 'carrera'; ronda.llegadaVista = llegada; ronda.plantado = false;
+    ronda.reloj = -M.PISTAS[nivelPistas()].carrera;
+    if (!humanoTira()) ronda.gestos = M.gestos(nivelPistas(), llegada, Math.random);
+    sonar('carrera');
+    pistaTexto('El pie de apoyo dice el lado. El brazo: arriba, alto; abajo, raso.');
+}
+
 /* ---------- FLUJO ---------- */
 const enRed = () => !!(partido && partido.modo === 'red' && red);
 /* En red, «humano» es quien maneja ESTE móvil: tira cuando la ronda es de su letra */
@@ -3742,11 +3788,8 @@ function nuevaRonda(tira) {
         return;
     }
     if (!humanoTira()) {
-        // Tira el PC: carrerilla de 0,85 s; el reloj cuenta desde el chut
-        ronda.fase = 'carrera';
-        ronda.reloj = -0.85;
-        sonar('carrera');
-        pistaTexto('¡Paras tú! Toca hacia dónde te tiras.');
+        // Tira el PC: el reloj cuenta desde el chut
+        empezarCarrera(M.tiroPC(partido.dif, Math.random));
     } else {
         const quien = partido.modo === 'dos' ? partido.nombres[tira === 'a' ? 0 : 1] + ': ' : '';
         pistaTexto(quien ? quien + 'elige dónde tirar en la portería.' : 'Elige dónde tirar: toca o desliza en la portería.');
@@ -3775,7 +3818,8 @@ function tirarHumano(apunta, potencia) {
 function tirarseHumano(x, y) {
     if (!ronda || humanoTira() || ronda.tirada || pausado) return;
     if (ronda.fase !== 'carrera' && ronda.fase !== 'vuelo') return;
-    ronda.tirada = { tx: x, ty: y, t0: ronda.reloj, dur: M.DUR_HUMANO };
+    const q = M.buscaMano(nivelPistas(), ronda.llegada || ronda.llegadaVista, x, y);
+    ronda.tirada = { tx: q.x, ty: q.y, t0: ronda.reloj, dur: M.DUR_HUMANO };
     sonar('salto', { x });
     // Para que el que tira vea al portero estirarse mientras el balón vuela
     if (enRed()) enlace.enviar({ tipo: 'estira', partida: red.partida, n: ronda.n, tirada: ronda.tirada });
@@ -3964,9 +4008,14 @@ function avanzar(dt) {
     }
     if (r.fase === 'carrera') {
         r.reloj += dt;
+        if (!r.plantado && r.reloj >= -M.PISTAS[nivelPistas()].planta) {
+            r.plantado = true;
+            // El PC ve si ya te has vencido; entre móviles el tiro lo eligió el otro y no cambia
+            if (!enRed()) { r.llegadaVista = M.rectifica(partido.dif, r.llegadaVista, r.tirada, Math.random); r.gestos.pie = M.ladoDe(r.llegadaVista.x); }
+        }
         if (r.reloj >= 0) {
             const resto = r.reloj;
-            chutar(r.llegadaRed || M.tiroPC(partido.dif, Math.random));
+            chutar(r.llegadaVista);
             r.reloj = resto;
         }
     } else if (r.fase === 'vuelo') {
@@ -4259,6 +4308,7 @@ function pintar() {
     pintarPalos(c);
     if (!balonDetras) { pintarEstela(c, r); pintarBalon(c, b); }
     if (r.fase === 'carrera') pintarAviso(c, r.reloj);
+    if (r.gestos && (r.fase === 'carrera' || (r.fase === 'vuelo' && r.reloj < 0.35))) pintarLanzador(c, r);
     if (r.fase === 'apuntar') pintarApuntado(c);
     pintarEfectos(c);
     if (hora === 'lluvia' && !poco) { c.strokeStyle = 'rgba(210,228,245,0.35)'; c.lineWidth = 1.1; c.beginPath(); for (let i = 0; i < 46; i++) { const x = (i * 83.7 + tiempo * 60) % (L.W + 40) - 20, y = (i * 137.3 + tiempo * 900) % (L.H + 40) - 20; c.moveTo(x, y); c.lineTo(x + 2, y + 15); } c.stroke(); }
@@ -4411,12 +4461,55 @@ function pintarEstela(c, r) {
     for (let i = 1; i <= 6; i++) { const p = Math.min(1, r.reloj / T) - i * 0.035; if (p < 0) break; const lob = 0.5 * (1 - f) * Math.sin(Math.PI * p), q = proyectar(r.llegada.x * p, C.balon + (r.llegada.y - C.balon) * p + lob, 11 * (1 - p)); c.fillStyle = 'rgba(255,255,255,' + (0.24 - i * 0.034) * (0.4 + f) + ')'; c.beginPath(); c.arc(q.X, q.Y, C.balon * q.k * (1 - i * 0.08), 0, 7); c.fill(); }
 }
 /* Cuánto falta para el chut del rival: un anillo que se cierra sobre el
-   balón. Un lanzador dibujado tan cerca de la cámara salía gigante */
+   balón */
 function pintarAviso(c, reloj) {
-    const u = Math.max(0, Math.min(1, (reloj + 0.85) / 0.85));
+    const dura = M.PISTAS[nivelPistas()].carrera, u = Math.max(0, Math.min(1, (reloj + dura) / dura));
     const q = proyectar(0, C.balon, 11);
     const r = C.balon * q.k;
     for (const [col, a] of [[NEGRO, 7], [u > 0.7 ? '#ff7a4d' : '#ffe14d', 4]]) { c.strokeStyle = col; c.lineWidth = a; c.beginPath(); c.arc(q.X, q.Y, r * (1.5 + 2.5 * (1 - u)), 0, Math.PI * 2); c.stroke(); }
+}
+/* ---------- EL LANZADOR, DE ESPALDAS ----------
+   Da las pistas del tiro (motor: gestos): la cabeza vuelta al lado que mira, el pie de
+   apoyo apuntando al lado de verdad y el brazo contrario arriba o abajo. A tamaño real,
+   tan cerca de la cámara, salía gigante: de pie, nunca pasa de media distancia a la portería (tumbado casi llega). */
+function pintarLanzador(c, r) {
+    const G = r.gestos, dura = M.PISTAS[nivelPistas()].carrera, planta = M.PISTAS[nivelPistas()].planta, t = r.reloj;
+    const U = Math.min(escala(11), (L.spotY - L.gy) * (L.H < 420 ? 0.95 : 0.6) / 1.85), kit = COLOR_PORTERO[partido.dif] || '#e0403c', kitOsc = oscuro(kit, 0.3), piel = '#d9a070', B = Math.max(1, U * 0.02);
+    const p = Math.max(0, Math.min(1, (t + dura) / (dura - planta))), plantado = t >= -planta, a = plantado ? Math.min(1, (t + planta) / 0.12) : 0;
+    /* del fondo a la izquierda hasta el lado del balón */
+    const ox = L.cx + (-1.75 + 1.3 * p) * U, oy = L.spotY + (1 - p) * 0.3 * U + 0.05 * U, paso = p * dura * 9, bote = plantado ? 0 : Math.abs(Math.sin(paso)) * 0.05;
+    const Q = (x, y) => ({ X: ox + x * U, Y: oy - y * U });
+    c.save(); if (t > 0.1) c.globalAlpha = Math.max(0, 1 - (t - 0.1) / 0.25);
+    c.fillStyle = 'rgba(6,24,20,0.35)'; c.beginPath(); c.ellipse(ox, oy, 0.36 * U, 0.08 * U, 0, 0, 7); c.fill();
+    const linea = (pts, w, col) => { c.lineCap = 'round'; c.lineJoin = 'round'; for (const [q, m] of [[NEGRO, B * 2], [col, 0]]) { c.strokeStyle = q; c.lineWidth = w * U + m; c.beginPath(); pts.forEach((z, i) => { const k = Q(...z); i ? c.lineTo(k.X, k.Y) : c.moveTo(k.X, k.Y); }); c.stroke(); } };
+    const cad = 0.86 + bote;
+    /* la pierna que chuta: atrás y, al llegar el momento, al balón */
+    const g = plantado ? Math.max(0, Math.min(1, (t + 0.12) / 0.2)) : 0, zanc = plantado ? 0 : Math.sin(paso);
+    const rodD = plantado ? [0.2 + 0.06 * (1 - g), 0.5 + 0.1 * (1 - g) + 0.08 * g] : [0.13, 0.47 + Math.max(0, zanc) * 0.12], pieD = plantado ? [0.34 + 0.1 * g, 0.42 * (1 - g) + 0.22 * g] : [0.13, 0.08 + Math.max(0, zanc) * 0.35];
+    linea([[0.1, cad], rodD], 0.17, piel); linea([rodD, pieD], 0.13, kit); linea([pieD, [pieD[0] + 0.03, pieD[1] - 0.05]], 0.13, '#f4f6fb');
+    /* la de apoyo */
+    const rodI = [-0.1, 0.47 + Math.max(0, -zanc) * 0.12], pieI = [-0.08, 0.1 + Math.max(0, -zanc) * 0.35];
+    linea([[-0.1, cad], rodI], 0.17, piel); linea([rodI, pieI], 0.13, kit);
+    /* LA BOTA DE APOYO: grande, amarilla y apuntando al lado del tiro */
+    const punta = plantado ? [G.pie * 0.27 * a, G.pie ? 0.05 : 0.2 * a] : [0.02, -0.03];
+    linea([pieI, [pieI[0] + punta[0], pieI[1] - 0.03 + punta[1]]], 0.14, '#ffe14d');
+    if (plantado) { const z = Q(pieI[0], pieI[1] - 0.02); c.strokeStyle = 'rgba(255,225,77,' + 0.8 * (1 - Math.min(1, (t + planta) / 0.35)) + ')'; c.lineWidth = 3; c.beginPath(); c.ellipse(z.X, z.Y, (0.2 + a * 0.3) * U, (0.06 + a * 0.09) * U, 0, 0, 7); c.stroke(); }
+    /* en fácil, además, una flecha en la hierba */
+    if (plantado && partido.modo !== 'red' && partido.dif === 'facil') { const f = G.pie, z = Q(pieI[0] + (f ? f * 0.62 : -0.45), f ? -0.07 : 0.25), m = 0.17 * U; for (const [q, w] of [[NEGRO, 9], ['#ffe14d', 5]]) { c.strokeStyle = q; c.lineWidth = w; c.beginPath(); if (f) { c.moveTo(z.X - f * m, z.Y); c.lineTo(z.X + f * m, z.Y); c.moveTo(z.X + f * m * 0.3, z.Y - m * 0.55); c.lineTo(z.X + f * m, z.Y); c.lineTo(z.X + f * m * 0.3, z.Y + m * 0.55); } else { c.moveTo(z.X, z.Y + m); c.lineTo(z.X, z.Y - m); c.moveTo(z.X - m * 0.55, z.Y - m * 0.3); c.lineTo(z.X, z.Y - m); c.lineTo(z.X + m * 0.55, z.Y - m * 0.3); } c.stroke(); } }
+    /* brazos: el izquierdo dice la altura */
+    const h = 1.4 + bote, br = plantado ? (G.alto ? [[-0.44, h + 0.12], [-0.6, h + 0.46]] : [[-0.4, h - 0.24], [-0.62, h - 0.46]]) : [[-0.32, h - 0.26 + zanc * 0.05], [-0.3 - 0.05 * zanc, h - 0.48 + zanc * 0.14]], bd = [[0.33, h - 0.24], [0.36, h - 0.46 - zanc * 0.12]];
+    for (const [s, l] of [[-0.2, br], [0.2, bd]]) { linea([[s, h], l[0]], 0.12, kit); linea([l[0], l[1]], 0.1, piel); }
+    /* pantalón y camiseta con su número */
+    linea([[-0.1, cad - 0.02], [-0.11, cad - 0.17]], 0.21, '#262c4c'); linea([[0.1, cad - 0.02], [0.11, cad - 0.17]], 0.21, '#262c4c');
+    const T = [[-0.17, cad], [-0.23, h - 0.05], [-0.2, h + 0.06], [0.2, h + 0.06], [0.23, h - 0.05], [0.17, cad]]; c.beginPath(); T.forEach((z, i) => { const k = Q(...z); i ? c.lineTo(k.X, k.Y) : c.moveTo(k.X, k.Y); }); c.closePath(); c.lineJoin = 'round'; c.strokeStyle = NEGRO; c.lineWidth = B * 2 + 0.06 * U; c.stroke(); c.strokeStyle = kit; c.lineWidth = 0.06 * U; c.stroke(); c.fillStyle = kit; c.fill();
+    const m = Q(0, (cad + h) / 2 + 0.02); c.fillStyle = kitOsc; const w = Q(0.12, cad); c.fillRect(w.X, w.Y - 0.5 * U, 0.08 * U, 0.5 * U); c.fillStyle = '#fff'; c.font = '900 ' + Math.round(0.3 * U) + 'px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('9', m.X, m.Y); c.textBaseline = 'alphabetic';
+    /* cabeza: de espaldas, o vuelta hacia donde mira */
+    linea([[0, h + 0.06], [0, h + 0.16]], 0.12, piel); const k = Q(0, h + 0.3), R = 0.18 * U, s = G.mira; c.fillStyle = NEGRO; c.beginPath(); c.arc(k.X, k.Y, R + B, 0, 7); c.fill();
+    if (s) { c.beginPath(); c.arc(k.X + s * R * 0.98, k.Y + R * 0.18, R * 0.26 + B, 0, 7); c.fill(); }
+    c.save(); c.beginPath(); c.arc(k.X, k.Y, R, 0, 7); c.clip(); c.fillStyle = '#2b1d16'; c.fillRect(k.X - R, k.Y - R, 2 * R, 2 * R); c.fillStyle = piel;
+    if (s) { c.beginPath(); c.ellipse(k.X + s * R * 0.75, k.Y + R * 0.28, R * 0.72, R * 0.85, 0, 0, 7); c.fill(); } else { c.fillRect(k.X - R, k.Y + R * 0.72, 2 * R, R); } c.restore();
+    if (s) { c.fillStyle = piel; c.beginPath(); c.arc(k.X + s * R * 0.98, k.Y + R * 0.18, R * 0.26, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(k.X + s * R * 0.55, k.Y, R * 0.24, R * 0.26, 0, 0, 7); c.fill(); c.fillStyle = NEGRO; c.beginPath(); c.arc(k.X + s * R * 0.66, k.Y + R * 0.02, R * 0.14, 0, 7); c.fill(); }
+    c.restore();
 }
 /* ---------- EFECTOS: confeti, hierba y destellos de cámara (px de pantalla) ---------- */
 function efecto(o) { if (efectos.length < 200) efectos.push(Object.assign({ t0: tiempo, vx: 0, vy: 0, g: 0 }, o)); }
@@ -4533,17 +4626,11 @@ function pistaRed() {
    el balón salga a la vez (más o menos lo que tarde el mensaje) */
 function chutRed(llegada) {
     enlace.enviar({ tipo: 'chut', partida: red.partida, n: ronda.n, llegada });
-    ronda.llegadaRed = llegada;
-    ronda.fase = 'carrera';
-    ronda.reloj = -0.85;
+    empezarCarrera(llegada);
     pistaTexto('');
 }
 function carreraRed(llegada) {
-    ronda.llegadaRed = llegada;
-    ronda.fase = 'carrera';
-    ronda.reloj = -0.85;
-    sonar('carrera');
-    pistaTexto('¡Paras tú! Toca hacia dónde te tiras.');
+    empezarCarrera(llegada);
 }
 
 const acotar = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -4555,7 +4642,7 @@ function limpiarLlegada(l) {
 function limpiarTirada(t) {
     if (t === null) return null;
     if (!t || ![t.tx, t.ty, t.t0].every(Number.isFinite)) return undefined;
-    return { tx: acotar(t.tx, -4.2, 4.2), ty: acotar(t.ty, 0, 3), t0: acotar(t.t0, -0.85, 3), dur: M.DUR_HUMANO };
+    return { tx: acotar(t.tx, -4.2, 4.2), ty: acotar(t.ty, 0, 3), t0: acotar(t.t0, -M.PISTAS.normal.carrera, 3), dur: M.DUR_HUMANO };
 }
 
 function alMensajeRed(m) {
