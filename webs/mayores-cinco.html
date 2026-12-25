@@ -1653,7 +1653,13 @@ const SonidoMayores = (() => {
     /* Eran 0,5 y 0,07 (24-12): donde la voz habla a cada toque (El Ahorcado), la
        música pasaba el 70 % del tiempo casi muda y parecía que no sonaba. Ahora la
        voz sigue mandando, pero la música se oye siempre por debajo */
-    const NIVEL = 0.8, HABLANDO = 0.42;
+    /* iPhone y iPad (25-12, aviso del usuario: «la música se para cuando habla la guía»):
+       allí es el SISTEMA quien baja casi del todo el sonido de la página mientras habla
+       la voz y hasta un segundo después (WebKit 278598, abierto y sin arreglo desde la
+       web). Bajarla además nosotros la dejaba muda: al revés, se sube para compensar, y
+       no se vuelve al nivel normal hasta que el sistema suelta. El iPad dice ser un Mac */
+    const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const NIVEL = 0.8, HABLANDO = IOS ? 1.5 : 0.42, COLA = IOS ? 1000 : 120;
     /* Los estilos comunes, sin percusión: un bombo o unas palmas despistan */
     const LISTA = ['bosque', 'noche', 'montana', 'mar', 'jardin', 'otono', 'playa', 'invierno'];
     const PERCUSION = new Set(['bombo', 'caja0', 'plato', 'maraca', 'palma', 'escobilla', 'bloque', 'bongo', 'bongo2', 'timbal', 'cascabel', 'redoble', 'platillo']), componer = Compositor.componer;
@@ -1688,7 +1694,7 @@ const SonidoMayores = (() => {
     /* En el iPhone la voz puede dejar el sonido «interrupted», que no es «suspended» */
     const reanuda = () => { const c = EST.contexto(); if (c && c.state !== 'running' && c.state !== 'closed') try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
     return {
-        NIVEL, FX: mesa.FX, estilos: () => LISTA.reduce((o, k) => (o[k] = EstilosMesa[k], o), {}), sonados: mesa.sonados, get suena() { return suena; }, get despierto() { return despierto; }, get cual() { return cual; },
+        NIVEL, HABLANDO, FX: mesa.FX, estilos: () => LISTA.reduce((o, k) => (o[k] = EstilosMesa[k], o), {}), sonados: mesa.sonados, get suena() { return suena; }, get despierto() { return despierto; }, get cual() { return cual; },
         despertar() { despierto = true; reanuda(); },
         efecto: (n, d) => mesa.sonar(n, d),
         /* Repite los colores: la misma nota siempre para el mismo botón */
@@ -1703,8 +1709,8 @@ const SonidoMayores = (() => {
             quien = u;      // sin guardarla, Chrome puede tirar la frase antes de avisar de que ha terminado
             const limite = performance.now() + 1800 + texto.length * 95;
             /* no basta con esperar el aviso: se mira si sigue hablando de verdad */
-            const mira = () => { tope = setTimeout(() => { if (quien !== u) return; let habla = true; try { habla = speechSynthesis.speaking || speechSynthesis.pending; } catch (e) {} if (!habla || performance.now() > limite) { reanuda(); callada(); } else mira(); }, 350); };
-            mira(); u.onend = u.onerror = () => { if (quien !== u) return; clearTimeout(tope); tope = setTimeout(() => { reanuda(); callada(); }, 120); };
+            const mira = () => { tope = setTimeout(() => { if (quien !== u) return; reanuda(); let habla = true; try { habla = speechSynthesis.speaking || speechSynthesis.pending; } catch (e) {} if (!habla || performance.now() > limite) { reanuda(); callada(); } else mira(); }, 350); };
+            mira(); u.onend = u.onerror = () => { if (quien !== u) return; clearTimeout(tope); tope = setTimeout(() => { reanuda(); callada(); }, COLA); };
         }
     };
 })();
