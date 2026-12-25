@@ -622,7 +622,7 @@ body {
             <div class="opciones iguales" id="grpModo">
                 <button class="opcion" type="button" data-v="tanda" aria-pressed="true">⚽ TANDA<span class="sub">contra el PC: tiras y paras</span></button>
                 <button class="opcion" type="button" data-v="racha" aria-pressed="false">🔥 RACHA<span class="sub">tira hasta que falles</span></button>
-                <button class="opcion" type="button" data-v="dos" aria-pressed="false">👥 2 JUGADORES<span class="sub">por turnos en este móvil</span></button>
+                <button class="opcion" type="button" data-v="dos" aria-pressed="false">👥 2 JUGADORES<span class="sub">uno tira y el otro para, en este móvil</span></button>
                 <button class="opcion" type="button" data-v="red" aria-pressed="false">📱 OTRO MÓVIL<span class="sub">uno tira y el otro para, con wifi</span></button>
             </div>
         </fieldset>
@@ -688,6 +688,15 @@ body {
 </section>
 
 <!-- ===================== CAPAS ===================== -->
+<div class="capa" id="capaPase" role="dialog" aria-modal="true" aria-labelledby="paseTitulo">
+    <div class="caja">
+        <h2 id="paseTitulo">📱 PARA EL OTRO</h2>
+        <p id="paseTexto"></p>
+        <p>Mira la <b>bota amarilla</b> (el lado) y el <b>brazo izquierdo</b> (arriba, alto; abajo, raso).</p>
+        <button class="principal" id="btnPase" type="button">LISTO, PARO YO</button>
+    </div>
+</div>
+
 <div class="capa" id="capaPausa">
     <div class="caja">
         <h2>⏸ PAUSA</h2>
@@ -761,8 +770,8 @@ body {
             <ul>
                 <li><b>Tanda:</b> cinco penaltis cada uno contra el PC, alternando. Acaba en cuanto uno ya no puede alcanzar al otro; con empate, muerte súbita.</li>
                 <li><b>Racha:</b> tira hasta que falles. Cada tres goles el portero mejora.</li>
-                <li><b>2 jugadores:</b> los dos tiran por turnos contra el mismo portero.</li>
-                <li><b>Otro móvil:</b> cada uno en el suyo. Juntos, en la misma wifi: uno crea la tanda y el otro se une leyendo los dos códigos con la cámara. Cuando tiras tú, para el otro, y al revés: él no ve hacia dónde apuntas hasta que chutas, y tú no ves hacia dónde se va a tirar.</li>
+                <li><b>2 jugadores:</b> uno contra otro en este móvil. Quien tira elige el sitio y la fuerza sin que el otro mire, le pasa el móvil, y el otro para viendo al lanzador con las pistas de ese tiro. Después tira él. La dificultad cambia la velocidad de la barra y lo que engaña la mirada.</li>
+                <li><b>Otro móvil:</b> cada uno en el suyo. Juntos, en la misma wifi: uno crea la tanda y el otro se une leyendo los dos códigos con la cámara. Cuando tiras tú, para el otro, y al revés: él no ve hacia dónde apuntas, pero el lanzador que sale en su pantalla da las pistas de tu tiro.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea la tanda pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo. Los pasos salen en la pantalla.</li>
             </ul>
             <h3>ORDENADOR</h3>
@@ -3734,7 +3743,9 @@ function empezarCarrera(llegada) {
 /* ---------- FLUJO ---------- */
 const enRed = () => !!(partido && partido.modo === 'red' && red);
 /* En red, «humano» es quien maneja ESTE móvil: tira cuando la ronda es de su letra */
-const humanoTira = () => enRed() ? ronda.tira === red.letra : (partido.modo !== 'tanda' || ronda.tira === 'a');
+const humanoTira = () => enRed() ? ronda.tira === red.letra : (partido.modo === 'dos' ? !ronda.para : partido.modo !== 'tanda' || ronda.tira === 'a');
+/* 2 jugadores en este móvil: quién tira y quién para en el tiro en curso */
+const nombreDe = (tira) => partido.nombres[ronda.tira === 'a' ? (tira ? 0 : 1) : (tira ? 1 : 0)];
 function nivelPortero() {
     return partido.modo === 'racha' ? M.porteroRacha(partido.dif, partido.racha) : partido.dif;
 }
@@ -3757,7 +3768,7 @@ function arrancarPartido() {
     pausado = false;
     tiempo = 0;
     esperas.length = 0;
-    ['capaFin', 'capaPausa', 'capaRanking', 'capaAyuda'].forEach(EST.cerrar);
+    ['capaFin', 'capaPase', 'capaPausa', 'capaRanking', 'capaAyuda'].forEach(EST.cerrar);
     EST.mostrar('pJuego');
     document.getElementById('tiros').style.display = partido.modo === 'racha' ? 'none' : '';
     sortearEstadio();
@@ -3791,8 +3802,7 @@ function nuevaRonda(tira) {
         // Tira el PC: el reloj cuenta desde el chut
         empezarCarrera(M.tiroPC(partido.dif, Math.random));
     } else {
-        const quien = partido.modo === 'dos' ? partido.nombres[tira === 'a' ? 0 : 1] + ': ' : '';
-        pistaTexto(quien ? quien + 'elige dónde tirar en la portería.' : 'Elige dónde tirar: toca o desliza en la portería.');
+        pistaTexto(partido.modo === 'dos' ? 'Tira ' + nombreDe(true) + ': elige dónde. Que ' + nombreDe(false) + ' no mire.' : 'Elige dónde tirar: toca o desliza en la portería.');
     }
     ocultarCartel();
 }
@@ -3812,7 +3822,27 @@ function chutar(llegada) {
 function tirarHumano(apunta, potencia) {
     if (!ronda || ronda.fase !== 'apuntar' || pausado) return;
     if (enRed()) { chutRed(M.tiro(apunta, potencia, Math.random)); return; }
+    if (partido.modo === 'dos') { pasarMovil(M.tiro(apunta, potencia, Math.random)); return; }
     chutar(M.tiro(apunta, potencia, Math.random));
+}
+
+/* 2 jugadores (25-12, pedido por el usuario: ver las intenciones del otro). Antes los dos
+   tiraban contra el portero del PC. Ahora uno elige sin que el otro mire, le pasa el
+   móvil y el otro para viendo al lanzador con las pistas de ese tiro. Como el que para
+   es el que tira después, el móvil cambia de manos una sola vez por tiro. */
+function pasarMovil(llegada) {
+    ronda.fase = 'pase'; ronda.llegadaVista = llegada;
+    pistaTexto('');
+    // textContent: los nombres los escribe el usuario
+    $('paseTitulo').textContent = '📱 PARA ' + nombreDe(false).toUpperCase();
+    $('paseTexto').textContent = nombreDe(true) + ' ya ha elegido. Pásale el móvil a ' + nombreDe(false) + ', que para.';
+    EST.abrir('capaPase');
+}
+function recogerMovil() {
+    if (!partido || partido.modo !== 'dos' || !ronda || ronda.fase !== 'pase' || pausado) return;
+    EST.cerrar('capaPase');
+    ronda.para = true;
+    empezarCarrera(ronda.llegadaVista);
 }
 
 function tirarseHumano(x, y) {
@@ -3966,7 +3996,7 @@ function abandonar() {
     pararBucle();
     musica.parar();
     partido = null; ronda = null; pausado = false; esperas.length = 0;
-    ['capaFin', 'capaPausa'].forEach(EST.cerrar);
+    ['capaFin', 'capaPase', 'capaPausa'].forEach(EST.cerrar);
     EST.mostrar('pMenu');
 }
 function arrancarBucle() {
@@ -4010,8 +4040,8 @@ function avanzar(dt) {
         r.reloj += dt;
         if (!r.plantado && r.reloj >= -M.PISTAS[nivelPistas()].planta) {
             r.plantado = true;
-            // El PC ve si ya te has vencido; entre móviles el tiro lo eligió el otro y no cambia
-            if (!enRed()) { r.llegadaVista = M.rectifica(partido.dif, r.llegadaVista, r.tirada, Math.random); r.gestos.pie = M.ladoDe(r.llegadaVista.x); }
+            // El PC ve si ya te has vencido; entre personas el tiro lo eligió la otra y no cambia
+            if (partido.modo === 'tanda') { r.llegadaVista = M.rectifica(partido.dif, r.llegadaVista, r.tirada, Math.random); r.gestos.pie = M.ladoDe(r.llegadaVista.x); }
         }
         if (r.reloj >= 0) {
             const resto = r.reloj;
@@ -4715,6 +4745,7 @@ EST.grupo('grpDif', (v) => { sel.dif = v; });
 boton('btnJugar', empezar);
 boton('btnPausa', pausar);
 boton('btnSeguir', seguir);
+boton('btnPase', recogerMovil);
 boton('btnAbandonar', abandonar);
 boton('btnGuardar', guardar);
 boton('btnOtra', () => { if (enRed()) pedirRevancha(); else empezar(); });
