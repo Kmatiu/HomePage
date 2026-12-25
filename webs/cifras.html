@@ -459,6 +459,10 @@ body {
         .acciones-letras button:disabled { opacity: 0.45; cursor: default; }
         .acciones-letras button:focus-visible { outline: 3px solid var(--oro); outline-offset: 2px; }
         /* en la capa de resultado */
+        .dia-prueba { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px; border: 1px solid var(--borde); border-radius: 10px; text-align: left; }
+        .dia-prueba div { flex: 1; min-width: 0; } .dia-prueba small, .dia-prueba b, .dia-prueba span { display: block; overflow-wrap: anywhere; }
+        .dia-prueba small, .dia-prueba span { color: var(--apagado); font-size: 0.78rem; } .dia-prueba b { font-size: 1.02rem; margin: 2px 0; }
+        .dia-prueba button { flex: 0 0 auto; width: auto; min-width: 84px; margin: 0; padding: 10px 12px; font-size: 0.85rem; }
         .mini-panel { display: flex; justify-content: center; gap: 3px; margin: 6px 0; flex-wrap: wrap; }
         .mini-panel span { width: 26px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; background: #fff; color: var(--azulfi);
             font-weight: 900; text-transform: uppercase; border: 1px solid #8fa6dc; }
@@ -872,6 +876,15 @@ body {
             <button class="secundario" id="btnRondaMenu" type="button">← MENÚ</button>
             <button class="secundario" id="btnSala" type="button" style="display:none;">👥 LA SALA</button>
         </div>
+    </div>
+</div>
+
+<div class="capa" id="capaDia" role="dialog" aria-modal="true" aria-labelledby="diaTitulo">
+    <div class="caja">
+        <h2 id="diaTitulo">🗓️ HOY</h2>
+        <div class="dia-prueba"><div><small>🔢 CIFRAS</small><b id="diaCifras"></b><span id="diaCifrasDet"></span></div><button class="secundario" id="btnVerCifras" type="button">VER</button></div>
+        <div class="dia-prueba"><div><small>🔤 LETRAS</small><b id="diaLetras"></b><span id="diaLetrasDet"></span></div><button class="secundario" id="btnVerLetras" type="button">VER</button></div>
+        <button class="secundario" id="btnCerrarDia" type="button" style="width:100%; margin-top:10px;">📅 CALENDARIO</button>
     </div>
 </div>
 
@@ -4860,11 +4873,17 @@ function botonesRonda(bien) {
     if (p.modo === 'partida' || p.modo === 'maquina') sigue.textContent = p.ronda >= p.rondas ? 'VER RESULTADO' : 'SIGUIENTE RONDA';
     else if (p.modo === 'racha') sigue.textContent = bien ? 'SIGUIENTE' : 'VER RESULTADO';
     else if (p.modo === 'entreno') sigue.textContent = p.tipo === 'letras' ? 'OTRAS LETRAS' : 'OTRO RETO';
-    else if (p.modo === 'dia') { sigue.style.display = 'none'; if (p.fecha === hoy()) $('rondaDetalle').textContent += ' · Mañana, otro.'; }
-    (p.prueba === 'letras' ? calLetras : calCifras).enFin('capaRonda', p.modo === 'dia', p.fecha);
+    else if (p.modo === 'dia') {
+        /* al acabar una, la otra; con las dos hechas, verla */
+        const otra = p.prueba === 'cifras' ? 'LAS LETRAS' : 'LAS CIFRAS', falta = !(p.prueba === 'cifras' ? diasLetras : dias)[p.fecha];
+        sigue.textContent = falta ? '▶ AHORA, ' + otra + (p.fecha === hoy() ? ' DEL DÍA' : ' DE ESE DÍA') : 'VER ' + otra;
+        if (p.fecha === hoy() && !falta) $('rondaDetalle').textContent += ' · Mañana, más.';
+    }
+    calDia.enFin('capaRonda', p.modo === 'dia', p.fecha);
 }
 function seguirTrasRonda() {
     const p = partida;
+    if (p.modo === 'dia') { otraDelDia(); return; }
     EST.cerrar('capaRonda');
     if ((p.modo === 'partida' || p.modo === 'maquina') && p.ronda >= p.rondas) return finPartida();
     if (p.modo === 'racha' && p.ultima.distancia !== 0) return finPartida();
@@ -5325,14 +5344,44 @@ function pintarMenu() {
 }
 function jugar() { empezarPartida({ prueba: opciones.prueba, modo: opciones.modo, dif: opciones.dif, formato: opciones.formato, maquina: opciones.maquina, tanda: opciones.tanda }); }
 /* Cifras del día: un intento. Si ya está hecho, se enseña lo que salió */
-const EST_DIA = { hoy, volver: () => irMenu() };
-const calCifras = Calendario.crear(Object.assign({ titulo: '🗓️ CIFRAS DEL DÍA', nota: 'Un intento por día. El número son los puntos: 10, exacto. Tocar uno hecho enseña lo que salió.',
-    marca: (f) => { const d = dias[f]; if (!d) return null; const n = M.puntos(d.d); return { t: n + ' p', medio: !n, dice: n + (n === 1 ? ' punto' : ' puntos') }; }, jugar: (f) => entrarDia(f) }, EST_DIA));
-const calLetras = Calendario.crear(Object.assign({ titulo: '🗓️ LETRAS DEL DÍA', nota: 'Un intento por día. El número son las letras de tu palabra. Tocar uno hecho enseña lo que salió.',
-    marca: (f) => { const d = diasLetras[f]; return d ? { t: d.ok ? d.n + ' l' : '✗', medio: !d.ok, dice: d.ok ? d.n + ' letras' : 'sin puntos' } : null; }, jugar: (f) => entrarDiaLetras(f) }, EST_DIA));
-const cuandoDia = (f) => (f === hoy() ? ['hoy', ' · Mañana, '] : ['ese día', '']);
+/* Un solo calendario para las dos pruebas (25-12): con uno por prueba, al tocar un día
+   en el de cifras no había forma de saber qué se hizo en letras */
+const ptsCifras = (d) => M.puntos(d.d);
+let primeroDia = 'cifras';              // con cuál se empieza un día sin nada hecho: el botón que se tocó
+const calDia = Calendario.crear({ titulo: '🗓️ CIFRAS Y LETRAS DEL DÍA', nota: 'Un intento por día de cada una. En cada día, los puntos de las cifras (10, exacto) y las letras de tu palabra. Toca un día para ver las dos.',
+    hoy, volver: () => irMenu(), jugar: (f) => abrirDia(f),
+    marca: (f) => {
+        const d = dias[f], l = diasLetras[f]; if (!d && !l) return null;
+        const tl = l ? (l.ok ? l.n : 0) : null;
+        return { t: (d ? ptsCifras(d) : '–') + ' · ' + (l ? tl : '–'), medio: !(d && l), dice: 'cifras: ' + (d ? ptsCifras(d) + ' puntos' : 'sin hacer') + '; letras: ' + (l ? (l.ok ? l.n + ' letras' : 'sin puntos') : 'sin hacer') };
+    } });
+/* La ficha de un día: qué salió en cada prueba, y verla o jugarla */
+let diaVisto = null;
+function abrirDia(f) {
+    f = f || hoy(); const d = dias[f], l = diasLetras[f];
+    if (!d && !l) { if (primeroDia === 'letras') entrarDiaLetras(f); else entrarDia(f); return; }
+    diaVisto = f;
+    const [, m, n] = f.split('-').map(Number);
+    $('diaTitulo').textContent = '🗓️ ' + (f === hoy() ? 'HOY' : n + ' DE ' + ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'][m - 1]);
+    const p = d ? ptsCifras(d) : 0;
+    $('diaCifras').textContent = d ? (d.d === 0 ? '¡Exacto!' : 'A ' + d.d) + ' · ' + p + (p === 1 ? ' punto' : ' puntos') : 'Sin hacer';
+    $('diaCifrasDet').textContent = d ? 'Sacaste ' + d.v + (Number.isInteger(d.objetivo) ? ' y había que llegar a ' + d.objetivo : '') : '';
+    $('diaLetras').textContent = l ? (l.ok ? MAYUS(l.p) + ' · ' + l.n + ' letras' : 'Sin puntos') : 'Sin hacer';
+    $('diaLetrasDet').textContent = l && !l.ok ? (l.p ? '«' + MAYUS(l.p) + '» no puntuó' : 'No escribiste ninguna palabra') : '';
+    for (const [id, hecho] of [['btnVerCifras', d], ['btnVerLetras', l]]) { $(id).textContent = hecho ? 'VER' : '▶ JUGAR'; $(id).className = hecho ? 'secundario' : 'principal'; }
+    $('btnVerCifras').setAttribute('aria-label', (d ? 'Ver' : 'Jugar') + ' las cifras'); $('btnVerLetras').setAttribute('aria-label', (l ? 'Ver' : 'Jugar') + ' las letras');
+    EST.abrir('capaDia');
+    lector('Cifras: ' + $('diaCifras').textContent + '. Letras: ' + $('diaLetras').textContent + '.');
+}
+/* De una prueba del día a la otra, sin pasar por el menú */
+function otraDelDia() {
+    const p = partida, f = p.fecha, letras = p.prueba === 'cifras';
+    EST.cerrar('capaRonda');
+    if (letras) entrarDiaLetras(f); else entrarDia(f);
+}
+const cuandoDia = (f) => (f === hoy() ? 'hoy' : 'ese día');
 function entrarDia(f) {
-    f = f || hoy(); const d = dias[f], [cuando, manana] = cuandoDia(f);
+    f = f || hoy(); const d = dias[f], cuando = cuandoDia(f);
     if (!d) { empezarPartida({ prueba: 'cifras', modo: 'dia', dif: 'n', fecha: f }); return; }
     const reto = M.generar(semillaDe('cifras-dia-' + f), 'n');
     partida = { prueba: 'cifras', modo: 'dia', dif: 'n', ronda: 1, puntos: 0, exactos: 0, racha: 0, fecha: f, tipo: 'cifras', reto, r: M.nuevaRonda(reto.fichas, reto.objetivo), ultima: { tipo: 'cifras', valor: d.v, distancia: d.d, puntos: M.puntos(d.d), motivo: 'hecho' } };
@@ -5346,11 +5395,11 @@ function entrarDia(f) {
     $('reloj').classList.add('sin');
     pintarFichas(false); pintarLinea(); pintarHistorial(); pintarMarcador();
     mostrarRonda();
-    $('rondaDetalle').textContent = 'Ya lo jugaste ' + cuando + ' · objetivo ' + reto.objetivo + (d.d ? ' · a ' + d.d : '') + (manana ? manana + 'otro.' : '');
+    $('rondaDetalle').textContent = 'Ya lo jugaste ' + cuando + ' · objetivo ' + reto.objetivo + (d.d ? ' · a ' + d.d : '');
 }
 /* Letras del día: igual, un intento; al volver se ve lo que salió */
 function entrarDiaLetras(f) {
-    f = f || hoy(); const d = diasLetras[f], [cuando, manana] = cuandoDia(f);
+    f = f || hoy(); const d = diasLetras[f], cuando = cuandoDia(f);
     if (!d) { empezarPartida({ prueba: 'letras', modo: 'dia', dif: 'n', formato: 9, fecha: f }); return; }
     const reto = retoLetrasDelDia(f);
     const letras = letrasBarajadas(reto, reto.k);
@@ -5368,13 +5417,13 @@ function entrarDiaLetras(f) {
     $('reloj').classList.add('sin');
     pintarPanel(); pintarElige(); pintarPalabra(); pintarMarcador();
     mostrarRondaLetras();
-    $('rondaDetalle').textContent = 'Ya las jugaste ' + cuando + (v.ok ? ' · ' + v.n + ' letras' : '') + (manana ? manana + 'otras.' : '');
+    $('rondaDetalle').textContent = 'Ya las jugaste ' + cuando + (v.ok ? ' · ' + v.n + ' letras' : '');
 }
 /* Desde el portal (?reto=dia): lo que falte de hoy, primero las cifras */
 function entrarDiaPortal() {
     if (!dias[hoy()]) entrarDia();
     else if (!diasLetras[hoy()]) entrarDiaLetras();
-    else entrarDia();
+    else abrirDia();
 }
 
 /* ==========================================================
@@ -5695,8 +5744,11 @@ btn('btnBorrar', borrar);
 btn('btnLimpiar', limpiar);
 btn('btnConfirmar', confirmar);
 btn('btnJugar', jugar);
-btn('btnDia', () => calCifras.abrir());
-btn('btnDiaLetras', () => calLetras.abrir());
+btn('btnDia', () => { primeroDia = 'cifras'; calDia.abrir(); });
+btn('btnDiaLetras', () => { primeroDia = 'letras'; calDia.abrir(); });
+btn('btnVerCifras', () => { EST.cerrar('capaDia'); entrarDia(diaVisto); });
+btn('btnVerLetras', () => { EST.cerrar('capaDia'); entrarDiaLetras(diaVisto); });
+btn('btnCerrarDia', () => { EST.cerrar('capaDia'); calDia.abrir(diaVisto); });
 btn('btnPausa', pausar);
 btn('btnSeguir', seguir);
 btn('btnAbandonar', irMenu);
