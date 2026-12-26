@@ -537,6 +537,17 @@ body {
             color: var(--c-ffd700, #ffd700); background: rgba(0, 0, 0, 0.35);
             font-size: 0.78rem; line-height: 1.35; text-align: center;
         }
+        .btn-bomba {
+            --color: 74, 144, 226; width: min(var(--lado), 104px); height: min(var(--lado), 104px); flex: 0 0 auto; margin: 0; padding: 0; border-radius: 50%;
+            border: 3px solid rgb(var(--color)); background: radial-gradient(circle at 40% 32%, rgba(var(--color), 0.5), rgba(0, 0, 0, 0.6) 72%); color: #fff;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; cursor: pointer;
+        }
+        .btn-bomba.rojo { --color: 231, 76, 60; }
+        .btn-bomba:active { transform: scale(0.93); }
+        .btn-bomba .ico { width: 58%; height: 58%; background: var(--dibujo-bomba) center / contain no-repeat; pointer-events: none; }
+        .btn-bomba i { font: bold 0.8rem/1 sans-serif; letter-spacing: 3px; color: #ffd700; pointer-events: none; }
+        body.touch-device #datoBombas { display: none; }
+        #capaMuro canvas { display: block; width: 210px; height: 90px; margin: 6px auto; border-radius: 8px; }
         .pista-disparo .diana { display: block; font-size: 1.6rem; margin-bottom: 4px; }
         /* Móviles pequeños tumbados (iPhone SE: 320 px de alto): sin esto la
            columna de la derecha no cabía y la pausa se salía por arriba */
@@ -807,7 +818,7 @@ body {
 <section class="pantalla activa est-menu" id="pMenu">
     <div class="est-scroll">
         <div class="est-titulo">TANKS<span>!</span></div>
-        <p class="est-lema">17 niveles de batalla en el desierto</p>
+        <p class="est-lema">17 misiones, bombas y tanques que te buscan</p>
 
         <fieldset class="est-grupo">
             <legend>DIFICULTAD</legend>
@@ -859,8 +870,9 @@ body {
         <div class="dato"><b id="totalScore">0</b><span>PUNTOS</span></div>
         <div class="dato"><b id="playerLives">3</b><span>VIDAS</span></div>
         <div class="dato"><b id="levelNum">1</b><span id="levelName">NIVEL</span></div>
-        <div class="dato"><b id="levelTime">0:00</b><span>TIEMPO</span></div>
+        <div class="dato"><b id="levelTime">0:00</b><span id="timeLabel">TIEMPO</span></div>
         <div class="dato"><b id="lifeCounter">0/10</b><span>VIDA EXTRA</span></div>
+        <div class="dato" id="datoBombas"><b id="bombCounter">2</b><span>BOMBAS</span></div>
         <div class="hueco"></div>
         <button id="pauseTouchBtn" class="est-icono" type="button" aria-label="Pausar">⏸</button>
     </div>
@@ -869,6 +881,7 @@ body {
     <div class="disposicion">
         <div class="mandos izq">
             <div class="hud-lado" id="hudIzq"></div>
+            <button class="btn-bomba" id="btnBombaIzq" type="button" aria-label="Poner una bomba, jugador 1" style="display:none"><span class="ico"></span><i id="nBombaIzq">●●</i></button>
             <div class="etiqueta-j" id="labelP1">J1</div>
             <div class="palanca" data-j="1" id="palancaJ1" role="group" aria-label="Mover el tanque">
                 <div class="aro"></div>
@@ -889,7 +902,8 @@ body {
                 <span class="pista arr">▲</span><span class="pista aba">▼</span><span class="pista izq">◀</span><span class="pista der">▶</span>
                 <div class="pomo"></div>
             </div>
-            <p class="pista-disparo" id="pistaDisparo"><span class="diana" aria-hidden="true">🎯</span>Toca donde quieras disparar: el cañón gira solo</p>
+            <p class="pista-disparo" id="pistaDisparo"><span class="diana" aria-hidden="true">🎯</span>Toca el campo para disparar</p>
+            <button class="btn-bomba" id="btnBombaDer" type="button" aria-label="Poner una bomba"><span class="ico"></span><i id="nBombaDer">●●</i></button>
         </div>
     </div>
     </div>
@@ -915,6 +929,16 @@ body {
         <div class="fila-btns">
             <button class="secundario" id="btnAbandonar" type="button">ABANDONAR</button>
         </div>
+    </div>
+</div>
+
+<div class="capa" id="capaMuro">
+    <div class="caja">
+        <h2>💣 MURO AGRIETADO</h2>
+        <canvas id="muestraMuro" width="420" height="180"></canvas>
+        <p>Las balas <b>no le hacen nada</b>. Para abrirte paso, pon una bomba a su lado y <b>apártate</b>: estalla enseguida y a ti también te hace daño.</p>
+        <p id="textoMuro"></p>
+        <button class="principal" id="btnMuro" type="button">ENTENDIDO</button>
     </div>
 </div>
 
@@ -954,22 +978,35 @@ body {
             <p>Destruye todos los tanques enemigos de cada nivel para pasar al siguiente. Son 17.</p>
             <h3>CONTROLES</h3>
             <ul>
-                <li><b>Móvil:</b> se juega con el móvil tumbado. La palanca de la izquierda mueve el tanque (deja el dedo apoyado y deslízalo hacia donde quieras ir); para disparar, toca el campo donde quieras: el cañón gira hacia allí y dispara.</li>
-                <li><b>Ordenador, 1 jugador:</b> <b>W A S D</b> para moverte, el ratón para apuntar y clic para disparar.</li>
-                <li><b>Ordenador, 2 jugadores:</b> el azul se mueve con las flechas y apunta con el ratón; el rojo, <b>W A S D</b>, gira el cañón con <b>G / H</b> y dispara con <b>espacio</b>.</li>
+                <li><b>Móvil:</b> se juega con el móvil tumbado. La palanca de la izquierda mueve el tanque (deja el dedo apoyado y deslízalo hacia donde quieras ir); para disparar, toca el campo donde quieras: el cañón gira hacia allí y dispara. El botón redondo de la derecha pone una bomba.</li>
+                <li><b>Ordenador, 1 jugador:</b> <b>W A S D</b> para moverte, el ratón para apuntar y clic para disparar. Bomba: <b>espacio</b> o el botón derecho.</li>
+                <li><b>Ordenador, 2 jugadores:</b> el azul se mueve con las flechas y apunta con el ratón; el rojo, <b>W A S D</b>, gira el cañón con <b>G / H</b> y dispara con <b>espacio</b>. Bombas: el azul, <b>Intro</b> o botón derecho; el rojo, <b>B</b>.</li>
                 <li><b>P</b> o <b>Esc</b> pausa.</li>
+            </ul>
+            <h3>BOMBAS</h3>
+            <ul>
+                <li>Puedes tener <b>dos puestas a la vez</b>. Estallan a los dos segundos y pico, y dañan a todo el que esté cerca: a ti también.</li>
+                <li>Rompen las cajas de golpe y son lo único que tira los <b>muros agrietados</b>. Si una bala le da a una bomba, estalla antes.</li>
+            </ul>
+            <h3>ENEMIGOS</h3>
+            <ul>
+                <li><b>Verde</b> (búnker) y <b>rojo</b> (artillería): no se mueven. La artillería quita el doble.</li>
+                <li><b>Gris</b> (patrulla): da vueltas siempre por el mismo circuito.</li>
+                <li><b>Amarillo</b> (cazador): te persigue, rompe las cajas que le estorban y dispara de tres en tres.</li>
+                <li><b>Negro</b> (élite): te persigue despacio, aguanta dos balas y quita el doble.</li>
+                <li><b>Morado</b> (minador): te persigue para ponerte una bomba al lado. También abre muros agrietados.</li>
             </ul>
             <h3>VIDAS</h3>
             <ul>
-                <li>Empiezas con 3 vidas, de 3 puntos de salud cada una.</li>
+                <li>Empiezas con 3 vidas, de 5 puntos de salud cada una.</li>
                 <li>Al empezar un nivel o reaparecer eres invencible 5 segundos, pero no puedes disparar.</li>
                 <li>Cada 10 enemigos sale un corazón ❤️: cógelo y ganas una vida.</li>
                 <li>Las balas rebotan en las paredes y en los muros grises.</li>
             </ul>
             <h3>PUNTOS</h3>
             <ul>
-                <li>Cada enemigo, 100 puntos, ×1,5 en Oficial y ×2 en Coronel general.</li>
-                <li><b>Bonus por rapidez:</b> nivel en menos de 30 s, 500 / 750 / 1000 según la dificultad; de 30 a 60 s, menos; más de un minuto, nada. El tiempo en pausa no cuenta.</li>
+                <li>Cada nivel reparte unos puntos entre sus enemigos: los más difíciles valen más. ×1,5 en Oficial y ×2 en Coronel general.</li>
+                <li><b>Bonus por rapidez:</b> si acabas antes del tiempo <b>ORO</b> del marcador, 500 / 750 / 1000 según la dificultad; después baja, y al doble de ese tiempo ya no hay. El tiempo en pausa no cuenta.</li>
             </ul>
             <h3>DOS JUGADORES</h3>
             <ul><li>En el mismo móvil hacen falta dos palancas a la vez: solo cabe en tableta u ordenador.</li>
@@ -3447,12 +3484,13 @@ const ArteTanques = (() => {
         if (tipo === 'chaser') for (const x of [-3, 2]) poligono(g, [[x, -8.6], [x + 4, 0], [x, 8.6], [x - 2.6, 8.6], [x + 1.4, 0], [x - 2.6, -8.6]], alfa(N, 0.55));
         if (tipo === 'static') { for (const y of [-7.6, 5]) placa(g, -6, y, 12, 2.6, 1.2, '#b9a878', 0.7); }
         if (tipo === 'elite') { for (const y of [-9.6, 9.6]) for (const x of [-8, -1, 6]) poligono(g, [[x - 2.4, y], [x + 2.4, y], [x, y + Math.sign(y) * 3.6]], '#ff4a5a'); }
+        if (tipo === 'bomber') { for (const x of [-7, -1, 5]) poligono(g, [[x, -8.8], [x + 3, -8.8], [x - 1, 8.8], [x - 4, 8.8]], '#ffd23d'); for (const y of [-5, 5]) { oval(g, -12.6, y, 3.4, 3.4, N); oval(g, -12.6, y, 2.5, 2.5, '#4a4d66'); } }
         if (tipo === 'player') { rect(g, -6, -8.8, 3, 17.6, '#ffffff'); rect(g, -2, -8.8, 1.4, 17.6, '#ffffff'); }
     }
     function torreta(g, tipo, col, retro) {
         const c = col === '#333' ? '#4a4d66' : col === '#888' ? '#8f98a8' : col, l = claro(c, 0.45), s = oscuro(c, 0.3), r = retro || 0, acero = (h) => vertical(g, -h, h, '#d3d8e6', '#8b93a8', '#4b5064');
         const canon = (x, w, h, boca) => { placa(g, x - r, -h, w, h * 2, 1, acero(h)); if (boca) placa(g, x + w - 4 - r, -h - 1.2, 4.6, h * 2 + 2.4, 1, '#565d74'); };
-        if (tipo === 'artillery') canon(4, 21, 3.6, true); else if (tipo === 'elite') { canon(4, 18, 3.2, true); rect(g, 10 - r, -3.2, 2, 6.4, '#ff4a5a'); } else if (tipo === 'chaser') { for (const y of [-2.8, 2.8]) placa(g, 5 - r, y - 1.3, 14, 2.6, 0.8, acero(1.4), 0.9); } else canon(4, 16, 2.3, tipo === 'player');
+        if (tipo === 'artillery') canon(4, 21, 3.6, true); else if (tipo === 'elite') { canon(4, 18, 3.2, true); rect(g, 10 - r, -3.2, 2, 6.4, '#ff4a5a'); } else if (tipo === 'chaser') { for (const y of [-2.8, 2.8]) placa(g, 5 - r, y - 1.3, 14, 2.6, 0.8, acero(1.4), 0.9); } else if (tipo === 'bomber') canon(3, 10, 4, true); else canon(4, 16, 2.3, tipo === 'player');
         if (tipo === 'artillery') placa(g, -10, -8.4, 18, 16.8, 3, vertical(g, -8, 8, l, c, s)); else if (tipo === 'elite') { g.beginPath(); for (let i = 0; i < 6; i++) g.lineTo(Math.cos(i * 1.047) * 9.6, Math.sin(i * 1.047) * 9.6); g.closePath(); g.strokeStyle = N; g.lineWidth = 2.6; g.stroke(); g.fillStyle = vertical(g, -9, 9, l, c, s); g.fill(); } else { aro(g, 0, 0, 8.4, c); placa(g, -11, -4.6, 6, 9.2, 2, s, 0.9); }
         aro(g, -1.4, 0, 3.8, s, 0.8); oval(g, -2.4, -1.2, 1.4, 0.9, 'rgba(255,255,255,0.6)'); raya(g, -7, -4, -12, -9, N, 0.9); oval(g, -12, -9, 1.2, 1.2, tipo === 'player' ? '#ffe14d' : '#ff5a5a');
         if (tipo === 'player') { const p = []; for (let i = 0; i < 10; i++) { const a = -0.0 + i * 0.6283, d = i % 2 ? 1.3 : 3; p.push([-1.4 + Math.cos(a) * d, Math.sin(a) * d]); } poligono(g, p, '#fff'); }
@@ -3501,11 +3539,20 @@ const ArteTanques = (() => {
         }
         if (vida < 3) { const g1 = [[[0.3, 0], [0.42, 0.4], [0.5, 0.58], [0.6, 1]]]; if (vida < 2) g1.push([[0.72, 0], [0.6, 0.3], [0.5, 0.52], [0.3, 1]], [[0, 0.5], [0.3, 0.56], [0.7, 0.44], [1, 0.5]]); for (const p of g1) { linea(g, p.map(q => [q[0] * w, q[1] * h]), N, 3); linea(g, p.map(q => [q[0] * w + 1.2, q[1] * h + 1]), alfa('#ffe0b0', 0.35), 1); } if (vida < 2) for (let i = 0; i < 4; i++) { const x = r() * w, y = r() * h; poligono(g, [[x, y], [x + 7, y + 2], [x + 3, y + 7]], N); } }
     }
+    /* muro agrietado: el del terreno, partido y con la argamasa al aire. No puede
+       parecerse ni al muro entero ni a la caja */
+    function grieta(g, w, h, nombre) {
+        muro(g, w, h, nombre); g.save(); g.beginPath(); g.rect(1.4, 1.4, w - 2.8, h - 2.8); g.clip(); rect(g, 0, 0, w, h, alfa('#c8512a', 0.34));
+        const R = [[[0.5, 0], [0.42, 0.24], [0.58, 0.44], [0.4, 0.66], [0.52, 1]], [[0, 0.36], [0.22, 0.44], [0.58, 0.44], [0.8, 0.3], [1, 0.4]], [[0.4, 0.66], [0.18, 0.74], [0, 0.9]], [[0.4, 0.66], [0.72, 0.74], [1, 0.7]]];
+        for (const p of R) { linea(g, p.map(q => [q[0] * w, q[1] * h]), N, 4.4); linea(g, p.map(q => [q[0] * w, q[1] * h]), '#ff9a4a', 1.7); } poligono(g, [[w * 0.52, h * 0.36], [w * 0.68, h * 0.46], [w * 0.52, h * 0.56], [w * 0.42, h * 0.48]], N); g.restore();
+    }
+    /* e: 1 normal, 2 encendida */
+    const bomba = (g, e) => { raya(g, 5, -8, 9, -14, N, 4); raya(g, 5, -8, 9, -14, '#d9c08a', 2); aro(g, 0, 2, 11, e === 2 ? '#ff5a3a' : '#3b3f58', 1.4); g.save(); g.rotate(0.55); placa(g, -3.4, -12, 6.8, 4.4, 1, '#6a7088', 1); g.restore(); oval(g, -4, -2.4, 3.6, 2.2, 'rgba(255,255,255,0.65)', -0.6); };
     const corazon = (g, w) => { const k = w / 32; g.scale(k, k); const f = (d, c) => { g.beginPath(); g.moveTo(0, 11 + d); g.bezierCurveTo(-18 - d, -1, -11 - d, -14 - d, 0, -5 - d * 0.6); g.bezierCurveTo(11 + d, -14 - d, 18 + d, -1, 0, 11 + d); g.fillStyle = c; g.fill(); }; f(2, N); f(0, vertical(g, -11, 11, '#ff7f8f', '#e8283f')); oval(g, -5, -4.6, 2.8, 1.7, 'rgba(255,255,255,0.8)', -0.6); placa(g, -1.6, -3.4, 3.2, 8.8, 0.8, '#fff', 0); placa(g, -4.4, -0.6, 8.8, 3.2, 0.8, '#fff', 0); };
     const mancha = (c, k) => (g, w) => { const q = g.createRadialGradient(0, 0, 0, 0, 0, w / 2); q.addColorStop(0, alfa(c, 0.95)); q.addColorStop(k || 0.4, alfa(c, 0.5)); q.addColorStop(1, alfa(c, 0)); g.fillStyle = q; g.fillRect(-w / 2, -w / 2, w, w); };
     const puf = (c) => (g, w) => { for (const [d, col] of [[0, oscuro(c, 0.2)], [-0.05, c], [-0.12, claro(c, 0.25)]]) { g.fillStyle = col; const k = d === 0 ? 1 : d === -0.05 ? 0.85 : 0.45; g.beginPath(); for (let i = 0; i < 7; i++) { const a = i * 0.9, x = Math.cos(a) * w * 0.2 + d * w, y = Math.sin(a) * w * 0.2 + d * w; g.moveTo(x + w * 0.2 * k, y); g.arc(x, y, w * 0.2 * k, 0, 7); } g.fill(); } };
     const quemado = (g, w) => { const r = dado(4); for (let i = 0; i < 14; i++) { const a = i * 0.45, d = w * (0.12 + r() * 0.24); oval(g, Math.cos(a) * d, Math.sin(a) * d, w * 0.14, w * 0.1, 'rgba(24,18,22,0.17)', a); } oval(g, 0, 0, w * 0.26, w * 0.24, 'rgba(20,14,18,0.3)'); };
-    return { N, casco, torreta, restos, TERRENO, terrenoDe, suelo, muro, cajon, corazon, mancha, puf, quemado };
+    return { N, casco, torreta, restos, TERRENO, terrenoDe, suelo, muro, cajon, grieta, bomba, corazon, mancha, puf, quemado };
 })();
 
 /* COMPOSITOR COMÚN: de un estilo y una semilla sale una canción (una lista de
@@ -3761,6 +3808,327 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         base: E('Asalto final', MENOR, [48, 50, 52, 53], [130, 142], ['metal', 'guitarra', 'acordeon'], ['galope', 'ostinato'], 'guitarra', ['timbales', 'marcha', 'galope'], D, F)
     };
 });
+
+/* LOS 17 NIVELES (rehechos el 26-12). Cada mapa, 20 × 15 casillas de 40:
+     .  suelo       #  muro (las balas rebotan)     c  caja (tres tiros o una bomba)
+     x  muro agrietado: solo cae con una bomba      1 2  salida de cada jugador
+   Enemigos: s búnker y a artillería (quietos) · h cazador, e élite y b minador (te
+   buscan) · los que dan vueltas van en «rondas»: las esquinas del circuito y cuántos
+   en cada dificultad [recluta, oficial, coronel]. En el mapa, los de siempre; en
+   «mas», los que se suman en oficial y en coronel (letra, columna, fila).
+   oro: segundos para el bonus entero (al doble ya no hay). Dos veces y media lo que
+   tarda el jugador simulado, el mismo margen que daban los 30 s de la versión de antes.
+   Comprobar: node verificar-niveles.js · medir: node medir.js */
+(function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.NivelesTanques = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
+    const N = (nombre, oro, mapa, rondas, oficial, coronel) => ({ nombre, oro, mapa: mapa.trim().split('\n').map(f => f.trim()), rondas: rondas || [], mas: [oficial || [], coronel || []] });
+    const NIVELES = [
+        N('Bautismo de Fuego', 35, `
+....................
+....................
+.......####.........
+.............cc.....
+....#............s..
+....#...............
+....#....cc...#.....
+.1.......cc...#.....
+.........cc...#..s..
+.2..#...............
+....#...............
+....#........cc.....
+.......####.........
+....................
+....................`, [{ v: [6, 4, 12, 4, 12, 10, 6, 10], n: [1, 2, 2] }], [], [['h', 17, 11]]),
+        N('La Encrucijada', 45, `
+.....##......##.....
+.....##......##.....
+.....##......##...s.
+.....cc......cc.....
+.....cc......cc.....
+....................
+........####........
+.1......####.....h..
+........####........
+.2..................
+.....cc......cc.....
+.....cc......cc.....
+.....##......##...s.
+.....##......##.....
+.....##......##.....`, [{ v: [7, 5, 12, 5, 12, 9, 7, 9], n: [1, 2, 2] }, { v: [16, 1, 19, 1, 19, 13, 16, 13], n: [0, 1, 1] }], [], [['h', 10, 2], ['h', 10, 12]]),
+        N('El Fuerte', 50, `
+....................
+....................
+.......##########...
+.......#........#...
+..cc...#..s.....#...
+..cc...#........#...
+.......#...##...#...
+.1.....x...##...x...
+.......x...##...x...
+.2.....#........#...
+..cc...#........#...
+..cc...#..s..h..#...
+.......##########...
+....................
+....................`, [{ v: [5, 1, 18, 1, 18, 13, 5, 13], n: [1, 1, 2] }], [['s', 14, 4]], [['h', 14, 9]]),
+        N('El Corredor', 45, `
+....................
+....................
+....####....####....
+....#..........#....
+....#..........#....
+....#...cccc...#..s.
+....................
+.1......####.....h..
+....................
+.2..#...cccc...#..s.
+....#..........#....
+....#..........#....
+....####....####....
+....................
+....................`, [{ v: [6, 4, 13, 4, 13, 10, 6, 10], n: [1, 2, 2] }], [['h', 17, 2]], [['h', 17, 12]]),
+        N('Campo de Minas', 75, `
+.....#........#.....
+.....#........#.....
+.....x...cc...x...s.
+.....x...cc...x.....
+.....#........#.....
+.....###....###.....
+....................
+.1.......##......b..
+.........##.........
+.2..................
+.....###....###.....
+.....#........#.....
+.....x...cc...x.....
+.....x...cc...x...s.
+.....#........#.....`, [{ v: [8, 6, 11, 6, 11, 9, 8, 9], n: [1, 2, 2] }], [['h', 12, 2]], [['b', 17, 9], ['h', 12, 13]]),
+        N('Arena Circular', 50, `
+....................
+....................
+.......c.##.c.......
+.....##......##.....
+.....#........#.....
+....................
+........#..#........
+.1..#...xa.x...#....
+....#...x..x...#....
+.2......#..#........
+....................
+.....#........#.....
+.....##......##.....
+.......c.##.c.......
+....................`, [{ v: [6, 5, 13, 5, 13, 10, 6, 10], n: [2, 3, 3] }, { v: [16, 2, 18, 2, 18, 12, 16, 12], n: [1, 1, 2] }], [], [['h', 17, 7]]),
+        N('Corredor Letal', 60, `
+....................
+.................s..
+....................
+#####xx######..#####
+....................
+....................
+...cc......cc.......
+.1.............h....
+...cc......cc.......
+.2..................
+....................
+#####..######xx#####
+....................
+.................s..
+....................`, [{ v: [7, 5, 17, 5, 17, 9, 7, 9], n: [1, 1, 2] }], [['h', 9, 1], ['h', 9, 13]], [['b', 15, 5]]),
+        N('Fortaleza Élite', 55, `
+....................
+....................
+......##########....
+......#........#....
+......#..a.....#....
+......#..####..#....
+......#..#..#..#....
+.1....x..x.e#..x....
+......x..x..#..x....
+.2....#..####..#....
+......#........#....
+......#........#....
+......##########....
+....................
+....................`, [{ v: [7, 3, 14, 3, 14, 11, 7, 11], n: [1, 1, 2] }, { v: [4, 1, 17, 1, 17, 13, 4, 13], n: [1, 2, 2] }], [], [['a', 12, 10]]),
+        N('La Emboscada', 50, `
+...#....#....#......
+...#.h..#..s.#......
+...#....#....#......
+...#cccc#cccc#......
+....................
+....................
+..........cc........
+.1........cc.....a..
+..........cc........
+.2..................
+....................
+...#cccc#xxxx#......
+...#....#....#......
+...#.h..#..b.#......
+...#....#....#......`, [{ v: [7, 5, 14, 5, 14, 9, 7, 9], n: [0, 1, 2] }], [['h', 16, 2]], [['b', 17, 12]]),
+        N('Fuego Cruzado', 60, `
+.........##.........
+.........##......a..
+.........##.........
+...cc....xx....cc...
+...cc....xx....cc...
+....................
+....................
+.1.####......####...
+...####......####...
+.2..................
+....................
+...cc....xx....cc...
+...cc....xx....cc...
+.........##......a..
+.........##.........`, [{ v: [8, 5, 11, 5, 11, 10, 8, 10], n: [1, 2, 2] }], [['h', 18, 7]], [['e', 14, 5], ['h', 14, 10]]),
+        N('Laberinto de Espejos', 75, `
+....................
+..####.######.####..
+..#..............#..
+..#.####xx####.s.#..
+....#........#......
+....#...e....#......
+..#.#..#cc#..#...#..
+.1#.x..#cc#..x...#..
+..#.x..#cc#..x...#..
+.2#.#..#cc#..#...#..
+....#........#......
+....#........#......
+..#.####xx####.s.#..
+..#..............#..
+..####.######.####..`, [{ v: [3, 2, 16, 2, 16, 13, 3, 13], n: [1, 2, 2] }], [['e', 9, 10]], [['h', 18, 7], ['b', 15, 7]]),
+        N('Nido de Patrullas', 65, `
+....................
+....................
+...###..####..###...
+...###..####..###...
+....................
+....................
+...cc...####...cc...
+.1......xa.x........
+........x..x........
+.2.cc...####...cc...
+....................
+....................
+...###..####..###...
+...###..####..###...
+....................`, [{ v: [7, 1, 12, 1, 12, 4, 7, 4], n: [1, 1, 2] }, { v: [13, 1, 17, 1, 17, 4, 13, 4], n: [1, 2, 2] }, { v: [13, 11, 17, 11, 17, 14, 13, 14], n: [1, 2, 2] }, { v: [7, 11, 12, 11, 12, 14, 7, 14], n: [1, 1, 2] }, { v: [7, 5, 12, 5, 12, 10, 7, 10], n: [1, 1, 1] }], [], [['h', 18, 7]]),
+        N('Caza Mayor', 60, `
+.....#.........#....
+.....#.........#....
+.....x....c....x..e.
+.....x....c....x....
+.....#....c....#....
+..####....#....####.
+..........#.........
+.1........#......h..
+..........#.........
+.2####....#....####.
+.....#....c....#....
+.....x....c....x....
+.....x....c....x..e.
+.....#.........#....
+.....#.........#....`, [{ v: [7, 1, 13, 1, 13, 13, 7, 13], n: [1, 2, 2] }], [['h', 17, 6]], [['b', 12, 7], ['e', 17, 8]]),
+        N('Doble Amenaza', 75, `
+.........#..........
+.........#...a......
+.........x..........
+...cc....x......b...
+...cc....#..........
+.........####xx#####
+....................
+.1.....##....##.....
+....................
+.2.......####xx#####
+...cc....#..........
+...cc....x......h...
+.........x..........
+.........#...a......
+.........#..........`, [{ v: [6, 6, 15, 6, 15, 8, 6, 8], n: [1, 2, 2] }], [['b', 16, 12]], [['h', 17, 2], ['e', 18, 7]]),
+        N('La Horda', 80, `
+....................
+...cc..........cc...
+...cc....##....cc.h.
+.........##.........
+......c......c......
+......c......c......
+....................
+.1..##...cc...##..b.
+....##...cc...##....
+.2..................
+......c......c......
+......c......c......
+.........##.........
+...cc....##....cc.h.
+...cc..........cc...`, [{ v: [7, 1, 12, 1, 12, 4, 7, 4], n: [1, 2, 2] }, { v: [7, 11, 12, 11, 12, 14, 7, 14], n: [1, 2, 2] }], [['h', 16, 6]], [['b', 18, 9], ['h', 16, 8], ['h', 18, 5]]),
+        N('El Guantelete', 95, `
+.....#.....#........
+.....#.....#...e....
+.....x..h..#........
+.....x.....x........
+.....#.....x........
+.....#..cc.#..####..
+.....#..cc.#..#.....
+.1...#.....#..#..a..
+.....#.....#..#.....
+.2...#..cc.#..####..
+.....#..cc.#........
+.....x.....x........
+.....x..h..x........
+.....#.....#...e....
+.....#.....#........`, [{ v: [6, 1, 10, 1, 10, 13, 6, 13], n: [1, 2, 2] }, { v: [12, 3, 19, 3, 19, 11, 12, 11], n: [1, 1, 2] }], [['s', 9, 7], ['b', 13, 7]], [['h', 13, 13], ['a', 16, 1]]),
+        N('Arena de Campeones', 120, `
+....................
+..cc....####....cc..
+..cc............cc..
+.....#........#.....
+.....#.######.#.....
+.......#....#.......
+.......x.a..x.......
+.1..#..x.ee.x..#....
+.......x....x.......
+.2.....#....#.......
+.....#.######.#.....
+.....#........#.....
+..cc............cc..
+..cc....####....cc..
+....................`, [{ v: [6, 3, 13, 3, 13, 11, 6, 11], n: [2, 2, 3] }, { v: [16, 3, 18, 3, 18, 11, 16, 11], n: [1, 1, 2] }], [['b', 17, 7], ['h', 18, 0]], [['h', 18, 14], ['a', 10, 8], ['e', 18, 7]])
+    ];
+    /* Los puntos de los enemigos de cada nivel, los MISMOS que repartía la versión
+       de antes (100 por enemigo, contados en ella el 26-12): así el máximo posible es
+       igual en cada nivel y los récords viejos siguen valiendo. Se reparten entre los
+       de ahora según lo difícil que es cada uno. No cambiar aunque cambien los mapas */
+    const PUNTOS = { recluta: [3, 4, 3, 4, 4, 4, 5, 1, 4, 4, 2, 6, 4, 4, 8, 12, 15], oficial: [4, 6, 5, 6, 7, 5, 7, 3, 5, 6, 3, 8, 6, 5, 10, 12, 15], coronel: [5, 8, 6, 6, 7, 6, 8, 4, 6, 6, 5, 10, 6, 6, 12, 12, 15] };
+    const PESO = { static: 1, patrol: 1.1, chaser: 1.3, artillery: 1.3, bomber: 1.6, elite: 1.9 };
+    const TIPO = { s: 'static', a: 'artillery', h: 'chaser', e: 'elite', b: 'bomber' }, DIFS = ['recluta', 'oficial', 'coronel'];
+    /* de esquinas a todas las casillas del circuito, en orden */
+    function circuito(v) { const l = []; for (let i = 0; i < v.length; i += 2) { let c = v[i], r = v[i + 1]; const C = v[(i + 2) % v.length], R = v[(i + 3) % v.length]; while (c !== C || r !== R) { l.push([c, r]); c += Math.sign(C - c); r += Math.sign(R - r); } } return l; }
+    /* los enemigos de un nivel: { t, c, r, ruta, k } y lo que vale cada uno */
+    function enemigos(n, dif) {
+        const L = NIVELES[n - 1], d = DIFS.indexOf(dif), l = [];
+        L.mapa.forEach((f, r) => [...f].forEach((q, c) => { if (TIPO[q]) l.push({ t: TIPO[q], c, r }); }));
+        for (let i = 0; i < d; i++) for (const [q, c, r] of L.mas[i]) l.push({ t: TIPO[q], c, r });
+        for (const o of L.rondas) { const ruta = circuito(o.v), m = o.n[d]; for (let i = 0; i < m; i++) { const k = Math.floor((i + 0.5) * ruta.length / m); l.push({ t: 'patrol', c: ruta[k][0], r: ruta[k][1], ruta, k }); } }
+        /* de 10 en 10, para que ×1,5 y ×2 den justo; lo que sobra, a los primeros */
+        const total = PUNTOS[dif][n - 1] * 100, suma = l.reduce((s, e) => s + PESO[e.t], 0); let queda = total;
+        for (const e of l) { e.valor = Math.floor(total * PESO[e.t] / suma / 10) * 10; queda -= e.valor; } for (let i = 0; queda > 0; i = (i + 1) % l.length) { l[i].valor += 10; queda -= 10; }
+        return l;
+    }
+    /* los muros iguales y seguidos se juntan en rectángulos; cajas y grietas, sueltas */
+    function muros(n) {
+        const m = NIVELES[n - 1].mapa, l = [], visto = m.map(f => [...f].map(() => false));
+        for (let r = 0; r < 15; r++) for (let c = 0; c < 20; c++) {
+            if (visto[r][c]) continue; const q = m[r][c]; if (q === 'c' || q === 'x') { l.push({ x: c * 40, y: r * 40, w: 40, h: 40, q }); continue; } if (q !== '#') continue;
+            let w = 1, h = 1; while (c + w < 20 && m[r][c + w] === '#' && !visto[r][c + w]) w++; if (w === 1) while (r + h < 15 && m[r + h][c] === '#' && !visto[r + h][c]) h++; else for (;;) { if (r + h >= 15) break; let ok = true; for (let i = 0; i < w; i++) if (m[r + h][c + i] !== '#' || visto[r + h][c + i]) ok = false; if (!ok) break; h++; }
+            for (let i = 0; i < h; i++) for (let k = 0; k < w; k++) visto[r + i][c + k] = true; l.push({ x: c * 40, y: r * 40, w: w * 40, h: h * 40, q });
+        }
+        return l;
+    }
+    const salida = (n, j) => { const m = NIVELES[n - 1].mapa; for (let r = 0; r < 15; r++) { const c = m[r].indexOf(String(j)); if (c >= 0) return { x: c * 40 + 20, y: r * 40 + 20 }; } return { x: 60, y: 300 }; };
+    const tieneGrietas = (n) => NIVELES[n - 1].mapa.some(f => f.includes('x')), primeraGrieta = NIVELES.findIndex((_, i) => tieneGrietas(i + 1)) + 1;
+    return { NIVELES, PUNTOS, PESO, TIPO, DIFS, circuito, enemigos, muros, salida, tieneGrietas, primeraGrieta };
+});
 </script>
     <script>
         const canvas = document.getElementById('gameCanvas');
@@ -3805,7 +4173,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         const BULLET_RADIUS = 4;
         const INVINCIBILITY_DURATION = 5000;
         
-        const TANK_TYPES = { PLAYER: 'player', STATIC: 'static', PATROL: 'patrol', CHASER: 'chaser', ARTILLERY: 'artillery', ELITE: 'elite' };
+        const TANK_TYPES = { PLAYER: 'player', STATIC: 'static', PATROL: 'patrol', CHASER: 'chaser', ARTILLERY: 'artillery', ELITE: 'elite', BOMBER: 'bomber' };
         /* Contra otro móvil cada tanque y cada bala lleva un número fijo: el
            invitado empareja por él las instantáneas para interpolar. */
         let idEntidad = 0;
@@ -3902,7 +4270,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
                 this.shootCooldown = 0;
                 this.hasSuperBullet = false;
                 
-                if(type === TANK_TYPES.STATIC){this.speed=0;} else if(type===TANK_TYPES.PATROL){this.speed=60;} else if(type===TANK_TYPES.CHASER){this.speed=80;} else if(type===TANK_TYPES.ARTILLERY){this.speed=0;this.hasSuperBullet=true;} else if(type===TANK_TYPES.ELITE){this.speed=40;this.hasSuperBullet=true;}
+                if (type === TANK_TYPES.ARTILLERY || type === TANK_TYPES.ELITE) this.hasSuperBullet = true;     // la velocidad de los enemigos, en ia.js
             }
             
             update(deltaTime) {
@@ -3985,7 +4353,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             respawn() {
                 this.dead = false;
                 this.hp = this.maxHP;
-                this.pos = getValidSpawnPosition(this.pos.x, this.pos.y, allTanks); // Reaparecer en lugar seguro
+                this.pos = getValidSpawnPosition(this.pos.x, this.pos.y, allTanks);
             }
             
             draw() { pintarTanque(this); }
@@ -3995,7 +4363,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             constructor(x, y, playerNum, color) {
                 super(x, y, TANK_TYPES.PLAYER, color);
                 this.playerNum = playerNum;
-                this.controls = { up: false, down: false, left: false, right: false, shoot: false };
+                this.controls = { up: false, down: false, left: false, right: false, shoot: false, bomba: false };
                 this.mousePos = new Vector2(0, 0);
                 this.mousePos = new Vector2(0, 0);
                 this.rotateTurretLeft = false;
@@ -4083,6 +4451,17 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
                     if (!this.isInvincible) this.shoot();
                     this.controls.shoot = false;
                 }
+                if (this.controls.bomba) { if (!this.isInvincible) ponerBomba(this); this.controls.bomba = false; }
+            }
+
+            /* En diagonal contra un muro, resbala; y al entrar en un hueco justo se
+               centra solo. Antes se quedaba clavado en cuanto rozaba algo */
+            move(direction, deltaTime) {
+                const x0 = this.pos.x, y0 = this.pos.y; super.move(direction, deltaTime); if (this.pos.x !== x0 || this.pos.y !== y0) return;
+                const x = Math.abs(direction.x) > 0.1, y = Math.abs(direction.y) > 0.1;
+                if (x && y) { super.move(new Vector2(Math.sign(direction.x), 0), deltaTime); if (this.pos.x === x0) super.move(new Vector2(0, Math.sign(direction.y)), deltaTime); return; }
+                const q = casilla(this.pos), c = q.c + (x ? Math.sign(direction.x) : 0), r = q.r + (y ? Math.sign(direction.y) : 0); if (c < 0 || r < 0 || c >= COLS || r >= FILAS || mapaCasillas()[r * COLS + c] !== LIBRE) return;
+                const m = centroDe(q.c, q.r), falta = x ? m.y - this.pos.y : m.x - this.pos.x; if (Math.abs(falta) < 0.05) return; const k = Math.sign(falta) * Math.min(1, Math.abs(falta) / (this.speed * deltaTime)); super.move(x ? new Vector2(0, k) : new Vector2(k, 0), deltaTime);
             }
             
             // MODIFICADO - No recibir daño si es invencible
@@ -4105,68 +4484,8 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             }
         }
         
-        class EnemyTank extends Tank {
-            constructor(x, y, type) {
-                let color;
-                if(type===TANK_TYPES.STATIC)color='#4caf50';else if(type===TANK_TYPES.PATROL)color='#888';else if(type===TANK_TYPES.CHASER)color='#ffeb3b';else if(type===TANK_TYPES.ARTILLERY)color='#ff6b6b';else if(type===TANK_TYPES.ELITE)color='#333';
-                super(x, y, type, color);
-                this.detectionRange=400;this.patrolTimer=0;this.patrolDirection=new Vector2(Math.random()-.5,Math.random()-.5).normalize();
-                // NUEVO - Lógica de ráfaga para tanque amarillo
-                if (this.type === TANK_TYPES.CHASER) { this.burstCount = 0; this.burstCooldown = 0; }
-                if (this.type === TANK_TYPES.STATIC) { this.canShootAgain = true; }
-            }
-            update(deltaTime) {
-                super.update(deltaTime);
-                if (this.dead) return;
-                if (this.type === TANK_TYPES.CHASER && this.burstCooldown > 0) { this.burstCooldown -= deltaTime * 1000; }
-                const nearestPlayer = this.findNearestPlayer();
-                if (nearestPlayer && !nearestPlayer.dead) {
-                    if (this.pos.distance(nearestPlayer.pos) < this.detectionRange) {
-                        this.turretAngle = Math.atan2(nearestPlayer.pos.y - this.pos.y, nearestPlayer.pos.x - this.pos.x);
-                        if(this.type===TANK_TYPES.CHASER||this.type===TANK_TYPES.ELITE) this.move(nearestPlayer.pos.subtract(this.pos).normalize(),deltaTime);
-                        
-                        // MODIFICADO - Lógica de disparo para Chaser
-                        // MODIFICADO - Lógica de disparo diferenciada por tipo
-                        if (this.canShoot) {
-                            if (this.type === TANK_TYPES.CHASER) {
-                                // Ráfaga de 3 disparos para Chaser
-                                if (this.burstCooldown <= 0 && this.shoot()) {
-                                    this.burstCount++;
-                                    if (this.burstCount >= 3) {
-                                        this.burstCount = 0;
-                                        this.burstCooldown = 3000; // 3 segundos de espera
-                                    }
-                                }
-                            } else if (this.type === TANK_TYPES.STATIC) {
-                                // Esperar a que la primera bala muera para disparar de nuevo
-                                if (this.canShootAgain) {
-                                    if (this.shoot()) {
-                                        this.canShootAgain = false;
-                                        // Monitorear la primera bala
-                                        if (this.bullets.length > 0) {
-                                            const firstBullet = this.bullets[0];
-                                            const checkBullet = setInterval(() => {
-                                                if (firstBullet.dead || !this.bullets.includes(firstBullet)) {
-                                                    this.canShootAgain = true;
-                                                    clearInterval(checkBullet);
-                                                }
-                                            }, 100); // Revisar cada 100ms
-                                        }
-                                    }
-                                }
-                            } else {
-                                // Comportamiento normal para otros tipos
-                                this.shoot();
-                            }
-                        }
-                        
-                    }
-                } else if(this.speed>0){this.patrolTimer+=deltaTime;if(this.patrolTimer>2){this.patrolDirection=new Vector2(Math.random()-.5,Math.random()-.5).normalize();this.patrolTimer=0;}this.move(this.patrolDirection,deltaTime);}
-            }
-            findNearestPlayer(){let n=null,m=Infinity;for(let p of players){if(!p.dead){const d=this.pos.distance(p.pos);if(d<m){m=d;n=p;}}}return n;}
-        }
-        
-        class Obstacle { constructor(x,y,w,h,d=false){this.x=x;this.y=y;this.width=w;this.height=h;this.destructible=d;this.maxHp=d?3:Infinity;this.hp=this.maxHp;} }
+        /* d: caja, se rompe a tiros. grieta: muro que solo cae con una bomba */
+        class Obstacle { constructor(x,y,w,h,d=false,grieta=false){this.grieta=grieta;this.x=x;this.y=y;this.width=w;this.height=h;this.destructible=d;this.maxHp=d?3:Infinity;this.hp=this.maxHp;} }
     
     // NUEVO - Clase para Power-ups
     class PowerUp {
@@ -4187,6 +4506,197 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     
     let players=[],enemies=[],allTanks=[],obstacles=[],particles=[],lastTime=0;
     
+    /* ============================================
+       CÓMO SE MUEVEN Y DISPARAN LOS ENEMIGOS (ia.js, 26-12)
+       Antes los que perseguían iban en línea recta hacia el jugador: al primer
+       muro se quedaban pegados, y los de patrulla solo andaban con el jugador
+       muerto. Ahora van de casilla en casilla (40 × 40) por un mapa de
+       distancias al jugador: rodean, rompen cajas y no se atascan.
+       ============================================ */
+    const CEL = 40, COLS = WIDTH / CEL, FILAS = HEIGHT / CEL, LIBRE = 0, MURO = 1, CAJA = 2, GRIETA = 3;
+    /* Lo que cambia con la dificultad. huye: se aparta de las bombas ajenas (de las
+       suyas, siempre). predice: apunta adonde vas a estar */
+    const MANDO = {
+        recluta: { v: 0.8, reac: 560, cad: 1.2, giro: 3.8, huye: false, predice: 0, minas: 1, espera: 6500 },
+        oficial: { v: 0.88, reac: 470, cad: 1.12, giro: 4.2, huye: true, predice: 0, minas: 1, espera: 5000 },
+        coronel: { v: 1, reac: 330, cad: 1, giro: 5.5, huye: true, predice: 0.55, minas: 2, espera: 3600 }
+    };
+    /* v: px/s (el jugador, 100). cad: ms entre tiros. alc: hasta dónde ve. cerca: a qué
+       distancia se planta. rafaga: tiros seguidos y descanso */
+    const CLASE = {
+        static: { v: 0, cad: 1500, alc: 470 }, artillery: { v: 0, cad: 2600, alc: 640 },
+        patrol: { v: 64, cad: 1500, alc: 380 }, chaser: { v: 84, cad: 280, alc: 420, cerca: 130, rafaga: 3, pausa: 2600 },
+        elite: { v: 52, cad: 2100, alc: 480, cerca: 180 }, bomber: { v: 74, cad: 2300, alc: 330, cerca: 0 }
+    };
+    const casilla = (p) => ({ c: Math.max(0, Math.min(COLS - 1, Math.floor(p.x / CEL))), r: Math.max(0, Math.min(FILAS - 1, Math.floor(p.y / CEL))) });
+    const centroDe = (c, r) => new Vector2(c * CEL + CEL / 2, r * CEL + CEL / 2);
+    /* qué hay en cada casilla; se rehace solo cuando cae algo */
+    let rejilla = null, rejillaDe = null, rejillaN = -1;
+    function mapaCasillas() {
+        if (rejilla && rejillaDe === obstacles && rejillaN === obstacles.length) return rejilla;
+        rejilla = new Uint8Array(COLS * FILAS); rejillaDe = obstacles; rejillaN = obstacles.length; for (const k in campos) delete campos[k];
+        for (const o of obstacles) for (let r = Math.max(0, Math.floor((o.y + 4) / CEL)); r < FILAS && r * CEL < o.y + o.height - 4; r++) for (let c = Math.max(0, Math.floor((o.x + 4) / CEL)); c < COLS && c * CEL < o.x + o.width - 4; c++) rejilla[r * COLS + c] = o.grieta ? GRIETA : o.destructible ? CAJA : MURO;
+        return rejilla;
+    }
+    /* Distancias al jugador más cercano desde todas las casillas, una sola vez para
+       todos los que comparten forma de pasar: 'tiros' abre cajas; 'bombas', también grietas */
+    const campos = {};
+    function campoHacia(modo) {
+        const g = mapaCasillas(), vivos = players.filter(p => !p.dead).map(p => casilla(p.pos)), firma = vivos.map(q => q.c + ',' + q.r).join(';'), ya = campos[modo]; if (ya && ya.firma === firma) return ya.d;
+        const d = new Float32Array(COLS * FILAS).fill(Infinity), q = []; for (const v of vivos) { d[v.r * COLS + v.c] = 0; q.push(v.r * COLS + v.c); }
+        for (let i = 0; i < q.length; i++) { const u = q[i], c = u % COLS, r = (u - c) / COLS; for (const [a, b] of VECINAS) { const x = c + a, y = r + b; if (x < 0 || y < 0 || x >= COLS || y >= FILAS) continue; const v = y * COLS + x, k = g[u] === LIBRE ? 1 : g[u] === CAJA ? (modo === 'bombas' ? 4 : 7) : 5; if (g[v] === MURO || g[v] === GRIETA && modo !== 'bombas') continue; if (d[u] + k < d[v]) { d[v] = d[u] + k; q.push(v); } } }
+        campos[modo] = { firma, d }; return d;
+    }
+    const VECINAS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    /* ¿hay algo entre a y b? m: medio grosor. soloMuros: las cajas y grietas no cuentan */
+    function despejado(a, b, m, soloMuros) {
+        const dx = b.x - a.x, dy = b.y - a.y;
+        for (const o of obstacles) {
+            if (soloMuros && (o.destructible || o.grieta)) continue; let t0 = 0, t1 = 1, corta = true;
+            for (const [p, d, lo, hi] of [[a.x, dx, o.x - m, o.x + o.width + m], [a.y, dy, o.y - m, o.y + o.height + m]]) { if (Math.abs(d) < 1e-6) { if (p <= lo || p >= hi) { corta = false; break; } } else { const u = (lo - p) / d, v = (hi - p) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); if (t0 >= t1) { corta = false; break; } } }
+            if (corta) return false;
+        }
+        return true;
+    }
+    const girarHacia = (a, b, tope) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + Math.max(-tope, Math.min(tope, d)); };
+    const desvio = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
+
+    class EnemyTank extends Tank {
+        constructor(x, y, type, op) {
+            super(x, y, type, COLOR_TIPO[type]);
+            const k = CLASE[type], m = MANDO[gameDifficulty]; this.speed = k.v * m.v; this.valor = 100; this.ruta = null; Object.assign(this, op);
+            this.meta = null; this.viendo = 0; this.parado = 0; this.vetada = null; this.tiros = 0; this.recarga = 700 + Math.random() * 900; this.mina = 1500 + Math.random() * 2000; this.sentido = 1; this.baile = 0; this.barrido = Math.random() * 6;
+            this.turretAngle = this.angle = Math.PI;
+        }
+        get quieto() { return CLASE[this.type].v === 0; }
+        update(dt) {
+            super.update(dt); if (this.dead) return;
+            const k = CLASE[this.type], m = MANDO[gameDifficulty], j = this.findNearestPlayer(), d = j ? this.pos.distance(j.pos) : Infinity, ve = !!j && d < k.alc && despejado(this.pos, j.pos, 5);
+            this.viendo = ve ? this.viendo + dt * 1000 : Math.max(0, this.viendo - dt * 2000); this.recarga -= dt * 1000; this.mina -= dt * 1000; this.barrido += dt;
+            /* el cañón: hacia el jugador si lo ve; si no, hacia lo que tiene que romper o hacia donde va */
+            let mira = this.quieto ? Math.PI + Math.sin(this.barrido * 0.7) * 1.1 : this.angle, tirar = false;
+            if (ve) { const c = j.controls || {}, q = m.predice * d / BULLET_SPEED * j.speed, x = j.pos.x + ((c.right ? 1 : 0) - (c.left ? 1 : 0)) * q, y = j.pos.y + ((c.down ? 1 : 0) - (c.up ? 1 : 0)) * q; mira = Math.atan2(y - this.pos.y, x - this.pos.x); tirar = this.viendo >= m.reac; }
+            else if (this.caja && obstacles.includes(this.caja)) { mira = Math.atan2(this.caja.y + this.caja.height / 2 - this.pos.y, this.caja.x + this.caja.width / 2 - this.pos.x); tirar = this.type !== 'bomber'; }
+            this.turretAngle = girarHacia(this.turretAngle, mira, m.giro * dt);
+            if (tirar && this.recarga <= 0 && desvio(this.turretAngle, mira) < 0.09 && this.shoot()) {
+                this.recarga = k.cad * (k.rafaga ? 1 : m.cad) * (0.85 + Math.random() * 0.3); if (k.rafaga && ++this.tiros >= k.rafaga) { this.tiros = 0; this.recarga = k.pausa * m.cad; }
+            }
+            if (!this.quieto) this.andar(dt, j, d, ve);
+        }
+        /* ---------- andar: siempre de centro a centro de casilla ---------- */
+        andar(dt, j, d, ve) {
+            const yo = casilla(this.pos), aqui = centroDe(yo.c, yo.r); if (this.baile > 0) this.baile -= dt;
+            if (!this.meta) { this.elegir(yo, j, d, ve); if (!this.meta) { /* se recoloca en el centro mientras espera */ this.meta = this.pos.distance(aqui) > 1 ? aqui : null; if (!this.meta) return; } }
+            const v = this.meta.subtract(this.pos), l = v.magnitude(), paso = Math.min(l, this.speed * dt);
+            if (l > 0.01) {
+                const u = v.normalize(), p = this.pos.add(u.multiply(paso)), choca = allTanks.some(t => t !== this && !t.dead && p.distance(t.pos) < this.size + 1 && p.distance(t.pos) < this.pos.distance(t.pos));
+                if (choca) { this.parado += dt; if (this.parado > 0.35) { this.parado = 0; if (this.ruta) this.sentido *= -1; this.vetada = { i: Math.floor(this.meta.y / CEL) * COLS + Math.floor(this.meta.x / CEL), t: 1.4 }; this.meta = this.pos.distance(aqui) > 1 ? aqui : null; } }
+                else { this.pos = p; this.parado = 0; this.angle = girarHacia(this.angle, u.angle(), 9 * dt); createTrack(this.pos, this.angle, this.size); }
+            }
+            if (this.vetada && (this.vetada.t -= dt) <= 0) this.vetada = null;
+            if (this.meta && this.pos.distance(this.meta) < 0.6) { this.pos = new Vector2(this.meta.x, this.meta.y); this.meta = null; }
+        }
+        /* ¿se puede entrar? Ni muros ni la casilla que ocupa o a la que va otro */
+        cabe(c, r) {
+            if (c < 0 || r < 0 || c >= COLS || r >= FILAS || mapaCasillas()[r * COLS + c] !== LIBRE || this.vetada && this.vetada.i === r * COLS + c) return false; const p = centroDe(c, r);
+            return !allTanks.some(t => t !== this && !t.dead && (t.pos.distance(p) < 34 || t.meta && t.meta.distance(p) < 20));
+        }
+        /* casilla que va a coger una bomba de las que teme: ni entrar */
+        peligra(c, r) { const m = MANDO[gameDifficulty], p = centroDe(c, r); return bombas.some(b => (m.huye || b.owner === this) && b.pos.distance(p) < ALCANCE_BOMBA + 14 && despejado(b.pos, p, 2, true)); }
+        ir(c, r) { this.meta = centroDe(c, r); this.caja = null; }
+        elegir(yo, j, d, ve) {
+            const m = MANDO[gameDifficulty], k = CLASE[this.type];
+            /* 1. una bomba al lado: fuera (en Recluta solo de las suyas, y así caen en las del jugador) */
+            const susto = bombas.filter(b => (m.huye || b.owner === this) && b.pos.distance(this.pos) < ALCANCE_BOMBA + 22);
+            if (susto.length) { const p = this.refugio(yo, susto); if (p) { this.ir(p[0], p[1]); return; } if (susto.some(b => b.pos.distance(this.pos) < 30)) return; }
+            /* 2. los del circuito: la siguiente de su vuelta */
+            if (this.ruta) {
+                const n = this.ruta.length; if (this.ruta[this.k][0] === yo.c && this.ruta[this.k][1] === yo.r) this.k = (this.k + this.sentido + n) % n;
+                const [c, r] = this.ruta[this.k]; if (Math.abs(c - yo.c) + Math.abs(r - yo.r) === 1) { if (this.peligra(c, r)) return; if (this.cabe(c, r)) this.ir(c, r); else { this.parado += 0.016; if (this.parado > 0.5) { this.parado = 0; this.sentido *= -1; this.k = this.ruta.findIndex(q => q[0] === yo.c && q[1] === yo.r); if (this.k < 0) this.k = 0; } } return; }
+                /* lo han sacado de su vuelta (huyendo): vuelve a la casilla más cercana */
+                const mejor = this.ruta.map((q, i) => [Math.abs(q[0] - yo.c) + Math.abs(q[1] - yo.r), i]).sort((a, b) => a[0] - b[0])[0]; this.k = mejor[1]; if (mejor[0] === 0) return; const w = this.ruta[this.k], o = VECINAS.map(([a, b]) => [yo.c + a, yo.r + b]).filter(q => this.cabe(q[0], q[1])).sort((a, b) => Math.hypot(a[0] - w[0], a[1] - w[1]) - Math.hypot(b[0] - w[0], b[1] - w[1]))[0]; if (o) this.ir(o[0], o[1]); return;
+            }
+            if (!j) return this.vagar(yo);
+            /* 3. el minador: pone la bomba al llegar a tu lado */
+            if (this.type === 'bomber' && ve && d < 92) { if (this.ponerMina()) return; }
+            /* 4. ya está a su distancia: se mueve de lado sin perderte de vista */
+            if (ve && k.cerca && d < k.cerca + 25) {
+                if (this.baile > 0) return; this.baile = 0.25 + Math.random() * 0.7; const o = VECINAS.map(([a, b]) => [yo.c + a, yo.r + b]).filter(q => this.cabe(q[0], q[1]) && !this.peligra(q[0], q[1])).filter(q => { const p = centroDe(q[0], q[1]), e = p.distance(j.pos); return e > 70 && e < k.cerca + 55 && despejado(p, j.pos, 5); });
+                if (o.length) { const p = o[Math.floor(Math.random() * o.length)]; this.ir(p[0], p[1]); } return;
+            }
+            /* 5. perseguir: la vecina que más acerca */
+            const F = campoHacia(this.type === 'bomber' ? 'bombas' : 'tiros'), g = mapaCasillas(), i = yo.r * COLS + yo.c; if (F[i] === Infinity) return this.vagar(yo);
+            const o = VECINAS.map(([a, b]) => [yo.c + a, yo.r + b]).filter(q => q[0] >= 0 && q[1] >= 0 && q[0] < COLS && q[1] < FILAS).map(q => { const n = q[1] * COLS + q[0]; return { c: q[0], r: q[1], n, d: F[n] + (g[n] === CAJA ? (this.type === 'bomber' ? 4 : 7) : g[n] === GRIETA ? 5 : 1) + Math.random() * 0.2 }; }).filter(q => q.d < Infinity).sort((a, b) => a.d - b.d);
+            for (const q of o) {
+                if (g[q.n] === LIBRE) { if (this.cabe(q.c, q.r) && !this.peligra(q.c, q.r) && q.d <= F[i] + 2.3) { this.ir(q.c, q.r); return; } continue; }
+                if (q !== o[0]) continue;
+                /* lo que corta el paso: a tiros la caja, con una bomba la grieta */
+                this.caja = obstacles.find(x => q.c * CEL + 20 > x.x && q.c * CEL + 20 < x.x + x.width && q.r * CEL + 20 > x.y && q.r * CEL + 20 < x.y + x.height); if (this.type === 'bomber') this.ponerMina(); return;
+            }
+        }
+        /* encerrado o sin nadie a quien seguir: se pasea por donde puede */
+        vagar(yo) { if (this.baile > 0) return; const o = VECINAS.filter(([a, b]) => this.cabe(yo.c + a, yo.r + b) && !this.peligra(yo.c + a, yo.r + b)); if (!o.length) return; const sigue = this.rumbo && o.find(q => q[0] === this.rumbo[0] && q[1] === this.rumbo[1]), p = sigue && Math.random() < 0.8 ? sigue : o[Math.floor(Math.random() * o.length)]; this.rumbo = p; if (Math.random() < 0.12) this.baile = 0.8; this.ir(yo.c + p[0], yo.r + p[1]); }
+        /* primer paso hacia la casilla a salvo más cercana */
+        refugio(yo, susto) {
+            const g = mapaCasillas(), salvo = (c, r) => { const p = centroDe(c, r); return susto.every(b => b.pos.distance(p) > ALCANCE_BOMBA + 18 || !despejado(b.pos, p, 2, true)); }, visto = new Set([yo.r * COLS + yo.c]), q = [[yo.c, yo.r, null]]; if (salvo(yo.c, yo.r)) return null;
+            for (let i = 0; i < q.length && i < 160; i++) { const [c, r, uno] = q[i]; if (uno && salvo(c, r)) return uno; for (const [a, b] of VECINAS) { const x = c + a, y = r + b, n = y * COLS + x; if (x < 0 || y < 0 || x >= COLS || y >= FILAS || visto.has(n) || g[n] !== LIBRE || !uno && !this.cabe(x, y)) continue; visto.add(n); q.push([x, y, uno || [x, y]]); } } return null;
+        }
+        ponerMina() {
+            const m = MANDO[gameDifficulty]; if (this.mina > 0 || bombas.filter(b => b.owner === this).length >= m.minas) return false;
+            /* solo si luego puede salir: si no, se volaba a sí mismo en un callejón */
+            const yo = casilla(this.pos), b = new Bomba(this.pos, this); if (!this.refugio(yo, bombas.concat(b))) return false; bombas.push(b); playSound('mecha', this.pos.x); this.mina = m.espera * (0.8 + Math.random() * 0.4); return true;
+        }
+        findNearestPlayer() { let n = null, m = Infinity; for (const p of players) if (!p.dead) { const d = this.pos.distance(p.pos); if (d < m) { m = d; n = p; } } return n; }
+    }
+
+    /* ============================================
+       BOMBAS (bombas.js, 26-12). Cada jugador puede tener dos puestas; estallan a los
+       MECHA segundos y dañan a todo el que esté cerca, también a quien la puso. Rompen
+       las cajas de una vez y son lo único que tira los muros agrietados.
+       ============================================ */
+    const MECHA = 2.4, ALCANCE_BOMBA = 88, ROTURA = 64, MAX_BOMBAS = 2;
+    let bombas = [], grietasRotas = 0;
+    class Bomba {
+        constructor(pos, owner) { this.id = ++idEntidad; const q = casilla(pos); this.pos = centroDe(q.c, q.r); this.owner = owner; this.t = MECHA; this.edad = 0; }
+        update(dt) { this.t -= dt; this.edad += dt; return this.t <= 0; }
+        draw() { pintarBomba(this); }
+    }
+    const libresDe = (t) => MAX_BOMBAS - bombas.filter(b => b.owner === t).length;
+    function ponerBomba(t) {
+        if (t.dead || libresDe(t) <= 0) return false; const q = casilla(t.pos), p = centroDe(q.c, q.r); if (bombas.some(b => b.pos.distance(p) < 20)) return false;      // una por casilla
+        bombas.push(new Bomba(t.pos, t)); playSound('mecha', t.pos.x); return true;
+    }
+    function moverBombas(dt) {
+        for (const b of bombas) b.update(dt);
+        /* una bala la hace estallar; no recién puesta: saldría del
+           propio cañón. Las de los enemigos no encienden las suyas: el minador se volaba solo */
+        for (const b of bombas) if (b.edad > 0.6 && b.t > 0) for (const t of allTanks) if (!(t instanceof EnemyTank && b.owner instanceof EnemyTank)) for (const q of t.bullets) if (!q.dead && q.pos.distance(b.pos) < q.radius + 11) { q.dead = true; b.t = 0; }
+        for (let i = 0; i < bombas.length; i++) if (bombas[i].t <= 0) { const b = bombas.splice(i, 1)[0]; i = -1; estalla(b); }
+    }
+    function estalla(b) {
+        createExplosion(b.pos.x, b.pos.y, 60); playSound('bomba', b.pos.x);
+        const alcanza = (p) => despejado(b.pos, p, 1, true);
+        /* se mira a quién coge ANTES de romper nada */
+        const tocados = allTanks.filter(t => !t.dead && t.pos.distance(b.pos) < ALCANCE_BOMBA && alcanza(t.pos));
+        for (const o of obstacles.slice()) {
+            if (!o.destructible && !o.grieta) continue; const x = Math.max(o.x, Math.min(b.pos.x, o.x + o.width)), y = Math.max(o.y, Math.min(b.pos.y, o.y + o.height)); if (Math.hypot(x - b.pos.x, y - b.pos.y) > ROTURA || !alcanza({ x: o.x + o.width / 2, y: o.y + o.height / 2 })) continue;
+            if (o.grieta) { grietasRotas++; if (!red || red.papel === 'anfitrion') EST.guardar('tanques.grieta', true); } astillas(o); obstacles.splice(obstacles.indexOf(o), 1);
+        }
+        for (const c of bombas) if (c.pos.distance(b.pos) < ALCANCE_BOMBA) c.t = Math.min(c.t, 0.12);      // en cadena
+        for (const t of tocados) {
+            /* como con las balas: en Oficial y Coronel no se hacen daño entre ellos */
+            if (t instanceof EnemyTank && b.owner instanceof EnemyTank && b.owner !== t && gameDifficulty !== 'recluta') continue; if (t instanceof EnemyTank && b.owner === t && gameDifficulty !== 'recluta') continue;
+            if (t.takeDamage(t instanceof EnemyTank ? 3 : 2) && t.type !== TANK_TYPES.PLAYER) apuntarBaja(t);
+        }
+    }
+    /* lo que da un enemigo, lo mate una bala o una bomba */
+    function apuntarBaja(t) {
+        const pts = Math.floor((t.valor || 100) * MULTIPLICADOR[gameDifficulty]); totalScore += pts; letreroPuntos(t.pos.x, t.pos.y, pts);
+        if (++killCounter >= KILLS_FOR_LIFE) { killCounter = 0; powerUps.push(new PowerUp(t.pos.x, t.pos.y, 'extraLife')); playSound('premio', t.pos.x); }
+        updateUI();
+    }
+    const MULTIPLICADOR = { recluta: 1, oficial: 1.5, coronel: 2 };
+
     /* ============================================
        DIBUJO (dibujo.js): lo que pintan las clases de arriba. Los dibujos
        están en arte.js, se guardan pintados y se copian. El campo sigue
@@ -4210,7 +4720,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     function pintarSuelo() { ajustarLienzos(); AT.suelo(tracksCtx, WIDTH, HEIGHT, currentLevel); pintarFijos(); }
     /* Los muros que no se rompen van en el lienzo del suelo: así no se pintan
        en cada fotograma. Se repasan tras una quemadura, que podría pisarlos */
-    function pintarFijos() { const L = obstacles.filter(o => !o.destructible); for (const o of L) sombra(tracksCtx, o); for (const o of L) pintarMuro(tracksCtx, o); }
+    function pintarFijos() { const L = obstacles.filter(o => !o.destructible && !o.grieta); for (const o of L) sombra(tracksCtx, o); for (const o of L) pintarMuro(tracksCtx, o); }
     function createTrack(pos, angle, size) {
         tracksCtx.save(); tracksCtx.translate(pos.x, pos.y); tracksCtx.rotate(angle);
         tracksCtx.fillStyle = terreno() === 'nieve' ? 'rgba(70,95,130,0.045)' : 'rgba(30,22,14,0.034)';
@@ -4218,8 +4728,26 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         tracksCtx.restore();
     }
     const sombra = (g, o) => { g.fillStyle = 'rgba(16,14,30,0.3)'; g.fillRect(o.x + 5, o.y + 6, o.width, o.height); };
-    function pintarMuro(g, o) { const t = terreno(), w = o.width, h = o.height, v = o.destructible ? Math.max(1, Math.min(3, o.hp)) : 0; Pinceles.poner(g, dib('m' + t + w + 'x' + h + v, w, h, (q) => { q.translate(-w / 2, -h / 2); if (v) AT.cajon(q, w, h, t, v); else AT.muro(q, w, h, t); }), o.x + w / 2, o.y + h / 2); }
-    function pintarCajas() { for (const o of obstacles) if (o.destructible) sombra(ctx, o); for (const o of obstacles) if (o.destructible) pintarMuro(ctx, o); }
+    function pintarMuro(g, o) { const t = terreno(), w = o.width, h = o.height, v = o.grieta ? 9 : o.destructible ? Math.max(1, Math.min(3, o.hp)) : 0; Pinceles.poner(g, dib('m' + t + w + 'x' + h + v, w, h, (q) => { q.translate(-w / 2, -h / 2); if (v === 9) AT.grieta(q, w, h, t); else if (v) AT.cajon(q, w, h, t, v); else AT.muro(q, w, h, t); }), o.x + w / 2, o.y + h / 2); }
+    function pintarCajas() {
+        const L = obstacles.filter(o => o.destructible || o.grieta); for (const o of L) sombra(ctx, o); for (const o of L) pintarMuro(ctx, o);
+        /* hasta que caiga el primero del nivel, una bomba late encima: se sabe con qué se abre */
+        if (!grietasRotas) for (const o of L) if (o.grieta) { ctx.globalAlpha = 0.55 + Math.sin(reloj * 5) * 0.4; estampar(dib('bomba1', 40, 44, (g) => AT.bomba(g, 1)), o.x + 20, o.y + 20, poco ? 0.7 : 0.7 + Math.sin(reloj * 5) * 0.07); ctx.globalAlpha = 1; }
+    }
+    /* ---------- bombas ---------- parpadea cada vez más deprisa; en el último segundo, hasta dónde llega */
+    function pintarBomba(b) {
+        const x = b.pos.x, y = b.pos.y, k = Math.max(0, b.t / MECHA), rojo = Math.sin((MECHA - b.t) * (7 + (1 - k) * 22)) > 0.2;
+        if (b.t < 1.1) { ctx.globalAlpha = 0.16 + (1.1 - b.t) * 0.24; ctx.fillStyle = '#ff5a3a'; ctx.beginPath(); ctx.arc(x, y, ALCANCE_BOMBA, 0, 7); ctx.fill(); ctx.globalAlpha = 0.8; ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 2; ctx.setLineDash([8, 7]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+        ctx.fillStyle = 'rgba(16,14,30,0.35)'; ctx.beginPath(); ctx.ellipse(x + 3, y + 8, 12, 7, 0, 0, 7); ctx.fill();
+        const n = rojo ? 2 : 1; estampar(dib('bomba' + n, 40, 44, (g) => AT.bomba(g, n)), x, y, poco ? 0.85 : 0.85 + (1 - k) * 0.16 + (rojo ? 0.05 : 0)); estampar(dib('mecha', 30, 30, AT.mancha('#ffd86a', 0.3)), x + 9, y - 14, 0.5 + Math.random() * 0.35);
+    }
+    /* el dibujo del botón y la muestra del aviso, con los mismos pinceles del juego */
+    function ponerDibujoBomba() { const c = document.createElement('canvas'); c.width = c.height = 132; const g = c.getContext('2d'); g.translate(64, 72); g.scale(3.1, 3.1); AT.bomba(g, 1); document.documentElement.style.setProperty('--dibujo-bomba', 'url(' + c.toDataURL() + ')'); }
+    function pintarMuestra() {
+        const g = document.getElementById('muestraMuro').getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.fillStyle = AT.TERRENO[terreno()].a; g.fillRect(0, 0, 210, 90); g.save(); g.translate(128, 5); for (let i = 0; i < 2; i++) { AT.grieta(g, 40, 40, terreno()); g.translate(0, 40); } g.restore(); g.save(); g.translate(104, 45); AT.bomba(g, 1); g.restore();
+        g.save(); g.translate(38, 45); AT.casco(g, 'player', '#4a90e2', 0); AT.torreta(g, 'player', '#4a90e2'); g.restore();
+        document.getElementById('textoMuro').textContent = document.body.classList.contains('touch-device') ? 'La bomba se pone con el botón redondo de la derecha.' : numPlayers === 2 ? 'La bomba se pone con Intro (azul) o con B (rojo).' : 'La bomba se pone con la barra espaciadora o el botón derecho del ratón.';
+    }
     /* ---------- tanque ---------- */
     function pintarTanque(t) {
         const x = t.pos.x, y = t.pos.y;
@@ -4266,19 +4794,20 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             else if (this.tipo === 'aro') { ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.4 * (1 - k) + 0.4; ctx.beginPath(); ctx.arc(x, y, this.r * (0.3 + k), 0, 7); ctx.stroke(); }
             else if (this.tipo === 'puf') { ctx.globalAlpha = (1 - k) * (this.a || 0.6); const q = this.r > 7 ? 46 : 22; estampar(dib('puf' + this.col + q, q, q, AT.puf(this.col)), x, y, this.r * (0.7 + k * 1.2) / (q * 0.385)); }
             else if (this.tipo === 'chispa') { ctx.globalAlpha = 1 - k; ctx.strokeStyle = this.col; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - this.vx * 0.045, y - this.vy * 0.045); ctx.stroke(); }
+            else if (this.tipo === 'texto') { ctx.globalAlpha = Math.min(1, (1 - k) * 2.5); rotulo(this.txt, x, y, 19, '#ffe14d'); }
             else { ctx.globalAlpha = Math.min(1, (1 - k) * 3); ctx.save(); ctx.translate(x, y); ctx.rotate(this.g + this.t * 9); ctx.fillStyle = AT.N; ctx.fillRect(-this.r - 0.8, -this.r * 0.6 - 0.8, this.r * 2 + 1.6, this.r * 1.2 + 1.6); ctx.fillStyle = this.col; ctx.fillRect(-this.r, -this.r * 0.6, this.r * 2, this.r * 1.2); ctx.restore(); }
             ctx.globalAlpha = 1;
         }
     }
-    /* n: 8 dos balas que se chocan, 15 bala contra muro, 40 tanque que revienta */
+    /* n: 8 dos balas que se chocan, 15 bala contra muro, 40 tanque que revienta, 60 bomba */
     function createExplosion(x, y, n) {
         if (red && red.papel === 'anfitrion') apuntarEvento(['x', Math.round(x), Math.round(y), n]);
         const q = poco ? 0.4 : 1, sale = (tipo, o, v) => { const a = Math.random() * 6.3, k = v * (0.4 + Math.random() * 0.8); particles.push(new Particula(tipo, x, y, Object.assign({ vx: Math.cos(a) * k, vy: Math.sin(a) * k }, o))); }, veces = (m, f) => { for (let i = 0; i < Math.ceil(m * q); i++) f(i); };
         if (particles.length > 260) return;
         if (n >= 30) {
-            particles.push(new Particula('luz', x, y, { r: 60, d: 0.2 }), new Particula('bola', x, y, { r: 34, d: 0.5 }), new Particula('aro', x, y, { r: 60, d: 0.4 }));
+            const G = n >= 60; particles.push(new Particula('luz', x, y, { r: 60, d: 0.2 }), new Particula('bola', x, y, { r: G ? 64 : 34, d: G ? 0.6 : 0.5 }), new Particula('aro', x, y, { r: G ? 88 : 60, d: 0.4 }));
             veces(6, () => sale('puf', { r: 9 + Math.random() * 5, d: 0.9 + Math.random() * 0.8, col: '#6f6878', t: -0.16 }, 90)); veces(16, () => sale('chispa', { d: 0.3 + Math.random() * 0.35, col: Math.random() > 0.5 ? '#ffd84d' : '#ff9a3d' }, 420)); veces(12, (i) => sale('trozo', { d: 0.5 + Math.random() * 0.5, r: 2 + Math.random() * 3, col: i % 2 ? '#5c5e74' : '#8b93a8' }, 300));
-            tracksCtx.save(); tracksCtx.translate(x, y); AT.quemado(tracksCtx, 74); tracksCtx.restore(); pintarFijos(); temblor = 1;
+            tracksCtx.save(); tracksCtx.translate(x, y); AT.quemado(tracksCtx, n >= 60 ? 120 : 74); tracksCtx.restore(); pintarFijos(); temblor = 1;
         } else {
             veces(n >= 12 ? 7 : 10, () => sale('chispa', { d: 0.18 + Math.random() * 0.22, col: Math.random() > 0.5 ? '#fff3b0' : '#ffb04d' }, 260)); veces(3, () => sale('puf', { r: 5, d: 0.45, col: '#cfc9c0', a: 0.5 }, 50)); if (n < 12) particles.push(new Particula('aro', x, y, { r: 16, d: 0.22 }));
         }
@@ -4291,6 +4820,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         ctx.setTransform(RES, 0, 0, RES, 0, 0); ctx.clearRect(0, 0, WIDTH, HEIGHT);
         const s = poco ? 0 : temblor * 5; if (s) ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
         pintarCajas();
+        for (const b of bombas) b.draw();
         for (const p of powerUps) p.draw();
         for (const t of allTanks) t.draw();
         for (const t of allTanks) for (const b of t.bullets) b.draw();
@@ -4331,6 +4861,10 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             for (let i = 0; i < 5; i++) soplo(S, t + 0.14 + i * az(0.07, 0.12), { tipo: 'lowpass', f: az(700, 1500), f2: 200, d: az(0.1, 0.2), v: 0.3 - i * 0.045, pan: p });
             for (let i = 0; i < 7; i++) soplo(S, t + az(0.35, 1.05), { f: az(900, 2600), q: 2.5, d: az(0.02, 0.05), v: az(0.05, 0.12), pan: (p || 0) + az(-0.2, 0.2) });
         },
+        /* la bomba: la explosión de siempre, más larga y con más cuerpo */
+        bomba(S, t, d) { FX.explosion(S, t, d); soplo(S, t, { tipo: 'lowpass', f: 3400, f2: 180, d: 1.7, a: 0.01, v: 0.5, pan: d.pan, eco: 0.5 }); nota(S, t, { f: 150, f2: 30, d: 0.9, o: 'triangle', v: 0.34, pan: d.pan }); },
+        /* al ponerla: el golpe en el suelo y la mecha que prende */
+        mecha(S, t, d) { nota(S, t, { f: 190, f2: 90, d: 0.09, o: 'triangle', v: 0.24, pan: d.pan }); for (let i = 0; i < 7; i++) soplo(S, t + 0.06 + i * 0.07, { tipo: 'highpass', f: az(3000, 4600), d: 0.06, v: az(0.05, 0.09), pan: d.pan }); },
         /* Hay muchas balas rebotando a la vez: un toque de goma corto, apagado y sin
            cola. Era metálico, y todas juntas sonaban a cristal */
         bounce(S, t, d) { nota(S, t, { f: az(270, 340), f2: 190, d: 0.045, o: 'triangle', v: 0.085, pan: d.pan }); soplo(S, t, { tipo: 'lowpass', f: az(900, 1200), d: 0.018, v: 0.07, pan: d.pan }); },
@@ -4346,7 +4880,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         derrota(S, t) { toque(S, t, uno([[[7, 0], [5, 1], [3, 2], [0, 3.2]], [[7, 0], [8, 1], [5, 2], [2, 3.2]]]), uno([50, 52, 53]), 0.26); },
         motor(S, t, d) { nota(S, t, { f: az(52, 62), f2: 44, d: 0.13, a: 0.02, o: 'sawtooth', v: 0.075, fil: [260, 160], pan: d.pan }); soplo(S, t, { f: az(700, 1100), q: 1.4, d: 0.035, v: 0.022, pan: d.pan }); }
     };
-    const suena = Orquesta.efectos({ FX, minimo: { shoot: 35, super: 50, bounce: 90, wood: 60, toca: 60, motor: 95, explosion: 50 }, siempre: ['explosion', 'nivel', 'victoria', 'derrota', 'powerup'] });
+    const suena = Orquesta.efectos({ FX, minimo: { shoot: 35, super: 50, bounce: 90, wood: 60, toca: 60, motor: 95, explosion: 50, bomba: 60, mecha: 60 }, siempre: ['explosion', 'bomba', 'nivel', 'victoria', 'derrota', 'powerup'] });
     /* x: sitio en el campo. Al otro móvil va tal cual: es quien pinta y oye */
     function playSound(t, x) {
         if (red && red.papel === 'anfitrion' && t !== 'motor') apuntarEvento(x === undefined ? ['s', t] : ['s', t, Math.round(x)]);
@@ -4370,13 +4904,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     function alCambiarMusica(on) { if (on && gameState === GAME_STATES.PLAYING) musica.arrancar(); else musica.parar(); }
 
     
-    // NUEVO - Nombres para los niveles
-    const levelNames = [
-"Bautismo de Fuego", "La Encrucijada", "El Fuerte", "El Corredor", "Laberinto Dividido",
-"Arena Circular", "Corredor Letal", "Fortaleza Élite", "La Emboscada", "Fuego Cruzado",
-"Laberinto de Espejos", "Nido de Patrullas", "Caza Mayor", "Doble Amenaza", "La Horda",
-"El Guantelete", "Arena de Campeones"
-    ];
+    const NT = NivelesTanques, levelNames = NT.NIVELES.map(n => n.nombre);
     
     function getValidSpawnPosition(initialX, initialY, existingTanks) {
         const tempEntity = { // Usamos un objeto temporal para las comprobaciones de colisión
@@ -4437,599 +4965,30 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     }
     
     // ============================================
-    // 🎮 NUEVO SISTEMA DE CONFIGURACIÓN DE NIVELES
-    // ============================================
-    
-    const LEVEL_DATA = {
-        1: {
-            name: "Bautismo de Fuego",
-            obstacles: (W, H) => [
-            new Obstacle(W/2 - 60, 100, 120, 20, false),
-            new Obstacle(W/2 - 60, H - 120, 120, 20, false),
-            new Obstacle(200, H/2 - 60, 20, 120, false),
-            new Obstacle(W - 220, H/2 - 60, 20, 120, false),
-            new Obstacle(W/2 - 30, H/2 - 30, 60, 60, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                if (gameDifficulty === 'recluta') {
-                    for (let i = 0; i < 3; i++) {
-                        const p = getValidSpawnPosition(WIDTH - 100 - i * 80, 100 + i * 150, allTanks);
-                        list.push(new EnemyTank(p.x, p.y, TANK_TYPES.STATIC));
-                    }
-                } else if (gameDifficulty === 'oficial') {
-                    for (let i = 0; i < 4; i++) {
-                        const p = getValidSpawnPosition(WIDTH - 100 - i * 70, 100 + i * 120, allTanks);
-                        const type = i % 2 === 0 ? TANK_TYPES.STATIC : TANK_TYPES.PATROL;
-                        list.push(new EnemyTank(p.x, p.y, type));
-                    }
-                } else {
-                    for (let i = 0; i < 5; i++) {
-                        const p = getValidSpawnPosition(WIDTH - 100 - i * 60, 100 + i * 100, allTanks);
-                        const types = [TANK_TYPES.STATIC, TANK_TYPES.PATROL, TANK_TYPES.CHASER];
-                        list.push(new EnemyTank(p.x, p.y, types[i % types.length]));
-                    }
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        2: {
-            name: "La Encrucijada",
-            obstacles: (W, H) => [
-            new Obstacle(W/3 - 30, 0, 60, H/3, false),
-            new Obstacle(W*2/3 - 30, 0, 60, H/3, false),
-            new Obstacle(W/3 - 30, H*2/3, 60, H/3, false),
-            new Obstacle(W*2/3 - 30, H*2/3, 60, H/3, false),
-            new Obstacle(W/2 - 100, H/2 - 20, 80, 40, true),
-            new Obstacle(W/2 + 20, H/2 - 20, 80, 40, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const count = gameDifficulty === 'recluta' ? 2 : (gameDifficulty === 'oficial' ? 3 : 4);
-                for (let i = 0; i < count; i++) {
-                    let p = getValidSpawnPosition(WIDTH - 100, 100 + i * 150, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.STATIC));
-                    
-                    p = getValidSpawnPosition(WIDTH/2 + 150, 150 + i * 150, allTanks);
-                    const type = gameDifficulty === 'coronel' ? TANK_TYPES.CHASER : TANK_TYPES.PATROL;
-                    list.push(new EnemyTank(p.x, p.y, type));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        3: {
-            name: "El Fuerte",
-            obstacles: (W, H) => [
-            new Obstacle(150, 80, 20, H - 160, false),
-            new Obstacle(W - 170, 80, 20, H - 160, false),
-            new Obstacle(150, 80, W - 300, 20, false),
-            new Obstacle(W/2 - 60, H/2 - 60, 120, 120, true),
-            new Obstacle(W/2 - 20, H - 150, 40, 40, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const staticCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < staticCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH - 100, 80 + i * 200, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.STATIC));
-                }
-                
-                const chaserCount = gameDifficulty === 'recluta' ? 1 : (gameDifficulty === 'oficial' ? 2 : 3);
-                for (let i = 0; i < chaserCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2 + i * 100, 100 + i * 150, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        4: {
-            name: "El Corredor",
-            obstacles: (W, H) => [
-            new Obstacle(220, 100, 20, H - 200, false),
-            new Obstacle(220, H - 120, W - 440, 20, false),
-            new Obstacle(W - 220, 100, 20, H - 220, false),
-            new Obstacle(W/2 - 80, 200, 60, 60, true),
-            new Obstacle(W/2 + 20, 200, 60, 60, true),
-            new Obstacle(W/2 - 30, H/2, 60, 60, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const p = getValidSpawnPosition(WIDTH/2, HEIGHT/2, allTanks);
-                list.push(new EnemyTank(p.x, p.y, TANK_TYPES.STATIC));
-                
-                const patrolCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < patrolCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH - 120, 100 + i * 150, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.PATROL));
-                }
-                
-                const chaserCount = gameDifficulty === 'recluta' ? 1 : 2;
-                for (let i = 0; i < chaserCount; i++) {
-                    const p = getValidSpawnPosition(300 + i * 150, HEIGHT - 100, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        5: {
-            name: "Laberinto Dividido",
-            obstacles: (W, H) => [
-            new Obstacle(W/3, 80, 20, H/3, false),
-            new Obstacle(W*2/3, 80, 20, H/3, false),
-            new Obstacle(W/3, H*2/3, 20, H/3 - 80, false),
-            new Obstacle(W*2/3, H*2/3, 20, H/3 - 80, false),
-            new Obstacle(W/3 + 20, H/2 - 40, W/3 - 40, 20, false),
-            new Obstacle(W*2/3 + 20, H/2 - 40, W/3 - 40, 20, false),
-            new Obstacle(W/2 - 40, H/3 + 20, 80, 80, true),
-            new Obstacle(W/2 - 40, H*2/3 - 100, 80, 80, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const patrolCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < patrolCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH - 150, 120 + i * 200, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.PATROL));
-                }
-                
-                const chaserCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < chaserCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2 - 100 + i * 150, HEIGHT - 120, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                
-                if (gameDifficulty !== 'recluta') {
-                    const p = getValidSpawnPosition(WIDTH - 100, HEIGHT/2, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ARTILLERY));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        6: {
-            name: "Arena Circular",
-            obstacles: (W, H) => {
-                const arr = [];
-                for (let i = 0; i < 8; i++) {
-                    const angle = (i / 8) * Math.PI * 2;
-                    const x = W/2 + Math.cos(angle) * 180 - 10;
-                    const y = H/2 + Math.sin(angle) * 140 - 10;
-                    arr.push(new Obstacle(x, y, 20, 60, i % 2 === 0));
-                }
-                arr.push(new Obstacle(W/2 - 50, H/2 - 50, 100, 100, false));
-                return arr;
-            },
-            enemies: (allTanks) => {
-                const list = [];
-                const count = gameDifficulty === 'recluta' ? 4 : (gameDifficulty === 'oficial' ? 5 : 6);
-                for (let i = 0; i < count; i++) {
-                    const angle = (Math.PI * 2 / count) * i;
-                    const radius = 180;
-                    const p = getValidSpawnPosition(
-                    WIDTH/2 + Math.cos(angle) * radius,
-                    HEIGHT/2 + Math.sin(angle) * radius,
-                    allTanks
-                    );
-                    const type = gameDifficulty === 'coronel' && i % 2 === 0 ? TANK_TYPES.CHASER : TANK_TYPES.PATROL;
-                    list.push(new EnemyTank(p.x, p.y, type));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        7: {
-            name: "Corredor Letal",
-            obstacles: (W, H) => {
-                const arr = [];
-                arr.push(new Obstacle(0, H/2 - 100, W/3, 20, false));
-                arr.push(new Obstacle(0, H/2 + 80, W/3, 20, false));
-                arr.push(new Obstacle(W * 2/3, H/2 - 100, W/3, 20, false));
-                arr.push(new Obstacle(W * 2/3, H/2 + 80, W/3, 20, false));
-                for(let i=0; i<4; i++) arr.push(new Obstacle(W/2 - 15, 50 + i * 130, 30, 50, true));
-                return arr;
-            },
-            enemies: (allTanks) => {
-                const list = [];
-                const chaserCount = gameDifficulty === 'recluta' ? 3 : (gameDifficulty === 'oficial' ? 4 : 5);
-                for (let i = 0; i < chaserCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2 + (i - chaserCount/2) * 120, HEIGHT - 100, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                
-                const staticCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < staticCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH - 100, 100 + i * 200, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.STATIC));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        8: {
-            name: "Fortaleza Élite",
-            obstacles: (W, H) => [
-            new Obstacle(W/2 - 120, H/2 - 120, 240, 20, false),
-            new Obstacle(W/2 - 120, H/2 + 100, 90, 20, false),
-            new Obstacle(W/2 + 30, H/2 + 100, 90, 20, false),
-            new Obstacle(W/2 - 30, H/2 + 100, 60, 20, true),
-            new Obstacle(W/2 - 120, H/2 - 100, 20, 200, false),
-            new Obstacle(W/2 + 100, H/2 - 100, 20, 200, false),
-            new Obstacle(W/2 - 50, H/2 - 50, 100, 100, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                
-                // Definir los límites de la fortaleza
-                const fortressLeft = WIDTH/2 - 100;
-                const fortressRight = WIDTH/2 + 100;
-                const fortressTop = HEIGHT/2 - 100;
-                const fortressBottom = HEIGHT/2 + 100;
-                
-                // Tanques ARTILLERY dentro de la fortaleza
-                const artilleryCount = gameDifficulty === 'recluta' ? 1 : 2;
-                for (let i = 0; i < artilleryCount; i++) {
-                    // Posiciones en las esquinas interiores de la fortaleza
-                    const xOffset = (i % 2) === 0 ? -70 : 70;
-                    const yOffset = Math.floor(i / 2) === 0 ? -70 : 70;
-                    const p = getValidSpawnPosition(
-                    WIDTH/2 + xOffset, 
-                    HEIGHT/2 + yOffset, 
-                    allTanks
-                    );
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ARTILLERY));
-                }
-                
-                // Tanques ELITE dentro de la fortaleza
-                const eliteCount = gameDifficulty === 'recluta' ? 0 : (gameDifficulty === 'oficial' ? 1 : 2);
-                for (let i = 0; i < eliteCount; i++) {
-                    // Posiciones alternadas dentro de la fortaleza
-                    const angle = (Math.PI / 2) * i;
-                    const radius = 60;
-                    const p = getValidSpawnPosition(
-                    WIDTH/2 + Math.cos(angle) * radius, 
-                    HEIGHT/2 + Math.sin(angle) * radius, 
-                    allTanks
-                    );
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ELITE));
-                }
-                
-                allTanks.push(...list);
-                return list;
-            }
-            
-        },
-        
-        9: {
-            name: "La Emboscada",
-            obstacles: (W, H) => {
-                const arr = [];
-                arr.push(new Obstacle(150, 0, 20, H - 150, false));
-                arr.push(new Obstacle(W - 170, 150, 20, H - 150, false));
-                arr.push(new Obstacle(300, 150, 20, H - 150, false));
-                arr.push(new Obstacle(W - 320, 0, 20, H - 150, false));
-                for(let i=0; i<3; i++) arr.push(new Obstacle(200 + i*150, 80, 80, 20, true));
-                return arr;
-            },
-            enemies: (allTanks) => {
-                const list = [];
-                const count = gameDifficulty === 'recluta' ? 4 : (gameDifficulty === 'oficial' ? 5 : 6);
-                for (let i = 0; i < count; i++) {
-                    const p = getValidSpawnPosition(200 + i * 100, 100 + (i % 2) * 400, allTanks);
-                    const types = [TANK_TYPES.CHASER, TANK_TYPES.PATROL];
-                    list.push(new EnemyTank(p.x, p.y, types[i % types.length]));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        10: {
-            name: "Fuego Cruzado",
-            obstacles: (W, H) => [
-            new Obstacle(W/2 - 20, 150, 40, H - 300, false),
-            new Obstacle(150, H/2 - 20, W - 300, 40, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const staticCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < staticCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2, 100 + i * 150, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.STATIC));
-                }
-                
-                const chaserCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < chaserCount; i++) {
-                    const p = getValidSpawnPosition(200 + i * 200, HEIGHT - 100, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        11: {
-            name: "Laberinto de Espejos",
-            obstacles: (W, H) => [
-            new Obstacle(100, 100, 20, 400, false),
-            new Obstacle(W - 120, 100, 20, 400, false),
-            new Obstacle(100, 100, 250, 20, false),
-            new Obstacle(W - 350, 100, 250, 20, false),
-            new Obstacle(250, 250, 300, 20, true),
-            new Obstacle(250, 350, 300, 20, false)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const eliteCount = gameDifficulty === 'recluta' ? 2 : (gameDifficulty === 'oficial' ? 3 : 4);
-                for (let i = 0; i < eliteCount; i++) {
-                    const p = getValidSpawnPosition(180 + (i % 2) * 340, 180 + Math.floor(i/2) * 240, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ELITE));
-                }
-                
-                if (gameDifficulty === 'coronel') {
-                    const p = getValidSpawnPosition(WIDTH/2, HEIGHT/2, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        12: {
-            name: "Nido de Patrullas",
-            obstacles: (W, H) => {
-                const arr = [];
-                for(let i=0; i<4; i++) {
-                    arr.push(new Obstacle(100 + i*200, 80, 20, 100, false));
-                    arr.push(new Obstacle(100 + i*200, 380, 20, 100, false));
-                }
-                arr.push(new Obstacle(50, 200, 150, 20, false));
-                arr.push(new Obstacle(200, 200, 80, 20, true));
-                arr.push(new Obstacle(280, 200, 180, 20, false));
-                arr.push(new Obstacle(460, 200, 80, 20, true));
-                arr.push(new Obstacle(540, 200, 150, 20, false));
-                arr.push(new Obstacle(120, 340, 150, 20, false));
-                arr.push(new Obstacle(270, 340, 80, 20, true));
-                arr.push(new Obstacle(350, 340, 180, 20, false));
-                arr.push(new Obstacle(530, 340, 80, 20, true));
-                arr.push(new Obstacle(610, 340, 80, 20, false));
-                return arr;
-            },
-            enemies: (allTanks) => {
-                const list = [];
-                const patrolCount = gameDifficulty === 'recluta' ? 6 : (gameDifficulty === 'oficial' ? 8 : 10);
-                for (let i = 0; i < patrolCount; i++) {
-                    const p = getValidSpawnPosition(100 + Math.random()*(WIDTH-200), 100 + Math.random()*(HEIGHT-200), allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.PATROL));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        13: {
-            name: "Caza Mayor",
-            obstacles: (W, H) => [
-            new Obstacle(0, H/3, 220, 20, false),
-            new Obstacle(220, H/3, 80, 20, true),
-            new Obstacle(300, H/3, 200, 20, false),
-            new Obstacle(500, H/3, 80, 20, true),
-            new Obstacle(580, H/3, W-580, 20, false),
-            new Obstacle(0, H*2/3, 150, 20, false),
-            new Obstacle(150, H*2/3, 80, 20, true),
-            new Obstacle(230, H*2/3, 290, 20, false),
-            new Obstacle(520, H*2/3, 80, 20, true),
-            new Obstacle(600, H*2/3, W-600, 20, false),
-            new Obstacle(W/3, 0, 20, H/3, true),
-            new Obstacle(W*2/3, H/3 + 20, 20, H/3-20, true),
-            new Obstacle(W/3, H*2/3 + 20, 20, H/3-20, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const eliteCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < eliteCount; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2, 100 + i*150, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ELITE));
-                }
-                
-                const chaserCount = gameDifficulty === 'recluta' ? 2 : 3;
-                for (let i = 0; i < chaserCount; i++) {
-                    const p = getValidSpawnPosition(100 + i*250, HEIGHT-100, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        14: {
-            name: "Doble Amenaza",
-            obstacles: (W, H) => [
-            new Obstacle(200, 0, 20, 180, false),
-            new Obstacle(200, 180, 20, 70, true),
-            new Obstacle(0, 250, 140, 20, false),
-            new Obstacle(140, 250, 80, 20, true),
-            new Obstacle(W - 220, H - 250, 20, 180, false),
-            new Obstacle(W - 220, H - 70, 20, 70, true),
-            new Obstacle(W - 220, H - 270, 140, 20, false),
-            new Obstacle(W - 80, H - 270, 80, 20, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                const artilleryCount = gameDifficulty === 'recluta' ? 2 : 2;
-                for (let i = 0; i < artilleryCount; i++) {
-                    const xPos = i === 0 ? 100 : WIDTH - 100;
-                    const yPos = i === 0 ? 150 : HEIGHT - 150;
-                    const p = getValidSpawnPosition(xPos, yPos, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ARTILLERY));
-                }
-                
-                const defenderCount = gameDifficulty === 'recluta' ? 2 : (gameDifficulty === 'oficial' ? 3 : 4);
-                for (let i = 0; i < defenderCount; i++) {
-                    const p = getValidSpawnPosition(200 + i*150, HEIGHT/2, allTanks);
-                    const type = gameDifficulty === 'coronel' ? TANK_TYPES.ELITE : TANK_TYPES.PATROL;
-                    list.push(new EnemyTank(p.x, p.y, type));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        15: {
-            name: "La Horda",
-            obstacles: (W, H) => {
-                const arr = [];
-                for(let i=0; i<10; i++) {
-                    arr.push(new Obstacle(Math.random()*(W-100)+50, Math.random()*(H-100)+50, 40, 40, true));
-                }
-                return arr;
-            },
-            enemies: (allTanks) => {
-                const list = [];
-                const totalCount = gameDifficulty === 'recluta' ? 8 : (gameDifficulty === 'oficial' ? 10 : 12);
-                for (let i = 0; i < totalCount; i++) {
-                    const p = getValidSpawnPosition(100 + Math.random()*(WIDTH-200), 100 + Math.random()*(HEIGHT-200), allTanks);
-                    const types = [TANK_TYPES.PATROL, TANK_TYPES.CHASER];
-                    if (gameDifficulty === 'coronel') types.push(TANK_TYPES.STATIC);
-                    list.push(new EnemyTank(p.x, p.y, types[i % types.length]));
-                }
-                allTanks.push(...list);
-                return list;
-            }
-        },
-        
-        16: {
-            name: "El Guantelete",
-            obstacles: (W, H) => [
-            new Obstacle(W/4, H/4, 120, 20, false),
-            new Obstacle(W/4 + 120, H/4, 80, 20, true),
-            new Obstacle(W/4 + 200, H/4, W/2 - 200, 20, false),
-            new Obstacle(W/4, H*3/4, 120, 20, false),
-            new Obstacle(W/4 + 120, H*3/4, 80, 20, true),
-            new Obstacle(W/4 + 200, H*3/4, W/2 - 200, 20, false),
-            new Obstacle(W/4, H/4, 20, H/2, true),
-            new Obstacle(W*3/4, H/4, 20, H/2, true)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                
-                // 5 tanques ELITE en formación
-                for (let i = 0; i < 5; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2 - 150 + i*75, HEIGHT/2 - 100 + (i % 2)*50, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ELITE));
-                }
-                
-                // 5 tanques CHASER distribuidos
-                for (let i = 0; i < 5; i++) {
-                    const p = getValidSpawnPosition(150 + i*140, 80 + (i % 3) * 200, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                
-                // 2 tanques ARTILLERY de apoyo
-                for (let i = 0; i < 2; i++) {
-                    const p = getValidSpawnPosition(WIDTH/2 - 100 + i*200, HEIGHT - 100, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ARTILLERY));
-                }
-                
-                allTanks.push(...list);
-                return list;
-            }
-            
-        },
-        
-        17: {
-            name: "Arena de Campeones",
-            obstacles: (W, H) => [
-            new Obstacle(W/2 - 50, 0, 100, 150, false),
-            new Obstacle(W/2 - 50, H - 150, 100, 150, false),
-            new Obstacle(0, H/2 - 50, 150, 100, false),
-            new Obstacle(W - 150, H/2 - 50, 150, 100, false)
-            ],
-            enemies: (allTanks) => {
-                const list = [];
-                
-                // 8 tanques ELITE en círculo alrededor del jugador - ANILLO EXTERIOR
-                for (let i = 0; i < 8; i++) {
-                    const angle = (Math.PI * 2 / 8) * i;
-                    const radius = 200;
-                    const p = getValidSpawnPosition(
-                    WIDTH/2 + Math.cos(angle) * radius,
-                    HEIGHT/2 + Math.sin(angle) * radius,
-                    allTanks
-                    );
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ELITE));
-                }
-                
-                // 4 tanques CHASER en formación cuadrada - ANILLO MEDIO
-                const chaserPositions = [
-                {x: WIDTH/2 - 120, y: HEIGHT/2 - 120},
-                {x: WIDTH/2 + 120, y: HEIGHT/2 - 120},
-                {x: WIDTH/2 - 120, y: HEIGHT/2 + 120},
-                {x: WIDTH/2 + 120, y: HEIGHT/2 + 120}
-                ];
-                for (let i = 0; i < 4; i++) {
-                    const p = getValidSpawnPosition(chaserPositions[i].x, chaserPositions[i].y, allTanks);
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.CHASER));
-                }
-                
-                // 3 tanques ARTILLERY de largo alcance - ANILLO INTERIOR
-                for (let i = 0; i < 3; i++) {
-                    const angle = (Math.PI * 2 / 3) * i;
-                    const radius = 80;
-                    const p = getValidSpawnPosition(
-                    WIDTH/2 + Math.cos(angle) * radius,
-                    HEIGHT/2 + Math.sin(angle) * radius,
-                    allTanks
-                    );
-                    list.push(new EnemyTank(p.x, p.y, TANK_TYPES.ARTILLERY));
-                }
-                
-                allTanks.push(...list);
-                return list;
-            }
-            
-        }
-    };
-    
-    
-    // ============================================
     // FUNCIÓN DE CARGA DE NIVELES
     // ============================================
     
     function loadLevel(levelNum) {
         levelComplete = false;
-        const data = LEVEL_DATA[levelNum];
+        const data = NT.NIVELES[levelNum - 1];
         if (!data) {
             console.warn(`Nivel ${levelNum} no definido.`);
             return;
         }
         
         enemies = [];
-        obstacles = [];
+        obstacles = []; bombas = [];
         allTanks = [...players];
         players.forEach(p => p.activateSpawnProtection());
         
-        // Crear obstáculos
-        obstacles.push(...data.obstacles(WIDTH, HEIGHT));
+        for (const o of NT.muros(levelNum)) obstacles.push(new Obstacle(o.x, o.y, o.w, o.h, o.q === 'c', o.q === 'x'));
         obstacles.forEach((o, k) => { o.id = k; });
-        
-        // Reposicionar jugadores
-        if (players[0]) players[0].pos = getValidSpawnPosition(100, HEIGHT / 2, []);
-        if (players[1]) players[1].pos = getValidSpawnPosition(100, HEIGHT / 2 + 60, [players[0]]);
-        
-        // Crear enemigos
-        const newEnemies = data.enemies(allTanks);
-        enemies.push(...newEnemies);
-        
+
+        players.forEach((p, k) => { const s = NT.salida(levelNum, k + 1); p.pos = new Vector2(s.x, s.y); });
+
+        enemies.push(...NT.enemigos(levelNum, gameDifficulty).map(e => new EnemyTank(e.c * CEL + CEL / 2, e.r * CEL + CEL / 2, e.t, e.ruta ? { ruta: e.ruta, k: e.k, valor: e.valor } : { valor: e.valor })));
+        allTanks.push(...enemies);
+
         // Actualizar UI
         //document.getElementById("levelName").textContent = `NIVEL ${levelNum}: ${data.name.toUpperCase()}`;
         updateLevelHUD(levelNum);
@@ -5043,13 +5002,24 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         levelStartTime = Date.now();
         totalPausedTime = 0;
         if (red && red.papel === 'anfitrion') enviarNivel();
-        
+        avisoDeGrieta();
     }
+
+    /* El primer nivel con un muro agrietado lo explica, parando el juego, hasta que
+       en este móvil se haya roto uno. Después, y siempre con dos móviles (no se puede
+       parar al otro), basta el letrero y la bomba que late sobre la grieta */
+    function avisoDeGrieta() {
+        grietasRotas = 0; if (!NT.tieneGrietas(currentLevel)) return;
+        if (currentLevel === NT.primeraGrieta && !red && gameState === GAME_STATES.PLAYING && !EST.leer('tanques.grieta', false)) { gameState = GAME_STATES.PAUSED; pauseStartTime = Date.now(); stopBackgroundMusic(); clearKeys(); pintarMuestra(); EST.abrir('capaMuro'); }
+        else if (currentLevel === NT.primeraGrieta) showOnscreenMessage('¡BOMBA AL MURO!', 2200);
+    }
+    function letreroPuntos(x, y, pts) { if (red && red.papel === 'anfitrion') apuntarEvento(['p', Math.round(x), Math.round(y), pts]); particles.push(new Particula('texto', x, y - 14, { vy: -46, d: 1.1, txt: '+' + pts })); }
+
     
     function updateLevelHUD(levelNum) {
-        const data = LEVEL_DATA[levelNum];
+        const data = NT.NIVELES[levelNum - 1];
         if (!data) return;
-        const levelText = `NIVEL ${levelNum}: ${data.name.toUpperCase()}`;
+        const levelText = `NIVEL ${levelNum}: ${data.nombre.toUpperCase()}`;
         const el = document.getElementById("levelName");
         if (el) el.textContent = levelText;
     }
@@ -5101,20 +5071,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
                         bullet.dead = true;
                         
                         if (killed && tank.type !== TANK_TYPES.PLAYER) {
-                            // Puntuación según dificultad
-                            const baseScore = 100;
-                            const scoreMultiplier = gameDifficulty === 'recluta' ? 1 : 
-                            (gameDifficulty === 'oficial' ? 1.5 : 2);
-                            totalScore += Math.floor(baseScore * scoreMultiplier);
-                            
-                            // Contador para vida extra
-                            killCounter++;
-                            if (killCounter >= KILLS_FOR_LIFE) {
-                                killCounter = 0;
-                                powerUps.push(new PowerUp(tank.pos.x, tank.pos.y, 'extraLife'));
-                                playSound('premio', tank.pos.x);
-                            }
-                            updateUI();
+                            apuntarBaja(tank);
                         }
                     }
                 }
@@ -5173,6 +5130,8 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         }
         
         if (gameState !== GAME_STATES.PLAYING) return;
+        /* Bombas: solo, espacio, B o E; a dos, el azul con Intro y el rojo con B */
+        if (!red && !e.repeat) { if (numPlayers === 1 ? /^[be ]$/i.test(e.key) : e.key === 'Enter') { if (e.key === 'Enter') e.preventDefault(); if (players[0]) players[0].controls.bomba = true; } else if (numPlayers === 2 && /^b$/i.test(e.key) && players[1]) players[1].controls.bomba = true; }
 
         /* Contra otro móvil cada uno lleva solo el suyo (players[0] en los
            dos: en el anfitrión es su tanque y en el invitado el mando que se
@@ -5180,6 +5139,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         if (red) {
             teclasRed();
             if (e.key === ' ' && players[0]) players[0].controls.shoot = true;
+            if (/^[be]$/i.test(e.key) && !e.repeat && players[0]) players[0].controls.bomba = true;
             return;
         }
         
@@ -5282,8 +5242,9 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     });
     
     canvas.addEventListener('mousedown', e => {
-        if (gameState === GAME_STATES.PLAYING && players[0]) players[0].controls.shoot = true;
+        if (gameState === GAME_STATES.PLAYING && players[0]) players[0].controls[e.button === 2 ? 'bomba' : 'shoot'] = true;      // botón derecho: bomba
     });
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
 
     // ================= CONTROL TÁCTIL =================
     // Apuntar con el dedo sobre el campo es el equivalente exacto del ratón:
@@ -5356,6 +5317,13 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         const stopAim = () => { aiming = false; };
         container.addEventListener('pointerup', stopAim);
         container.addEventListener('pointercancel', stopAim);
+
+        /* Bombas: el dedo que dispara es el derecho, así que con un jugador van a la
+           derecha. A dos en una tableta, cada uno la suya en su lado. pointerdown y no
+           click: con el otro dedo en la palanca, el iPhone no siempre da el click */
+        for (const id of ['btnBombaIzq', 'btnBombaDer']) document.getElementById(id).addEventListener('pointerdown', (ev) => {
+            ev.preventDefault(); if (gameState !== GAME_STATES.PLAYING) return; const p = players[id === 'btnBombaDer' && numPlayers === 2 && !red ? 1 : 0]; if (p) p.controls.bomba = true;
+        });
 
         document.getElementById('pauseTouchBtn').addEventListener('click', () => {
             if (gameState === GAME_STATES.PLAYING) pauseGame();
@@ -5444,6 +5412,8 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         document.getElementById('labelP1').style.display = dos ? 'block' : 'none';
         document.getElementById('labelP2').style.display = dos ? 'block' : 'none';
         document.getElementById('pistaDisparo').style.display = dos ? 'none' : '';
+        document.getElementById('btnBombaIzq').style.display = dos ? '' : 'none';
+        document.getElementById('btnBombaDer').classList.toggle('rojo', dos || !!(red && red.papel === 'invitado'));
         document.getElementById('aimHint').classList.toggle('visible', dos);
     }
 
@@ -5544,11 +5514,12 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
                 const secondsPlayed = Math.floor(playedTime / 1000);
                 
                 // Bonificación por tiempo según dificultad
-                // Bonus máximo en menos de 30 segundos, decrece hasta 0 en 60 segundos (1 minuto)
+                // Entero hasta el tiempo «oro» del nivel (niveles.js) y bajando hasta 0 al doble.
+                // Antes, 30 y 60 s para todos: los mapas de ahora piden más o menos según el nivel
                 const maxTimeBonus = gameDifficulty === 'recluta' ? 500 : 
                 (gameDifficulty === 'oficial' ? 750 : 1000);
-                const minTime = 30; // 30 segundos = bonus máximo
-                const maxTime = 60; // 1 minuto = 0 bonus
+                const minTime = NT.NIVELES[currentLevel - 1].oro;
+                const maxTime = minTime * 2;
                 
                 let timeBonus = 0;
                 if (secondsPlayed <= minTime) {
@@ -5594,8 +5565,16 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         poner('levelTime', `${minutes}:${displaySeconds.toString().padStart(2, '0')}`);
         // Actualizar contador de vida extra
         poner('lifeCounter', `${killCounter}/${KILLS_FOR_LIFE}`);
-        
+        pintarBotonBombas();
     }
+
+    /* cuántas quedan por poner, en el botón y en la barra. En el otro móvil, las del rojo */
+    function pintarBotonBombas() {
+        poner('timeLabel', 'ORO ' + Math.floor(NT.NIVELES[currentLevel - 1].oro / 60) + ':' + String(NT.NIVELES[currentLevel - 1].oro % 60).padStart(2, '0'));
+        const invitado = red && red.papel === 'invitado', n = [1, 2].map(k => { const t = invitado ? allTanks.find(q => q.type === TANK_TYPES.PLAYER && q.color === '#e74c3c') : players[k - 1]; return t ? libresDe(t) : 0; });
+        poner('bombCounter', String(n[0])); const dos = numPlayers === 2 && !red; poner('nBombaDer', '●'.repeat(dos ? n[1] : n[0]) + '○'.repeat(MAX_BOMBAS - (dos ? n[1] : n[0]))); poner('nBombaIzq', '●'.repeat(n[0]) + '○'.repeat(MAX_BOMBAS - n[0]));
+    }
+
     
     function showOnscreenMessage(text, duration) {
         if (red && red.papel === 'anfitrion') apuntarEvento(['m', String(text), duration]);
@@ -5636,6 +5615,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             for (let i = powerUps.length - 1; i >= 0; i--) if(powerUps[i].update(deltaTime)) powerUps.splice(i, 1);
             for(let p of players)p.update(deltaTime); for(let e of enemies)e.update(deltaTime);
             for(let i=particles.length-1;i>=0;i--)if(particles[i].update(deltaTime))particles.splice(i,1);
+            moverBombas(deltaTime);
             checkCollisions();
             /* El paso de nivel lo hace solo updateUI() (con el bonus de
                tiempo). Aquí había un segundo camino que también programaba
@@ -5679,7 +5659,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         levelCompleting = false;
         levelComplete = false;
         finMostrado = false;
-        players=[];enemies=[];allTanks=[];obstacles=[];particles=[];powerUps=[];
+        players=[];enemies=[];allTanks=[];obstacles=[];particles=[];powerUps=[];bombas=[];
         musica.nueva();
 
         players.push(new PlayerTank(100, HEIGHT/2, 1, '#4a90e2'));
@@ -5688,7 +5668,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             /* Cada móvil enseña una sola cruceta: la suya */
             showTouchPadsFor(1);
             players[1].apuntaAPunto = true;
-            red.mando = null; red.disparosVistos = 0;
+            red.mando = null; red.disparosVistos = 0; red.bombasVistas = 0;
             enlace.enviar({ tipo: 'empezar', dif: gameDifficulty });
         }
         allTanks=[...players];
@@ -5729,7 +5709,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             gameState = GAME_STATES.PLAYING;
             // Acumular tiempo pausado
             totalPausedTime += (Date.now() - pauseStartTime);
-            EST.cerrar('capaPausa');
+            EST.cerrar('capaPausa'); EST.cerrar('capaMuro');
             playBackgroundMusic();
             if (red) enlace.enviar({ tipo: 'estado', g: 'p' });
         }
@@ -5748,7 +5728,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         stopBackgroundMusic();
         clearKeys();
         pararBucle();
-        ['capaPausa', 'capaFin'].forEach(EST.cerrar);
+        ['capaPausa', 'capaFin', 'capaMuro'].forEach(EST.cerrar);
         document.getElementById('gameContainer').classList.remove('active');
         document.body.classList.remove('jugando');
         comprobarGiro();
@@ -5825,6 +5805,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         document.getElementById('invitacion').style.display = 'none';
         usarEnlace().invitado(codigo);
     });
+    btn('btnMuro', () => { EST.cerrar('capaMuro'); resumeGame(); });
     btn('btnSeguir', resumeGame);
     btn('btnAbandonar', quitToMenu);
     btn('btnGirarMenu', quitToMenu);
@@ -5865,15 +5846,15 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     const RETRASO_PINTAR = 50;       // el invitado pinta un poco atrás para interpolar
     const MANDO_CADA = 50;
     const VIDA_EVENTO = 150;
-    const TIPOS = ['player', 'static', 'patrol', 'chaser', 'artillery', 'elite'];
-    const COLOR_TIPO = { static: '#4caf50', patrol: '#888', chaser: '#ffeb3b', artillery: '#ff6b6b', elite: '#333' };
+    const TIPOS = ['player', 'static', 'patrol', 'chaser', 'artillery', 'elite', 'bomber'];
+    const COLOR_TIPO = { static: '#4caf50', patrol: '#888', chaser: '#ffeb3b', artillery: '#ff6b6b', elite: '#333', bomber: '#b06adf' };
     const r1 = (v) => Math.round(v * 10) / 10;
     const r3 = (v) => Math.round(v * 1000) / 1000;
 
     function usarEnlace() {
         if (enlace) return enlace;
         enlace = Enlace.crear({
-            juego: 'tanques',
+            juego: 'tanques2',        // 26-12: con bombas; con la versión de antes no se entienden
             rival: 'tu compañero',
             alConectar: alConectarRed,
             alMensaje: alMensajeRed,
@@ -5885,7 +5866,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     }
 
     function redNueva(papel) {
-        return { papel, mando: null, disparosVistos: 0, ev: [], idEv: 0, ultimaFoto: 0,
+        return { papel, mando: null, disparosVistos: 0, bombasVistas: 0, bombas: 0, minas: new Map(), ev: [], idEv: 0, ultimaFoto: 0,
                  fotos: [], ultimoEv: 0, disparos: 0, ultimoMando: 0, mandoTexto: '',
                  espejos: new Map(), balas: new Map(), previas: new Map() };
     }
@@ -5915,7 +5896,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
 
     function enviarNivel() {
         enlace.enviar({ tipo: 'nivel', n: currentLevel,
-            muros: obstacles.map(o => [o.id, o.x, o.y, o.width, o.height, o.destructible ? 1 : 0, o.destructible ? o.hp : 0]) });
+            muros: obstacles.map(o => [o.id, o.x, o.y, o.width, o.height, o.grieta ? 2 : o.destructible ? 1 : 0, o.destructible ? o.hp : 0]) });
     }
 
     function aplicarMandoInvitado() {
@@ -5927,6 +5908,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             red.disparosVistos = m.n;
             if (gameState === GAME_STATES.PLAYING) p.controls.shoot = true;
         }
+        if (m.b > red.bombasVistas) { red.bombasVistas = m.b; if (gameState === GAME_STATES.PLAYING) p.controls.bomba = true; }
     }
 
     /* Sin esto, el tanque del otro seguiría andando con lo último que pulsó
@@ -5947,12 +5929,13 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             Math.max(0, Math.round(t.respawnTimer || 0)), t.isInvincible ? 1 : 0]);
         const B = [];
         allTanks.forEach(t => t.bullets.forEach(b => { if (!b.dead) B.push([b.id, t.id, r1(b.pos.x), r1(b.pos.y), b.radius, b.isSuperBullet ? 1 : 0]); }));
-        const O = obstacles.filter(o => o.destructible).map(o => [o.id, o.hp]);
+        const O = obstacles.filter(o => o.destructible || o.grieta).map(o => [o.id, o.grieta ? 1 : o.hp]);
+        const M = bombas.map(b => [b.id, b.owner.id, b.pos.x, b.pos.y, Math.max(0, Math.round(b.t * 100))]);
         const P = powerUps.map(u => [r1(u.pos.x), r1(u.pos.y)]);
         const tiempo = Date.now() - levelStartTime - totalPausedTime - (gameState === GAME_STATES.PAUSED ? Date.now() - pauseStartTime : 0);
         const s = Math.max(0, Math.floor(tiempo / 1000));
         const H = [playerLives, totalScore, killCounter, Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), currentLevel];
-        enlace.enviarRapido({ tipo: 'foto', T, B, O, P, H, E: red.ev.map(x => [x.id].concat(x.e)) });
+        enlace.enviarRapido({ tipo: 'foto', T, B, O, P, H, M, E: red.ev.map(x => [x.id].concat(x.e)) });
     }
 
     /* ---------- invitado ---------- */
@@ -5973,7 +5956,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         /* players[0] no se pinta ni se mueve: es solo el mando que leen el
            teclado, la cruceta y la puntería táctil, como en 1 jugador */
         players = [new PlayerTank(0, 0, 1, '#e74c3c')];
-        enemies = []; allTanks = []; obstacles = []; particles = []; powerUps = [];
+        enemies = []; allTanks = []; obstacles = []; particles = []; powerUps = []; bombas = [];
         currentLevel = 1; pintarSuelo(); musica.nueva();
         stopBackgroundMusic();
         playBackgroundMusic();
@@ -5992,10 +5975,10 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         }
         if (m.tipo === 'empezar') empezarComoInvitado(m.dif);
         else if (m.tipo === 'nivel' && Array.isArray(m.muros)) {
-            red.murosNivel = m.muros.map(([id, x, y, w, h, d, hp]) => { const o = new Obstacle(x, y, w, h, !!d); o.id = id; if (d) o.hp = hp; return o; });
+            red.murosNivel = m.muros.map(([id, x, y, w, h, d, hp]) => { const o = new Obstacle(x, y, w, h, d === 1, d === 2); o.id = id; if (d === 1) o.hp = hp; return o; });
             obstacles = red.murosNivel.slice();
             currentLevel = m.n | 0;
-            pintarSuelo();
+            bombas = []; pintarSuelo(); avisoDeGrieta();
             if (gameState === GAME_STATES.PLAYING) playBackgroundMusic();
             updateLevelHUD(currentLevel);
             red.previas.clear();
@@ -6038,6 +6021,7 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
             if (e[1] === 's') playSound(e[2], e[3]);
             else if (e[1] === 'x') createExplosion(e[2], e[3], e[4]);
             else if (e[1] === 'm') showOnscreenMessage(e[2], e[3]);
+            else if (e[1] === 'p') letreroPuntos(e[2], e[3], e[4]);
         });
     }
 
@@ -6109,7 +6093,9 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         });
         for (const id of red.balas.keys()) if (!vivas.has(id)) red.balas.delete(id);
         const hp = new Map(fb.O.map(o => [o[0], o[1]]));
-        obstacles = (red.murosNivel || []).filter(o => !o.destructible || hp.has(o.id));
+        obstacles = (red.murosNivel || []).filter(o => !(o.destructible || o.grieta) || hp.has(o.id));
+        grietasRotas = (red.murosNivel || []).filter(o => o.grieta && !hp.has(o.id)).length;
+        bombas = (fb.M || []).map(([id, de, x, y, t]) => { const b = Object.create(Bomba.prototype); return Object.assign(b, { id, owner: red.espejos.get(de), pos: new Vector2(x, y), t: t / 100, edad: MECHA - t / 100 }); });
         obstacles.forEach(o => { if (o.destructible) o.hp = hp.get(o.id); });
         powerUps = fb.P.map(([x, y]) => { const u = Object.create(PowerUp.prototype); u.pos = new Vector2(x, y); u.type = 'extraLife'; u.size = 20; return u; });
         const H = fb.H;
@@ -6120,14 +6106,16 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         poner('playerLives', String(playerLives));
         poner('levelTime', H[3]);
         poner('lifeCounter', killCounter + '/' + KILLS_FOR_LIFE);
+        pintarBotonBombas();
     }
 
     function mandarMando(ahora) {
         const p = players[0];
         if (!p || !enlace || !enlace.conectado) return;
         if (p.controls.shoot) { p.controls.shoot = false; if (gameState === GAME_STATES.PLAYING) red.disparos++; }
+        if (p.controls.bomba) { p.controls.bomba = false; if (gameState === GAME_STATES.PLAYING) red.bombas++; }
         const c = p.controls;
-        const m = { tipo: 'mando', u: c.up ? 1 : 0, d: c.down ? 1 : 0, l: c.left ? 1 : 0, r: c.right ? 1 : 0,
+        const m = { tipo: 'mando', b: red.bombas, u: c.up ? 1 : 0, d: c.down ? 1 : 0, l: c.left ? 1 : 0, r: c.right ? 1 : 0,
                     x: Math.round(p.mousePos.x), y: Math.round(p.mousePos.y), n: red.disparos };
         const texto = JSON.stringify(m);
         if (texto === red.mandoTexto && ahora - red.ultimoMando < MANDO_CADA) return;
@@ -6150,9 +6138,10 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     const pedir = Pedir.crear({ id: 'tanques', juego: 'Tanques', que: 'niveles' });
     window.__tanques = { red: () => red, estado: () => gameState, jugadores: () => players, tanques: () => allTanks,
         muros: () => obstacles, nivel: () => currentLevel, vidas: () => playerLives, puntos: () => totalScore,
-        enemigos: () => enemies, cargar: (n) => loadLevel(n),
+        enemigos: () => enemies, cargar: (n) => loadLevel(n), bombas: () => bombas,
         sonados: suena.sonados, cancion: () => musica.cancion(), voces: Orquesta.voces, aire: viento.suena, FX, dibujos: () => guardados.cuantos() };
 
+    ponerDibujoBomba();
     EST.iniciar({ claveAudio: 'tanksAudio', alCambiarMusica });
 </script>
 </body>
