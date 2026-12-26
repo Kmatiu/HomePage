@@ -792,7 +792,7 @@ body {
             <h3>MODOS</h3>
             <ul>
                 <li><b>Tableros:</b> 4×4 es el clásico. 3×3 es muy difícil (la meta es 256). 5×5 y 6×6 dan más sitio y partidas más largas. Cada uno tiene sus récords y su partida guardada.</li>
-                <li><b>Reto del día:</b> 4×4 con las mismas fichas para todos ese día. La meta cambia con el día: lunes y martes 256, de miércoles a viernes 512, sábado y domingo 1024. ★★★ sin deshacer, ★★ deshaciendo 3 veces o menos.</li>
+                <li><b>Reto del día:</b> 4×4 con las mismas fichas para todos ese día. La meta cambia con el día: lunes y martes 256, de miércoles a viernes 512, sábado y domingo 1024. ★★★ sin deshacer, ★★ deshaciendo 3 veces o menos. Si no deshaces, los puntos cuentan para los récords del 4×4.</li>
                 <li><b>Duelo:</b> con otro móvil, las mismas fichas para los dos. Gana quien llegue antes a la meta (128, 256 o 512); quien se quede sin movimientos, pierde. Ves el tablero del otro en pequeño.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea el duelo pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo.</li>
             </ul>
@@ -3996,7 +3996,7 @@ function llegaMeta() {
         EST.guardar(CLAVE.dias, dias);
         $('metaTitulo').textContent = '🗓️ ¡RETO DEL DÍA HECHO!';
         $('metaTexto').textContent = 'Has llegado a ' + fmt(e.meta) + ' en ' + movimientos(e.movs) + (partida.deshechos ? ', deshaciendo ' + partida.deshechos + (partida.deshechos === 1 ? ' vez.' : ' veces.') : ' y sin deshacer.') + ' Puedes seguir para hacer más puntos.';
-        $('btnMetaTerminar').textContent = '← MENÚ';
+        $('btnMetaTerminar').textContent = 'TERMINAR AQUÍ';
     } else if (partida.tipo === 'duelo') {
         return duelo.llego();
     } else {
@@ -4040,13 +4040,15 @@ function finPartida(terminaAqui) {
     if (t === 'dia') {
         const est = dias[partida.fecha] || 0;
         if (est) $('finEstrellas').textContent = '★'.repeat(est) + '☆'.repeat(3 - est);
-        $('finAviso').textContent = est ? 'El reto de hoy ya está hecho.' : 'La meta era ' + fmt(e.meta) + '. Con ↶ DESHACER puedes seguir, con menos estrellas; ↺ OTRA VEZ empieza el mismo reto desde cero.';
-    } else {
-        if (partida.deshechos) $('finAviso').textContent = 'Has usado ↶ DESHACER: esta partida no entra en los récords.';
-        else {
-            partida.rk = RK[e.n];
-            if (partida.rk.entra(e.puntos)) $('nameInputContainer').style.display = '';
-        }
+        $('finAviso').textContent = est ? 'El reto ' + (partida.fecha === hoy() ? 'de hoy' : 'de ese día') + ' ya está hecho.' : 'La meta era ' + fmt(e.meta) + '. Con ↶ DESHACER puedes seguir, con menos estrellas; ↺ OTRA VEZ empieza el mismo reto desde cero.';
+    }
+    /* El reto del día entra en el Top 10 del 4×4 como una partida más
+       (pedido del usuario, 26-12): es el mismo juego. Excepción a la regla
+       de los retos. Deshaciendo no entra, igual que en las normales */
+    if (partida.deshechos) $('finAviso').textContent += (t === 'dia' ? ' ' : '') + 'Has usado ↶ DESHACER: esta partida no entra en los récords.';
+    else {
+        partida.rk = RK[e.n];
+        if (partida.rk.entra(e.puntos)) $('nameInputContainer').style.display = '';
     }
     guardarPartida();
     setTimeout(() => { if (gameState === 'over' && partida) EST.abrir('capaFin'); }, 300);
@@ -4446,7 +4448,6 @@ btn('btnMetaSeguir', seguir);
 btn('btnMetaTerminar', () => {
     EST.cerrar('capaMeta');
     if (!partida) return;
-    if (partida.tipo === 'dia') return irMenu();
     gameState = 'playing';
     finPartida(true);
 });
