@@ -1377,6 +1377,118 @@ const EST = (() => {
 /* ==== FIN ESTÁNDAR JS ==== */
 </script>
 <script>
+/* PEDIR MÁS NIVELES (26-12, pedido del usuario). Al terminar un juego sale
+   «📬 PEDIR MÁS …»: nombre, comentario y se abre el correo del que juega con
+   el mensaje ya escrito. No hay servidor: lo envía él desde su aplicación, y
+   por eso no se le pide su dirección (llega como remitente).
+
+     const pedir = Pedir.crear({
+         id: 'candy', juego: 'Candy Crush', que: 'niveles',   // que: en plural
+         ya: () => bool       // ¿lo tiene terminado de antes? (los de progreso guardado)
+     });
+     pedir.fin(true|false);   // en CADA pantalla final, antes de abrirla
+   El botón del menú sale solo en cuanto se ha terminado una vez. Lo mete en
+   cada juego meter-pedir.js, detrás del menú estándar (usa EST). */
+const Pedir = (() => {
+    const CLAVE = 'pedirNiveles';      // una para todo el portal: el nombre se escribe una vez
+    /* A trozos y solo al tocar: no lo esconde, pero los robots que barren
+       páginas buscando correos no lo encuentran escrito */
+    const buzon = () => ['camachico', ['gmail', 'com'].join('.')].join('\u0040');
+    const objeto = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+    const leer = () => { const d = objeto(EST.leer(CLAVE, null)); return { nombre: typeof d.nombre === 'string' ? d.nombre.slice(0, 30) : '', juegos: objeto(d.juegos) }; };
+    function apuntar(id, cambios, nombre) {
+        const d = leer(); d.juegos[id] = Object.assign(objeto(d.juegos[id]), cambios); if (nombre) d.nombre = nombre;
+        EST.guardar(CLAVE, d); return d;
+    }
+    const fecha = () => { const d = new Date(); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear(); };
+    function estilos() {
+        if (document.getElementById('estilosPedir')) return;
+        const e = document.createElement('style'); e.id = 'estilosPedir';
+        /* 16 px en los campos: con menos, el iPhone amplía la página al escribir */
+        e.textContent = `
+#capaPedir label { display: block; margin: 12px 0 4px; text-align: left; font-weight: bold; font-size: 0.9rem; }
+#capaPedir input, #capaPedir textarea { box-sizing: border-box; width: 100%; margin: 0; padding: 10px; border: 2px solid var(--borde, #667); border-radius: 10px; background: #fff; color: #111; font: 16px/1.35 system-ui, sans-serif; text-align: left; text-transform: none; user-select: text; -webkit-user-select: text; }
+#capaPedir textarea { height: 5.2em; resize: none; }
+#capaPedir a.principal { display: block; box-sizing: border-box; text-align: center; text-decoration: none; margin-top: 12px; }
+#capaPedir p { margin: 8px 0; } #capaPedir .hecho { font-weight: bold; }
+.boton-pedir { display: block; width: 100%; margin: 10px 0 0; }`;
+        document.head.appendChild(e);
+    }
+    function crear(op) {
+        const id = op.id, letrero = '📬 PEDIR MÁS ' + op.que.toUpperCase(); let capa = null, enMenu = null, enFin = null;
+        const q = (s) => capa.querySelector(s);
+        const texto = (n, c) => ['Hola:', '', 'He terminado ' + op.juego + ' y me gustaría que hubiera más ' + op.que + '.', '', 'Nombre: ' + n].concat(c ? ['Comentario: ' + c] : [], ['', 'Pedido desde los juegos de https://kmatiu.github.io/HomePage/']).join('\r\n');
+        const datos = () => ({ n: q('#pedirNombre').value.trim().replace(/\s+/g, ' ').slice(0, 30), c: q('#pedirTexto').value.trim().slice(0, 400) });
+        function faltaNombre() { EST.avisar('Escribe tu nombre', true); q('#pedirNombre').focus(); }
+        function decir(t) { const p = q('.hecho'); p.textContent = t; p.style.display = t ? '' : 'none'; }
+        function montar() {
+            if (capa) return;
+            estilos(); capa = document.createElement('div'); capa.className = 'capa'; capa.id = 'capaPedir';
+            capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-modal', 'true'); capa.setAttribute('aria-labelledby', 'pedirTitulo');
+            capa.innerHTML = '<div class="caja"><h2 id="pedirTitulo" tabindex="-1" style="outline:none"></h2><p class="explica"></p>'
+                + '<label for="pedirNombre">TU NOMBRE</label><input id="pedirNombre" type="text" maxlength="30" autocomplete="off">'
+                + '<label for="pedirTexto">¿QUÉ TE GUSTARÍA? (OPCIONAL)</label><textarea id="pedirTexto" maxlength="400"></textarea>'
+                + '<a class="principal" id="btnPedirCorreo" href="#" role="button">✉️ ABRIR EL CORREO</a>'
+                + '<p class="hecho" role="status" style="display:none"></p>'
+                + '<div class="fila-btns"><button class="secundario" id="btnPedirCopiar" type="button">📋 COPIAR EL MENSAJE</button><button class="secundario" id="btnPedirCerrar" type="button">CERRAR</button></div></div>';
+            document.body.appendChild(capa);
+            q('#pedirTitulo').textContent = letrero;
+            q('.explica').textContent = 'Se abrirá tu correo con el mensaje ya escrito: solo tienes que enviarlo. La respuesta te llegará ahí.';
+            /* Un enlace de verdad y no location: es lo que mejor abre el correo
+               en el iPhone con la web puesta en la pantalla de inicio */
+            q('#btnPedirCorreo').addEventListener('click', (ev) => {
+                const { n, c } = datos(); if (!n) { ev.preventDefault(); faltaNombre(); return; }
+                ev.currentTarget.href = 'mailto:' + buzon() + '?subject=' + encodeURIComponent('Más ' + op.que + ' de ' + op.juego) + '&body=' + encodeURIComponent(texto(n, c));
+                apuntar(id, { pedido: fecha() }, n); if (enFin) enFin.style.display = 'none';
+                decir('Falta un paso: dale a ENVIAR en tu correo. Si no se ha abierto, copia el mensaje y mándalo por WhatsApp.');
+            });
+            q('#btnPedirCopiar').addEventListener('click', async () => {
+                const { n, c } = datos(); if (!n) return faltaNombre();
+                const t = texto(n, c).replace(/\r/g, ''); let bien = false;
+                try { await navigator.clipboard.writeText(t); bien = true; } catch (x) {
+                    const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;opacity:0'; capa.appendChild(a); a.select();
+                    try { bien = document.execCommand('copy'); } catch (y) { /* se dice abajo */ } a.remove();
+                }
+                if (bien) apuntar(id, { pedido: fecha() }, n);
+                decir(bien ? 'Mensaje copiado. Pégalo en WhatsApp y mándaselo a quien te pasó los juegos.' : 'Este móvil no deja copiar. Prueba con ABRIR EL CORREO.');
+            });
+            q('#btnPedirCerrar').addEventListener('click', cerrar);
+            /* las teclas no llegan al juego de debajo (P pausa, las flechas mueven…) */
+            for (const t of ['keydown', 'keyup', 'keypress']) capa.addEventListener(t, (ev) => { ev.stopPropagation(); if (t === 'keydown' && ev.key === 'Escape') cerrar(); });
+        }
+        function abrir() {
+            montar(); const d = leer(), j = objeto(d.juegos[id]); if (!q('#pedirNombre').value) q('#pedirNombre').value = d.nombre;
+            decir(typeof j.pedido === 'string' ? 'Ya lo pediste el ' + j.pedido + '. Si no llegaste a enviarlo, puedes repetirlo.' : '');
+            EST.abrir('capaPedir'); q('.caja').scrollTop = 0; q('#pedirTitulo').focus({ preventScroll: true });
+        }
+        function cerrar() { EST.cerrar('capaPedir'); }
+        function boton() { estilos(); const b = document.createElement('button'); b.type = 'button'; b.className = 'secundario boton-pedir'; b.textContent = letrero; b.addEventListener('click', abrir); return b; }
+        function menu() {
+            if (enMenu) return; const a = document.getElementById('btnAyuda') || document.getElementById('btnInstructions'); if (!a) return;
+            enMenu = boton(); (a.closest('.fila-btns') || a).insertAdjacentElement('afterend', enMenu);
+        }
+        function fin(si) {
+            if (si) { apuntar(id, { hecho: true }); menu(); }
+            const sale = !!si && !objeto(leer().juegos[id]).pedido;
+            /* se vuelve a poner cada vez: hay juegos que rehacen la caja entera */
+            if (sale) {
+                if (!enFin) {
+                    enFin = boton();
+                    /* se esconde al cerrar: el final de un duelo no pasa por aquí */
+                    const c = document.getElementById('capaFin'); new MutationObserver(() => { if (!c.classList.contains('activa')) enFin.style.display = 'none'; }).observe(c, { attributes: true, attributeFilter: ['class'] });
+                }
+                (document.querySelector('#capaFin .caja') || document.getElementById('capaFin')).appendChild(enFin);
+            }
+            if (enFin) enFin.style.display = sale ? '' : 'none';
+        }
+        let antes = !!objeto(leer().juegos[id]).hecho; if (!antes && op.ya) try { antes = !!op.ya(); } catch (x) { /* progreso raro: no se ofrece */ }
+        if (antes) menu();
+        return { fin, abrir, cerrar };
+    }
+    return { crear };
+})();
+</script>
+<script>
 /* CALENDARIO DE LOS RETOS DEL DÍA (24-12, pedido del usuario: «lo mismo que en
    el Mahjong»). Los días hechos salen marcados y los pasados sin hacer se pueden
    jugar. Lo mete en cada juego meter-calendario.js, detrás del menú estándar.
@@ -5681,6 +5793,7 @@ function finPartida() {
             $('finFalta').appendChild(d);
         }
     }
+    pedir.fin(t === 'nivel' && gana && partida.k === G.NIVELES.length - 1);
     if (t === 'nivel') {
         const k = partida.k, antes = progreso.niv[k];
         if (gana) {
@@ -6110,6 +6223,8 @@ try { if (new URLSearchParams(location.search).get('reto') === 'dia' && !codigoI
 pintarMenu();
 
 /* Solo para las pruebas */
+/* Al terminar, se pueden pedir más por correo (comun/pedir-niveles.js) */
+const pedir = Pedir.crear({ id: 'candy', juego: 'Candy Crush', que: 'niveles', ya: () => superado(G.NIVELES.length - 1) });
 window.__gemas = {
     estado: () => ({ gameState, partida, opciones, progreso, dias, geo, ocupado: ocupado(), actual, sel, pista }),
     empezarNivel, empezarDia, entrarDia, irMapa, irMenu, pausar, seguir, intentar, tocar, defDia, semillaDe,
