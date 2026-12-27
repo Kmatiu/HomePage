@@ -3,6 +3,72 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- ==== SIN LUPA ==== -->
+<style>
+/* Lo mismo que en sin-zoom.html, para los juegos que no lo llevan: sin texto
+   seleccionable no hay ni selección ni lupa de texto. El zoom no se toca: en
+   los de leer y en los de mayores hace falta a quien ve mal. */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+</style>
+<script>
+/* La lupa del iPhone sale al tocar dos veces seguidas y dejar el dedo, que
+   aquí es jugar. El CSS de arriba no la quita: solo cancelar el touchstart.
+   Pero cancelarlo quita también el click y el desplazamiento, así que:
+   - donde el juego ya lleva el dedo (touch-action: none) se cancela siempre;
+   - en lo demás, solo el segundo toque seguido en el mismo sitio, y nunca en
+     algo que se desplace ni en un campo de texto;
+   - el click que se pierde se da al levantar el dedo, si no se ha movido: sin
+     esto, tocar deprisa dos letras o dos botones perdía la segunda.
+   Solo en el iPhone y el iPad (son los que tienen -webkit-touch-callout): en
+   Android no hay lupa y todo sigue como estaba. */
+(function () {
+    if (!(window.CSS && CSS.supports && CSS.supports('-webkit-touch-callout', 'none'))) return;
+    var CAMPO = 'input, textarea, select, label, audio, video, [contenteditable]';
+    var dedos = {}, ult = null;
+    function elem(t) { return t && t.nodeType === 3 ? t.parentNode : t; }
+    /* 'juego': el dedo es del juego; 'corre': se puede desplazar; '': ni uno ni otro */
+    function zona(t) {
+        for (var e = t; e && e.nodeType === 1; e = e.parentNode) {
+            var c = getComputedStyle(e), raiz = e === document.documentElement || e === document.body;
+            if (c.touchAction === 'none') return 'juego';
+            if (!raiz && ((/auto|scroll/.test(c.overflowY) && e.scrollHeight > e.clientHeight + 1) || (/auto|scroll/.test(c.overflowX) && e.scrollWidth > e.clientWidth + 1))) return 'corre';
+        }
+        var d = document.scrollingElement || document.documentElement;
+        return d.scrollHeight > window.innerHeight + 1 && !/hidden|clip/.test(getComputedStyle(document.documentElement).overflowY + getComputedStyle(document.body).overflowY) ? 'corre' : '';
+    }
+    /* En window: después de los avisos del propio juego, por si ya lo cancela él */
+    window.addEventListener('touchstart', function (e) {
+        var q = e.changedTouches[0], t = elem(e.target), a = document.activeElement;
+        var seguido = ult && e.timeStamp - ult.t < 500 && Math.abs(q.clientX - ult.x) < 80 && Math.abs(q.clientY - ult.y) < 80;
+        ult = { t: e.timeStamp, x: q.clientX, y: q.clientY };
+        if (e.defaultPrevented || !e.cancelable || !t || !t.closest || t.closest(CAMPO)) return;
+        if (a && a !== document.body && a.matches('input, textarea, [contenteditable]')) return;   // el toque tiene que cerrar el teclado
+        var z = zona(t);
+        if (z !== 'juego' && (z === 'corre' || !seguido)) return;
+        e.preventDefault();
+        for (var i = 0; i < e.changedTouches.length; i++) { var d = e.changedTouches[i]; dedos[d.identifier] = { el: elem(d.target), x: d.clientX, y: d.clientY, q: false }; }
+    }, { passive: false });
+    window.addEventListener('touchmove', function (e) {
+        for (var i = 0; i < e.changedTouches.length; i++) { var d = e.changedTouches[i], o = dedos[d.identifier]; if (o && Math.abs(d.clientX - o.x) + Math.abs(d.clientY - o.y) > 14) o.q = true; }
+    }, { passive: true });
+    window.addEventListener('touchend', function (e) {
+        for (var i = 0; i < e.changedTouches.length; i++) {
+            var d = e.changedTouches[i], o = dedos[d.identifier];
+            ult = { t: e.timeStamp, x: d.clientX, y: d.clientY };
+            if (!o) continue;
+            delete dedos[d.identifier];
+            if (e.cancelable) e.preventDefault();
+            if (o.q || !o.el.isConnected || (o.el.closest && o.el.closest(':disabled'))) continue;
+            var h = document.elementFromPoint(d.clientX, d.clientY);
+            if (!h || !(o.el.contains(h) || h.contains(o.el))) continue;   // algo se ha puesto encima
+            o.el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, clientX: d.clientX, clientY: d.clientY, screenX: d.screenX, screenY: d.screenY }));
+        }
+    }, { passive: false });
+    window.addEventListener('touchcancel', function (e) { for (var i = 0; i < e.changedTouches.length; i++) delete dedos[e.changedTouches[i].identifier]; });
+})();
+</script>
+<!-- ==== FIN SIN LUPA ==== -->
     <meta name="theme-color" content="#0f0c2d">
     <title>Angry Birds</title>
     <!-- GENERADO: no editar aquí. Fuentes en _fuentes/tirachinas (node construir.js) -->
