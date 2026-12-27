@@ -730,9 +730,9 @@ body {
         <p>Abe friega en el Kombinat 9 hasta que descubre qué va a llevar la próxima lata: umbos como él. Hay que salir de allí y sacar a todos los que se pueda.</p>
         <h3>CON EL DEDO (MÓVIL TUMBADO)</h3>
         <ul>
-            <li><b>Mano izquierda, la palanca.</b> Apoya el dedo donde quieras de esa mitad. Un poco, anda sin ruido y se para en los bordes. A fondo, corre. <b>Arriba</b>, trepa por el hueco del techo o sube en el montacargas. <b>Abajo</b>, se agacha, se descuelga por un hueco o baja. Agachado y a un lado, rueda por los conductos.</li>
+            <li><b>Mano izquierda, la palanca.</b> Apoya el dedo donde quieras de esa mitad. Un poco, anda sin ruido y se para en los bordes y delante de las minas. A fondo, corre. <b>Arriba</b>, trepa por el hueco del techo o sube en el montacargas. <b>Abajo</b>, se agacha, se descuelga por un hueco o baja. Agachado y a un lado, rueda por los conductos.</li>
             <li><b>SALTAR:</b> quieto salva dos huecos; corriendo, cuatro.</li>
-            <li><b>USAR:</b> palancas, sacos, minas (al lado y en verde), montacargas y bolos. Con algo en la mano, lo lanza: de pie, lejos; agachado, cerca.</li>
+            <li><b>USAR:</b> palancas, sacos, minas (párate al lado y pulsa en verde; pisarlas mata siempre), montacargas y bolos. Con algo en la mano, lo lanza: de pie, lejos; agachado, cerca.</li>
             <li><b>HABLAR:</b> hola, sígueme, espera y silbar. Mientras eliges, todo va más despacio.</li>
             <li><b>CANTAR (mantener):</b> abre los anillos de pájaros o te mete en la cabeza de un guardia.</li>
         </ul>
@@ -1338,11 +1338,11 @@ const EST = (() => {
 (function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.Motor = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
 'use strict';
 const W = 24, P = 4, MS = 50;
-/* reac: pasos desde que te ven hasta que disparan · vista: casillas que alcanzan · verde: pasos de cada 24 en que una mina se puede desactivar */
+/* reac: pasos desde que te ven hasta que disparan · vista: casillas que alcanzan · verde: pasos de cada 40 (2 s) en que una mina se puede desactivar */
 const DIF = {
-    facil: { reac: 16, vista: 8, verde: 15, candiles: true, borde: true },
-    normal: { reac: 10, vista: 14, verde: 11, candiles: true, borde: false },
-    dificil: { reac: 6, vista: 24, verde: 8, candiles: false, borde: false }
+    facil: { reac: 16, vista: 8, verde: 26, candiles: true, borde: true },
+    normal: { reac: 10, vista: 14, verde: 20, candiles: true, borde: false },
+    dificil: { reac: 6, vista: 24, verde: 14, candiles: false, borde: false }
 };
 const T = { anda: 6, corre: 3, gira: 2, salto: 12, saltoC: 12, sube: 18, baja: 14, agacha: 3, rueda: 4, levanta: 3, cae: 6, aterriza: 6, usa: 8, lanza: 10, habla: 10, frena: 4 };
 const FIJAS = { S: { t: 'salida' }, O: { t: 'portal' }, U: { t: 'umbo' }, m: { t: 'mina' }, R: { t: 'saco', k: 'piedra' }, Q: { t: 'saco', k: 'granada' }, K: { t: 'saco', k: 'cebo' }, C: { t: 'candil' }, X: { t: 'grieta' }, L: { t: 'luz' }, B: { t: 'bolo' }, I: { t: 'inhibidor' } };
@@ -1413,7 +1413,10 @@ const linea = (L, S, a, b, p) => { const d = Math.sign(b - a); for (let x = a + 
 const enSombra = (L, x, p) => !!L.sombra[p * W + x];
 const fase = (e, t) => (t + (e.f || 0)) % e.per < e.on;
 const quema = (S, e) => (e.c !== undefined && activo(S, e) ? false : e.per ? fase(e, S.t) : true);
-const verde = (S) => S.t % 24 < S.D.verde;
+const CICLO = 40, verde = (S) => S.t % CICLO < S.D.verde;
+/* Para desactivar cuenta el color que tenía AL PULSAR, con 100 ms de margen. Se
+   miraba cuando la mano llegaba, 0,2 s después: 5 de cada 11 toques en verde explotaban */
+const enVerde = (S) => verde(S) || (S.t + CICLO - 2) % CICLO < S.D.verde;
 const enTierra = (a) => a.a !== 'salto' && a.a !== 'saltoC' && a.a !== 'cae' && a.a !== 'asc';
 const inhibido = (L, S) => L.inhibidores.some(e => !(e.c !== undefined && activo(S, e)));
 function posDetector(e, t) { const n = e.r[1] - e.r[0], v = e.v || 8, k = Math.floor((t + (e.f || 0)) / v) % (2 * n); return { x: e.r[0] + (k < n ? k : 2 * n - k), q: ((t + (e.f || 0)) % v) / v, d: k < n ? 1 : -1 }; }
@@ -1542,7 +1545,7 @@ function mandaAbe(L, S, I) {
         if (e.t === 'palanca') tira(L, S, a, e);
         else if (e.t === 'saco') { S.v[e.id]++; a.cnt = a.inv === e.k ? Math.min(3, a.cnt + 1) : 1; a.inv = e.k; S.ev.push(['coge', a.x, a.p, e.k]); }
         else if (e.t === 'bolo') { a.mont = e.id + 1; S.ev.push(['monta', a.x, a.p]); }
-        else if (e.t === 'mina') { if (verde(S)) { S.v[e.id] = 1; S.ev.push(['desarma', e.x, e.p]); } else explota(L, S, e.x, e.p, 1); }
+        else if (e.t === 'mina') { if (a.verde) { S.v[e.id] = 1; S.ev.push(['desarma', e.x, e.p]); } else if (S.dif === 'facil') S.ev.push(['no', e.x, e.p]); else explota(L, S, e.x, e.p, 1); }
         else if (e.t === 'asc') subirAsc(L, S, e, a.p);
     } }
     if (a.a === 'lanza' && a.i === 5) { S.pro.push({ k: a.inv, x: a.x, p: a.p, x0: a.x, d: a.d, i: 0, n: 12, l: a.ag ? 3 : 6, e: 'vuela' }); if (--a.cnt <= 0) a.inv = null; S.ev.push(['lanza', a.x, a.p]); }
@@ -1573,7 +1576,7 @@ function mandaAbe(L, S, I) {
     if (buf && buf !== 'salta') {
         toma();
         if (buf !== 'usa') { a.voz = buf; pon(a, 'habla', T.habla); return; }
-        const e = usaEntidad(L, S, a); if (e) { pon(a, 'usa', T.usa); return; }
+        const e = usaEntidad(L, S, a); if (e) { a.verde = enVerde(S); pon(a, 'usa', T.usa); return; }
         if (M) { const b = L.ents[M - 1]; if (b.p === a.p) { S.v[M - 1] = a.x + 1; a.mont = 0; S.ev.push(['monta', a.x, a.p]); } return; }
         if (a.inv) { pon(a, 'lanza', T.lanza); return; }
     }
@@ -1586,6 +1589,8 @@ function mandaAbe(L, S, I) {
     }
     if (d) {
         if (d !== a.d) { a.d = d; pon(a, 'gira', T.gira); return; }
+        /* Andando se para delante de una mina, como en los bordes; corriendo, no */
+        if (!I.corre && L.minas.some(e => e.x === a.x + d && e.p === a.p && !S.v[e.id])) { pon(a, 'quieto', 0); return; }
         if (L2(a.x + d)) {
             const hay = F(a.x + d);
             if (hay || (I.corre && !S.D.borde && antes === 'corre')) { pon(a, I.corre ? 'corre' : 'anda', (I.corre ? T.corre : T.anda) - (M ? 1 : 0), a.x + d); if (I.corre && S.t % 2) ruido(L, S, a.x, a.p, 5); S.ev.push(['paso', a.x, a.p, I.corre]); return; }
@@ -1785,7 +1790,7 @@ function paso(L, S, I) {
     }
     return S;
 }
-return { W, P, MS, DIF, T, NADA, lee, nuevo, copia, paso, libre, suelo, linea, fase, quema, verde, activo, abierta, enSombra, visible, usaEntidad, posDetector, inhibido, ascEn, limite, llegaA, rumbo };
+return { W, P, MS, DIF, T, NADA, lee, nuevo, copia, paso, libre, suelo, linea, fase, quema, verde, activo, abierta, enSombra, visible, usaEntidad, posDetector, inhibido, ascEn, limite, llegaA, rumbo, CICLO };
 });
 
 ;
@@ -1836,7 +1841,7 @@ return [
   p: [['0-23', '@:0 1:2 U:5 a:8 P:12 2:15 O:17 S:23'], ['2-10', '3:5 b:7 U:10', '_:3 2:10']] },
 { id: '1-5', mudo: 1, n: 'La ronda', som: [[0, 0, 1], [0, 8, 9], [0, 14, 15]], t: { 1: 'En la SOMBRA y sin moverte, no te ven. Espera a que se dé la vuelta.' }, pi: 'Ve detrás del guardia y párate en la siguiente sombra antes de que llegue a la punta.', c: { g: ron(5, 18, 1) },
   p: [['0-23', '@:0 1:1 g:7 S:23'], ['9-21', 'O:11 U:17', '_:20']] },
-{ id: '1-6', hitos: ['en17,0', 'en14,1', 'salva1'], mudo: 1, n: 'Seguridad en el trabajo', desarma: 1, t: { 1: 'Minas. Por encima se salta. No las pises.', 2: 'Esta tapa el hueco. Ponte al lado y USA con la luz VERDE. En rojo, explota.' }, pi: 'La mina del final se desactiva desde la casilla de al lado, mirando hacia ella.',
+{ id: '1-6', hitos: ['en17,0', 'en14,1', 'salva1'], mudo: 1, n: 'Seguridad en el trabajo', desarma: 1, t: { 1: 'Minas: no las pises, ni en verde. Se SALTAN. Andando te paras antes de tocarlas; corriendo, no.', 2: 'Esta tapa el hueco. ANDA hasta pararte a su lado y pulsa USAR con la luz VERDE. Luego sube por el hueco.' }, pi: 'Anda despacio hacia la mina del final: te paras solo a su lado. USAR cuando el botón diga ¡AHORA!, y después trepa por el hueco.',
   p: [['0-19', '@:0 1:3 m:5 m:10-11 2:16 m:19'], ['10-23', 'U:11 m:13 O:15 S:23', '_:19']] },
 { id: '1-7', hitos: ['salva1', 'inv', 'ch1&en13,1'], mudo: 1, n: 'Ruidos en la tolva', t: { 1: 'Un saco de piedras. USA para coger; otra vez, para LANZAR. Los grumos van a mirar qué ha sonado.', 2: 'Lánzala por el hueco del fondo y baja mientras mira.' }, pi: 'Desde el borde del primer hueco, la piedra cae justo por el segundo.', c: { g: ron(15, 15, -1), a: pal(1), P: pue(1) },
   p: [['0-9 11-22', '@:0 O:2 U:8 a:11 g:15'], ['3-23', 'R:6 1:7 2:10 P:21 S:23', '_:4 _:12 _:19']] },
@@ -3201,7 +3206,7 @@ document.querySelectorAll('#voces .mando').forEach(b => Escena.simbolo(b.firstEl
 function botones() {
     const pos = S.pos >= 0 ? S.act[S.pos] : null, a = S.abe;
     if (pos) { icono('mSalta', pos.k === 'grumo' ? 'dispara' : 'salta', pos.k === 'grumo' ? 'DISPARA' : '—', ''); const e = pos.k === 'grumo' && Motor.usaEntidad(L, S, pos); icono('mUsa', 'usa', 'USAR', e ? 'util' : ''); icono('mHabla', 'habla', 'HABLAR', ''); icono('mCanta', 'explota', 'SOLTAR', 'util'); return; }
-    icono('mSalta', 'salta', 'SALTAR', ''); const e = Motor.usaEntidad(L, S, a); if (e) icono('mUsa', e.t === 'bolo' ? 'monta' : 'usa', { palanca: 'TIRAR', saco: 'COGER', mina: 'DESARMAR', asc: 'LLAMAR', bolo: 'MONTAR' }[e.t], 'util'); else if (a.mont) icono('mUsa', 'monta', 'BAJAR', ''); else if (a.inv) icono('mUsa', 'lanza', 'LANZAR ' + a.cnt, 'util'); else icono('mUsa', 'usa', 'USAR', '');
+    icono('mSalta', 'salta', 'SALTAR', ''); const e = Motor.usaEntidad(L, S, a); if (e && e.t === 'mina') { const v = Motor.verde(S); icono('mUsa', 'usa', v ? '¡AHORA!' : 'ROJO…', v ? 'util' : 'vetado'); } else if (e) icono('mUsa', e.t === 'bolo' ? 'monta' : 'usa', { palanca: 'TIRAR', saco: 'COGER', asc: 'LLAMAR', bolo: 'MONTAR' }[e.t], 'util'); else if (a.mont) icono('mUsa', 'monta', 'BAJAR', ''); else if (a.inv) icono('mUsa', 'lanza', 'LANZAR ' + a.cnt, 'util'); else icono('mUsa', 'usa', 'USAR', '');
     icono('mHabla', 'habla', 'HABLAR', S.act.some(u => u.k === 'umbo' && u.vivo && u.p === a.p && Math.abs(u.x - a.x) <= 10 && u.e !== 'huye') ? 'util' : ''); icono('mCanta', 'canta', a.luz ? '¡ANILLO!' : 'CANTAR', Motor.inhibido(L, S) ? 'vetado' : a.luz || L.portales.some(o => o.p === a.p && S.act.some(u => u.vivo && u.k === 'umbo' && Motor.llegaA(L, S, u, o))) ? 'util' : '');
 }
 function rotulo() { const l = L.N, t = L.umbos ? ' · <i>' + '●'.repeat(S.salvados) + '○'.repeat(S.act.filter(u => u.k === 'umbo' && u.vivo).length) + '✕'.repeat(S.act.filter(u => u.k === 'umbo' && !u.vivo && u.e !== 'salvado').length) + '</i>' : '', seg = l.limite ? Math.max(0, Math.ceil((Motor.limite(L, S) - S.t) / 20)) : -1, h = l.id + ' ' + l.n + t + (seg >= 0 ? '<br><span id="reloj">⏱ ' + seg + '</span>' : ''); if (puesto.rot !== h) { puesto.rot = h; $('rotulo').innerHTML = h; if (seg >= 0 && seg <= 10) Sonido.sonar('tic'); } }
