@@ -708,6 +708,8 @@ body {
         <div id="orbes"></div>
         <h3>CUIDADO CON</h3>
         <ul><li>Lo que tiene un <b>filo rojo</b> (sierras, zarzas, mazas, semillas): mata al tocarlo.</li><li>Lo que es solo negro no mata, pero empuja, aplasta o te deja atrás.</li><li>Las setas verdes abren las puertas con luces verdes.</li><li>Las losas y ladrillos con grietas claras se parten al tocarlos, pero frenan. El muro alto agrietado solo lo rompe una pelusa grande.</li><li>Un camino con un aspa roja no tiene salida: cambia a tiempo.</li><li>Si hay dos orbes, uno arriba y otro abajo, mira lo que viene detrás: solo uno te deja pasar.</li><li>Algunas puertas necesitan las dos setas, la de arriba y la de abajo.</li></ul>
+        <h3>PASADIZOS Y SACRIFICIO</h3>
+        <ul><li><b>Pasadizos:</b> árboles huecos, madrigueras, tuberías, remolinos… Acércate a la boca: te traga y sales por otro sitio. Si hay dos bocas, sigue la luz por dentro antes de elegir: la roja acaba en una sierra.</li><li><b>Mandar a una:</b> por la boca pequeña solo cabe una pelusa. Entra, pisa la seta que abre la compuerta y se queda allí para que pasen las demás. Si no mandas a ninguna, no pasa nadie. Al contar las que hay que salvar ya se tiene en cuenta.</li></ul>
         <h3>EN EQUIPO</h3>
         <ul><li><b>En esta pantalla</b>, de dos a cuatro: cada uno en su lado o su esquina, con el color de sus ojos.</li><li><b>Cada uno en su móvil</b>, de dos a cuatro: uno crea la partida y los demás se unen.</li><li>Siempre es en cooperativo: quien cae vuelve en la siguiente cortina, mientras quede alguien volando. Las estrellas de equipo van aparte de las tuyas.</li></ul>
         <p><b>Teclado:</b> espacio (blanca), Intro o W (naranja), Q (verde) y P (rosa). Escape, pausa.</p>
@@ -3193,7 +3195,7 @@ const suave = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 /* ---------- EL NIVEL ----------
    piezas: { x, y, a, f: 'bola'|'palo'|'caja', …medidas en su propio eje…, m: movimiento, mata, rompe, k: canal } */
 function prepara(N) {
-    const L = Object.assign({}, N), n = Math.ceil(N.fin / CEL) + 12; L.cel = Array.from({ length: n }, () => []); L.zonas = N.zonas || [];
+    const L = Object.assign({}, N), n = Math.ceil(N.fin / CEL) + 12; L.cel = Array.from({ length: n }, () => []); L.zonas = N.zonas || []; L.tubos = N.tubos || [];
     N.piezas.forEach((p, i) => { p.i = i; const r = alcance(p); for (let c = Math.max(0, Math.floor((p.x - r) / CEL)); c <= Math.min(n - 1, Math.floor((p.x + r) / CEL)); c++) L.cel[c].push(p); });
     L.V = N.V || 290; L.idx = (l) => { const v = []; let j = 0; for (let c = 0; c < n; c++) { while (j < l.length - 2 && l[j + 1][0] < c * CEL) j++; v.push(j); } return v; }; L.is = L.idx(N.suelo); L.it = L.idx(N.techo); return L;
 }
@@ -3214,7 +3216,7 @@ const enciende = (p, t) => { const u = t * DT / p.per + (p.fa || 0), f = u - Mat
 /* ---------- EL ESTADO ---------- */
 function pelusa(S, o, x, y, e) { const p = { id: S.nid++, o, x, y, vx: 0, vy: 0, e, ef: 0, et: 0, g: 1, a: 0, s: 0, va: 0 }; S.P.push(p); return p; }
 function nuevo(L, jug, cp) {
-    const S = { t: 0, cam: 0, v: 1, vt: 0, P: [], R: [], act: new Array(24).fill(-1), cog: new Uint8Array(L.poderes.length), roto: new Uint8Array(L.piezas.length), cp: -1, reg: null, nid: 1, jug, salv: new Array(jug).fill(0), caen: 0, cola: 0, vr: 1, fin: null, ev: [] };
+    const S = { t: 0, cam: 0, v: 1, vt: 0, P: [], R: [], act: new Array(24).fill(-1), cog: new Uint8Array(L.poderes.length), roto: new Uint8Array(L.piezas.length), tub: L.tubos.map(() => 0), cp: -1, reg: null, nid: 1, jug, salv: new Array(jug).fill(0), caen: 0, cola: 0, vr: 1, fin: null, ev: [] };
     for (const r of L.rocas || []) S.R.push({ x: r.x, y: r.y, r: r.r, vx: 0, vy: 0, a: 0, q: r.q, on: 0 });
     let cuantas = new Array(jug).fill(1), x0 = 170;
     if (cp) { /* cada reintento, las trampas en otro punto de su compás: con el mismo, había salidas malas siempre */ const vez = (cp.vez || 0) + 1; cp = Object.assign({}, cp, { vez }); S.cp = cp.i; S.reg = cp; S.t = cp.t + (vez - 1) * 23; cuantas = cp.n; x0 = L.cps[cp.i] + 14; S.cam = x0 - 200; for (let i = 0; i < S.cog.length; i++) if (L.poderes[i].x < x0) S.cog[i] = 1; S.R = S.R.filter(r => r.x > x0 - 100); S.salv = cp.salv.slice(); }
@@ -3222,7 +3224,7 @@ function nuevo(L, jug, cp) {
     cuantas.forEach((n, o) => { for (let i = 0; i < n; i++, k++) { const a = k * 2.4, d = k ? 9 + 7.5 * Math.sqrt(k) : 0; pelusa(S, o, x0 + Math.cos(a) * d, y + Math.sin(a) * d, NORMAL).vx = L.V; } });
     return S;
 }
-function copia(S) { return { t: S.t, cam: S.cam, v: S.v, vt: S.vt, P: S.P.map(p => Object.assign({}, p)), R: S.R.map(p => Object.assign({}, p)), act: S.act.slice(), cog: S.cog.slice(), roto: S.roto.slice(), cp: S.cp, reg: S.reg, nid: S.nid, jug: S.jug, salv: S.salv.slice(), caen: S.caen, cola: S.cola, vr: S.vr, fin: S.fin, ev: [] }; }
+function copia(S) { return { t: S.t, cam: S.cam, v: S.v, vt: S.vt, P: S.P.map(p => Object.assign({}, p)), R: S.R.map(p => Object.assign({}, p)), act: S.act.slice(), cog: S.cog.slice(), roto: S.roto.slice(), tub: S.tub.slice(), cp: S.cp, reg: S.reg, nid: S.nid, jug: S.jug, salv: S.salv.slice(), caen: S.caen, cola: S.cola, vr: S.vr, fin: S.fin, ev: [] }; }
 /* Altura de la línea del suelo o del techo en x */
 function altura(l, x) { let i = 0, j = l.length - 1; while (i < j - 1) { const m = (i + j) >> 1; if (l[m][0] <= x) i = m; else j = m; } const a = l[i], b = l[j]; return b[0] === a[0] ? a[1] : a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (x - a[0]) / (b[0] - a[0]))); }
 
@@ -3258,12 +3260,14 @@ function paso(L, S, pulsa) {
     if (S.cam >= L.fin - W * 0.7 && ++S.cola > 900) for (const p of S.P) { p.inv = 0; muere(S, p, 'atras'); }
     /* rocas */
     for (const q of S.R) {
-        if (!q.on) { if (S.P.some(p => p.x > q.q) || S.cam + W * 0.35 > q.q + 60) { q.on = 1; S.ev.push(['suelta', q.x, q.y]); } else continue; } if (q.x < S.cam - 200) continue;
+        if (!q.on) { if (S.P.some(p => p.x > q.q && !p.pre) || S.cam + W * 0.35 > q.q + 60) { q.on = 1; S.ev.push(['suelta', q.x, q.y]); } else continue; } if (q.x < S.cam - 200) continue;
         q.vy = Math.min(520, q.vy + G * DT); q.vx *= 0.995; q.x += q.vx * DT; q.y += q.vy * DT; q.a += q.vx * DT / q.r;
         contraTierra(L, q, q.r, (m, nx, ny) => { const g = aparta(q, q.r, m, nx, ny, 0, 0, 0.18); if (g < -90) S.ev.push(['golpe', q.x, q.y, -g]); });
         for (const p of L.cel[Math.max(0, Math.min(L.cel.length - 1, Math.floor(q.x / CEL)))]) { if (S.roto[p.i] || p.t || p.galleta) continue; sitio(p, S, t, O1); cerca(p, O1, q.x, q.y); if (C.d < q.r) { const nx = C.nx, ny = C.ny, m = q.r - C.d, v = velocidad(p, S, q.x, q.y); aparta(q, q.r, m, nx, ny, v[0], v[1], 0.1); } }
     }
     for (const p of S.P) {
+        if (p.tu || p.pre) { viaja(L, S, p, V); continue; }
+        aspira(L, S, p);
         const on = !!pulsa[p.o], r = RADIO[p.e], lig = LIGERA[p.e]; p.on = on; if (p.et > 0 && --p.et === 0) p.ef = 0;
         /* vuelo: el aleteo empuja hacia arriba y algo hacia delante; al soltar, planea y cae */
         const rel = (p.x - S.cam) / W; let tv = on ? V * 1.16 + 16 : p.s > 0 ? V * 0.4 : V * 0.93; if (rel > 0.42) tv -= (rel - 0.42) * V * 3.2; else if (on && rel < 0.27) tv += (0.27 - rel) * V * 2.2;
@@ -3274,11 +3278,29 @@ function paso(L, S, pulsa) {
         choca(L, S, p, r, t);
     }
     /* entre ellas: blandas, se empujan sin dañarse */
-    const P = S.P; for (let i = 0; i < P.length; i++) { const a = P[i]; if (a.f) continue; for (let j = i + 1; j < P.length; j++) { const b = P[j]; if (b.f || (L.sueltas && a.o !== b.o)) continue; const dx = b.x - a.x, dy = b.y - a.y, R = RADIO[a.e] + RADIO[b.e]; if (Math.abs(dx) > R || Math.abs(dy) > R) continue; const d = Math.hypot(dx, dy) || 0.01; if (d < R) { const ma = RADIO[a.e] ** 2, mb = RADIO[b.e] ** 2, k = (R - d) * 0.4 / (ma + mb), nx = dx / d, ny = dy / d; a.x -= nx * k * mb; a.y -= ny * k * mb; b.x += nx * k * ma; b.y += ny * k * ma; const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny; if (vn < 0) { const f = vn * 0.7 / (ma + mb); a.vx += nx * f * mb; a.vy += ny * f * mb; b.vx -= nx * f * ma; b.vy -= ny * f * ma; } } }
+    const P = S.P; for (let i = 0; i < P.length; i++) { const a = P[i]; if (a.f || a.tu || a.pre) continue; for (let j = i + 1; j < P.length; j++) { const b = P[j]; if (b.f || b.tu || b.pre || (L.sueltas && a.o !== b.o)) continue; const dx = b.x - a.x, dy = b.y - a.y, R = RADIO[a.e] + RADIO[b.e]; if (Math.abs(dx) > R || Math.abs(dy) > R) continue; const d = Math.hypot(dx, dy) || 0.01; if (d < R) { const ma = RADIO[a.e] ** 2, mb = RADIO[b.e] ** 2, k = (R - d) * 0.4 / (ma + mb), nx = dx / d, ny = dy / d; a.x -= nx * k * mb; a.y -= ny * k * mb; b.x += nx * k * ma; b.y += ny * k * ma; const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny; if (vn < 0) { const f = vn * 0.7 / (ma + mb); a.vx += nx * f * mb; a.vy += ny * f * mb; b.vx -= nx * f * ma; b.vy -= ny * f * ma; } } }
         for (const q of S.R) if (q.on) { const dx = q.x - a.x, dy = q.y - a.y, ra = RADIO[a.e], R = ra + q.r, d = Math.hypot(dx, dy) || 0.01; if (d < R) { const ma = ra * ra, mb = q.r * q.r * 1.6, nx = dx / d, ny = dy / d, k = (R - d) / (ma + mb); a.x -= nx * k * mb; a.y -= ny * k * mb; q.x += nx * k * ma; q.y += ny * k * ma; const vn = (q.vx - a.vx) * nx + (q.vy - a.vy) * ny; if (vn < 0) { const f = vn * 1.2 / (ma + mb); a.vx += nx * f * mb; a.vy += ny * f * mb; q.vx -= nx * f * ma; q.vy -= ny * f * ma; } } } }
-    for (const p of P) { if (p.f) continue; const r = RADIO[p.e]; recoge(L, S, p, r); if (p.x + r < S.cam) muere(S, p, 'atras'); else if (p.y < -80 || p.y > H + 80) muere(S, p, 'foso'); else if (p.x > L.fin) { p.f = 1; S.salv[p.o]++; S.ev.push(['salva', p.x, p.y, p.o]); } }
+    for (const p of P) { if (p.f) continue; if (p.pre) { if (p.x < S.cam + 6) { p.f = 1; S.ev.push(['adios', p.x, p.y, p.o]); } continue; } if (p.tu) continue; const r = RADIO[p.e]; recoge(L, S, p, r); if (p.x + r < S.cam) muere(S, p, 'atras'); else if (p.y < -80 || p.y > H + 80) muere(S, p, 'foso'); else if (p.x > L.fin) { p.f = 1; S.salv[p.o]++; S.ev.push(['salva', p.x, p.y, p.o]); } }
     control(L, S); if (P.some(p => p.f)) S.P = P.filter(p => !p.f);
+    /* si solo quedan las que se mandaron a abrir, no hay a quién esperar */
+    if (S.P.length && S.P.every(p => p.pre)) { for (const p of S.P) S.ev.push(['adios', p.x, p.y, p.o]); S.P = []; }
     if (!S.P.length) S.fin = S.salv.some(n => n) ? 'meta' : 'caida'; return S;
+}
+/* ---------- TUBERÍAS ----------
+   { x, y: boca · x2, y2: salida · uno: solo entra una y se cierra · k: canal que abre al
+   llegar (y allí se queda: es la que se sacrifica) }. Dentro no se vuela ni se choca */
+function aspira(L, S, p) {
+    for (let i = 0; i < L.tubos.length; i++) {
+        const t = L.tubos[i]; if (t.x > p.x + 130) continue; if (t.x < p.x - 40 || (t.uno && S.tub[i])) continue; const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy) || 1, r = RADIO[p.e];
+        if (d < 15 + r * 0.6) { S.tub[i]++; p.tu = i + 1; p.tt = 0; p.y0 = p.y; p.vx = p.vy = 0; p.pe = 0; S.ev.push(['aspira', t.x, t.y, i, p.o]); return; }
+        const al = t.al || 95; if (d < al && dx > -12) { const k = 1 - d / al; p.vx += dx / d * 1500 * k * DT; p.vy += dy / d * (900 + 2600 * k) * DT; }
+    }
+}
+const largo = (t, V) => Math.max(12, Math.round((t.x2 - t.x) / (V * 1.55) / DT));
+function viaja(L, S, p, V) {
+    if (p.pre) return; const i = p.tu - 1, t = L.tubos[i], n = largo(t, V), k = Math.min(1, ++p.tt / n); p.on = false; p.x = t.x + (t.x2 - t.x) * k; p.y = t.y + (t.y2 - t.y) * suave(k); if (k < 1) return;
+    p.tu = 0; p.tt = 0; if (t.k !== undefined) { p.pre = 1; if (S.act[t.k] < 0) { S.act[t.k] = S.t; S.ev.push(['boton', p.x, p.y, t.k]); } S.ev.push(['sacrificio', p.x, p.y, p.o]); return; }
+    p.vx = V * 1.35; p.vy = t.vy || 0; p.inv = Math.max(p.inv || 0, 8); S.ev.push(['escupe', p.x, p.y, i, p.o]);
 }
 function muere(S, p, de) { if (p.f || p.inv > 0 && de !== 'atras') return; p.f = 1; S.caen++; S.ev.push(['muere', p.x, p.y, de, p.o, p.e]); }
 function choca(L, S, p, r, t) {
@@ -3318,8 +3340,8 @@ function recoge(L, S, p, r) {
    Son el punto de control: limpian los efectos, reviven a quien haya caído del
    equipo y apuntan con cuántas se vuelve a salir si caen todas */
 function control(L, S) {
-    const i = S.cp + 1; if (i < L.cps.length) { const x = L.cps[i], a = S.P.find(p => !p.f && p.x > x); if (a) {
-        S.cp = i; S.ev.push(['cortina', x, a.y, i]); const n = S.salv.map((z, o) => S.P.filter(p => !p.f && p.o === o).length);
+    const i = S.cp + 1; if (i < L.cps.length) { const x = L.cps[i], a = S.P.find(p => !p.f && !p.pre && !p.tu && p.x > x); if (a) {
+        S.cp = i; S.ev.push(['cortina', x, a.y, i]); const n = S.salv.map((z, o) => S.P.filter(p => !p.f && !p.pre && p.o === o).length);
         for (let o = 0; o < S.jug; o++) if (!n[o] && S.jug > 1) { const q = pelusa(S, o, x + 6, a.y + (o - 1.5) * 9, NORMAL); q.vx = a.vx; q.inv = 60; n[o] = 1; S.ev.push(['revive', q.x, q.y, o]); }
         S.reg = { i, t: S.t, n, salv: S.salv.slice() }; if (S.vt) { S.vt = 0; S.v = 1; }
     } }
@@ -3385,8 +3407,14 @@ const T = {
     reves(B, d) { B.embudo(20, 88); B.o(130, M, 'i'); B.va(210); T.columnas(B, d * 0.6, 2); T.libre(B, d, 2); },
     turbo(B, d) { B.embudo(20, 88); B.o(130, M, 'r'); B.va(200); const g = hueco(d) + 40; let y = M; for (let i = 0; i < 3; i++) { y = B.lejos(y, 130, 230, 55); B.pared(120 + i * 290, 50, y, g); } B.va(940); },
     lenta(B, d) { B.embudo(20, 88); B.o(130, M, 'l'); B.va(200); T.sierras(B, d, 3); },
-    /* el botón está en el camino malo: hace falta que alguna se arriesgue */
-    sacrificio(B, d) { const k = B.canal(); B.o(90, M, 'm', 5); B.va(230); B.p({ x: 260, y: M, f: 'caja', w: 420, h: 30, dib: 'tronco' }); B.p({ x: 150, y: F - 4, f: 'caja', w: 60, h: 18, t: 'boton', k, dib: 'boton' }); B.sierra(330, F - 44, 46); B.sierra(420, F - 60, 40); B.p({ x: 400, y: (C + M) / 2 - 10, f: 'caja', w: 26, h: 130, k, dy: -128, dib: 'puerta' }); B.va(560); },
+    /* ---------- TUBERÍAS Y SACRIFICIO (27-12, pedido del usuario) ----------
+       árboles huecos: no hay más paso que la boca, y salen por otra altura */
+    tunel(B, d, n) { n = n || 2; const w = 96, p = mez(275, 300, d); let y = M; for (let i = 0; i < n; i++) { const x = 120 + i * p, a = B.lejos(y, 84, 276, mez(45, 62, d)); /* entre árbol y árbol hay medio segundo: más salto de altura no se alcanza */ y = B.lejos(a, 78, 282, 80); B.p({ x: x + w / 2, y: M, f: 'caja', w, h: 310, dib: 'macizo' }); B.tubo(x - 2, a, x + w + 4, y, { al: mez(105, 82, d) }); if (d > 0.45 && i < n - 1) B.sierra(x + w + 82, y > M ? 108 : 252, mez(20, 34, d)); } B.va(60 + n * p); },
+    /* dos bocas: las venas del tronco dicen por dónde sale cada una, y una da a una sierra */
+    bocas(B, d) { const w = 150, x = 130, cruza = B.r() < 0.5, buena = B.r() < 0.5 ? 102 : 258, mala = 360 - buena; B.p({ x: x + w / 2, y: M, f: 'caja', w, h: 310, dib: 'macizo' }); B.tubo(x - 2, cruza ? mala : buena, x + w + 4, buena, { al: 88 }); B.tubo(x - 2, cruza ? buena : mala, x + w + 4, mala, { al: 88, mala: 1 }); B.p({ x: x + w + 72, y: M, f: 'caja', w: 120, h: 26, dib: 'tronco' }); B.sierra(x + w + 82, mala + (mala > M ? 6 : -6), 52); B.va(470); },
+    /* hay que mandar a una: entra sola por el hueco pequeño, abre desde dentro y ahí se
+       queda. Sin ella no se abre la compuerta y no pasa nadie */
+    sacrificio(B, d) { const k = B.canal(), ar = B.r() < 0.5, y = ar ? 92 : 268; B.embudo(20, 84); B.o(120, M, 'm', 4); B.s(200, F); B.t(200, C); B.p({ x: 400, y: ar ? C + 34 : F - 34, f: 'caja', w: 120, h: 92, dib: 'macizo', celda: 1 }); B.tubo(339, y, 400, ar ? C + 40 : F - 40, { al: 120, uno: 1, k }); B.p({ x: mez(640, 600, d), y: M, f: 'caja', w: 30, h: 300, k, dy: ar ? 290 : -290, dib: 'puerta' }); if (d > 0.5) B.sierra(510, ar ? 250 : 110, mez(22, 36, d)); B.va(700); },
     oscuro(B, d, n) { const x0 = B.x; T.columnas(B, d * 0.75, n || 3); B.zAbs({ x: x0 - 60, y: 0, w: B.x - x0 + 60, h: 360, osc: 1 }); },
     /* ---------- LOS DE INGENIO (27-12) ----------
        El usuario: «más cosas de ingenio, circuitos de subir y bajar, caminos
@@ -3412,11 +3440,11 @@ const T = {
     corre(B, d) { const x0 = B.x; T.pasillo(B, d * 0.55, 7); B.zAbs({ x: x0, y: 0, w: B.x - x0 - 40, h: 360, v: mez(1.15, 1.28, d) }); }
 };
 function monta(id, receta, o) {
-    const r = dado(o.sem || 1), N = { id, V: o.V || 95, suelo: [[-400, F]], techo: [[-400, C]], piezas: [], zonas: [], poderes: [], rocas: [], cps: [], mundo: o.mundo || 0, tramos: [] };
+    const r = dado(o.sem || 1), N = { id, V: o.V || 95, suelo: [[-400, F]], techo: [[-400, C]], piezas: [], zonas: [], poderes: [], rocas: [], tubos: [], cps: [], mundo: o.mundo || 0, tramos: [] };
     const B = { x: 480, r, im: false, k0: r(), k: 0,
         punto(l, dx, y, lim) { let x = B.x + dx * E; const u = l[l.length - 1]; if (x <= u[0]) x = u[0] + 6; l.push([x, y]); }, s(dx, y) { B.punto(N.suelo, dx, y); }, t(dx, y) { B.punto(N.techo, dx, y); },
         va(n) { B.x += n * E; const p = (l, y) => { if (B.x > l[l.length - 1][0] + 6) l.push([B.x, y]); }; p(N.suelo, F); p(N.techo, C); },
-        p(p) { p.x = B.x + p.x * E; if (p.dib === 'tronco' || p.dib === 'muela' || (p.dib === 'galleta' && p.w > p.h)) p.w *= E; N.piezas.push(p); }, z(z) { z.x = B.x + z.x * E; z.w *= E; N.zonas.push(z); }, zAbs(z) { N.zonas.push(z); }, o(dx, y, q, n, malo) { N.poderes.push({ x: B.x + dx * E, y, q, n, malo }); }, roca(dx, y, rr, q) { N.rocas.push({ x: B.x + dx * E, y, r: rr, q: B.x + q * E }); }, canal() { return B.k++ % 24; },
+        p(p) { p.x = B.x + p.x * E; if (p.dib === 'tronco' || p.dib === 'muela' || p.dib === 'macizo' || (p.dib === 'galleta' && p.w > p.h)) p.w *= E; N.piezas.push(p); }, z(z) { z.x = B.x + z.x * E; z.w *= E; N.zonas.push(z); }, zAbs(z) { N.zonas.push(z); }, o(dx, y, q, n, malo) { N.poderes.push({ x: B.x + dx * E, y, q, n, malo }); }, tubo(dx, y, dx2, y2, o) { N.tubos.push(Object.assign({ x: B.x + dx * E, y, x2: B.x + dx2 * E, y2 }, o)); }, roca(dx, y, rr, q) { N.rocas.push({ x: B.x + dx * E, y, r: rr, q: B.x + q * E }); }, canal() { return B.k++ % 24; },
         /* una altura nueva, ni pegada a la anterior ni imposible de alcanzar */
         lejos(y, a, b, min) { let z = y; for (let i = 0; i < 12; i++) { z = a + r() * (b - a); if (Math.abs(z - y) >= Math.min(min, (b - a) * 0.6) && Math.abs(z - y) <= min * 2.2 + 20) break; } return z; },
         pared(x, w, y, g) { B.t(x - 10, C); B.t(x + 4, y - g / 2); B.t(x + w - 4, y - g / 2); B.t(x + w + 10, C); B.s(x - 10, F); B.s(x + 4, y + g / 2); B.s(x + w - 4, y + g / 2); B.s(x + w + 10, F); },
@@ -3434,7 +3462,7 @@ return { monta, T, CAMBIA, dado, F, C, M };
 
 ;
 /* Lo escribe medir.js: no se toca a mano */
-(function (raiz, f) { if (typeof module === 'object' && module.exports) module.exports = f(); else raiz.Metas = f(); })(typeof self !== 'undefined' ? self : this, function () { return {"1-1":{"meta":6},"1-2":{"meta":6},"1-3":{"meta":5},"1-4":{"meta":5},"1-5":{"meta":6},"1-6":{"meta":5},"1-7":{"meta":4},"1-8":{"meta":4},"1-9":{"meta":4},"1-10":{"meta":6},"1-11":{"meta":5},"1-12":{"meta":3},"1-13":{"meta":6},"1-14":{"meta":4},"1-15":{"meta":4},"1-16":{"meta":4},"1-17":{"meta":5},"1-18":{"meta":4},"1-19":{"meta":5},"1-20":{"meta":5},"2-1":{"meta":3},"2-2":{"meta":5},"2-3":{"meta":4},"2-4":{"meta":4},"2-5":{"meta":4},"2-6":{"meta":2},"2-7":{"meta":4},"2-8":{"meta":5},"2-9":{"meta":5},"2-10":{"meta":4},"2-11":{"meta":5},"2-12":{"meta":4},"2-13":{"meta":4},"2-14":{"meta":4},"2-15":{"meta":4},"2-16":{"meta":4},"2-17":{"meta":5},"2-18":{"meta":5},"2-19":{"meta":4},"2-20":{"meta":5},"3-1":{"meta":4},"3-2":{"meta":4},"3-3":{"meta":4},"3-4":{"meta":5},"3-5":{"meta":4},"3-6":{"meta":4},"3-7":{"meta":4},"3-8":{"meta":4},"3-9":{"meta":4},"3-10":{"meta":4},"3-11":{"meta":3},"3-12":{"meta":4},"3-13":{"meta":2},"3-14":{"meta":5},"3-15":{"meta":4},"3-16":{"meta":3},"3-17":{"meta":3},"3-18":{"meta":4},"3-19":{"meta":5},"3-20":{"meta":4},"4-1":{"meta":4},"4-2":{"meta":4},"4-3":{"meta":4},"4-4":{"meta":4},"4-5":{"meta":5},"4-6":{"meta":4},"4-7":{"meta":5},"4-8":{"meta":4},"4-9":{"meta":4},"4-10":{"meta":4},"4-11":{"meta":4},"4-12":{"meta":4},"4-13":{"meta":5},"4-14":{"meta":5},"4-15":{"meta":4},"4-16":{"meta":2},"4-17":{"meta":4},"4-18":{"meta":2},"4-19":{"meta":4},"4-20":{"meta":4},"5-1":{"meta":3},"5-2":{"meta":4},"5-3":{"meta":5},"5-4":{"meta":4},"5-5":{"meta":7},"5-6":{"meta":2},"5-7":{"meta":3},"5-8":{"meta":4},"5-9":{"meta":4},"5-10":{"meta":4},"5-11":{"meta":3},"5-12":{"meta":4},"5-13":{"meta":4},"5-14":{"meta":3},"5-15":{"meta":4},"5-16":{"meta":2},"5-17":{"meta":3},"5-18":{"meta":4},"5-19":{"meta":5},"5-20":{"meta":4},"salto":{"2027-01-05":3,"2026-12-31":2,"2027-01-16":1,"2027-01-17":1,"2027-01-18":1,"2027-01-19":2}}; });
+(function (raiz, f) { if (typeof module === 'object' && module.exports) module.exports = f(); else raiz.Metas = f(); })(typeof self !== 'undefined' ? self : this, function () { return {"1-1":{"meta":8},"1-2":{"meta":5},"1-3":{"meta":5},"1-4":{"meta":5},"1-5":{"meta":5},"1-6":{"meta":8},"1-7":{"meta":4},"1-8":{"meta":2},"1-9":{"meta":4},"1-10":{"meta":9},"1-11":{"meta":4},"1-12":{"meta":5},"1-13":{"meta":7},"1-14":{"meta":4},"1-15":{"meta":5},"1-16":{"meta":5},"1-17":{"meta":5},"1-18":{"meta":5},"1-19":{"meta":5},"1-20":{"meta":5},"2-1":{"meta":4},"2-2":{"meta":7},"2-3":{"meta":4},"2-4":{"meta":2},"2-5":{"meta":7},"2-6":{"meta":4},"2-7":{"meta":4},"2-8":{"meta":7},"2-9":{"meta":7},"2-10":{"meta":4},"2-11":{"meta":4},"2-12":{"meta":4},"2-13":{"meta":4},"2-14":{"meta":7},"2-15":{"meta":4},"2-16":{"meta":2},"2-17":{"meta":6},"2-18":{"meta":4},"2-19":{"meta":7},"2-20":{"meta":5},"3-1":{"meta":6},"3-2":{"meta":5},"3-3":{"meta":6},"3-4":{"meta":4},"3-5":{"meta":5},"3-6":{"meta":6},"3-7":{"meta":4},"3-8":{"meta":4},"3-9":{"meta":6},"3-10":{"meta":5},"3-11":{"meta":3},"3-12":{"meta":5},"3-13":{"meta":5},"3-14":{"meta":4},"3-15":{"meta":5},"3-16":{"meta":2},"3-17":{"meta":3},"3-18":{"meta":5},"3-19":{"meta":5},"3-20":{"meta":4},"4-1":{"meta":4},"4-2":{"meta":4},"4-3":{"meta":5},"4-4":{"meta":5},"4-5":{"meta":8},"4-6":{"meta":3},"4-7":{"meta":4},"4-8":{"meta":5},"4-9":{"meta":4},"4-10":{"meta":7},"4-11":{"meta":3},"4-12":{"meta":4},"4-13":{"meta":6},"4-14":{"meta":4},"4-15":{"meta":5},"4-16":{"meta":5},"4-17":{"meta":4},"4-18":{"meta":4},"4-19":{"meta":8},"4-20":{"meta":4},"5-1":{"meta":2},"5-2":{"meta":6},"5-3":{"meta":4},"5-4":{"meta":4},"5-5":{"meta":7},"5-6":{"meta":2},"5-7":{"meta":4},"5-8":{"meta":5},"5-9":{"meta":5},"5-10":{"meta":5},"5-11":{"meta":3},"5-12":{"meta":4},"5-13":{"meta":4},"5-14":{"meta":6},"5-15":{"meta":4},"5-16":{"meta":2},"5-17":{"meta":5},"5-18":{"meta":2},"5-19":{"meta":4},"5-20":{"meta":4},"salto":{"2027-01-14":1,"2027-01-02":2}}; });
 
 ;
 /* PELUSAS · LOS 100 NIVELES Y EL DEL DÍA. Cada nivel es su nombre y su receta de
@@ -3551,16 +3579,16 @@ const MUNDOS = [
 ['Donde acaba el bosque', 'clones:6 viento:2 rayos:3 | ranura pistones:3 | oscuro:3 pendulo:2 molinete:2 | clones:5 corre criba:3 sierras:2']] }];
 const NIVELES = []; MUNDOS.forEach((m, w) => m.l.forEach(([n, r], i) => { const k = i / 19, ola = i % 5 === 0 && i ? -0.07 : 0; NIVELES.push({ id: (w + 1) + '-' + (i + 1), i: NIVELES.length, mundo: w, n, r, d: Math.max(0, m.d[0] + (m.d[1] - m.d[0]) * k + ola), V: m.V[0] + (m.V[1] - m.V[0]) * k, sem: 1000 + w * 100 + i }); }));
 /* INGENIO EN TODOS: donde había paseo («libre») va un circuito de los de pensar, y
-   cada nivel lleva al menos dos. Los ocho salen ya en los ocho primeros niveles */
-const INGENIO = ['zigzag:4', 'garganta:5', 'bifurca:3', 'galletas:3', 'elige', 'compuertas:3', 'llaves', 'puente:9', 'derrumbe:5'];
-for (const N of NIVELES) { const r = T.dado(N.sem + 77), pon = []; let k = N.i % 9; const otro = () => { const x = INGENIO[k]; k = (k + (N.i < 9 ? 0 : 1 + Math.floor(r() * 3))) % 9; pon.push(x); return x; }; let q = N.r.split(' | ').map(z => z.split(' ').map(x => (/^libre/.test(x) ? otro() : x)).join(' ')); if (N.i < 9) q = q.map((z, i) => (i && pon.length && z.includes(pon[0]) ? z.replace(pon[0], INGENIO[(N.i * 4 + 2) % 9]) : z)); while (pon.length < 2) { const i = pon.length; q[i % q.length] = q[i % q.length].replace(/ |$/, (m) => ' ' + otro() + m); } N.r = q.join(' | '); }
+   cada nivel lleva al menos dos. Los doce salen ya en los doce primeros niveles */
+const INGENIO = ['zigzag:4', 'garganta:5', 'tunel:2', 'bifurca:3', 'galletas:3', 'sacrificio', 'elige', 'compuertas:3', 'bocas', 'llaves', 'puente:9', 'derrumbe:5'], NI = INGENIO.length;
+for (const N of NIVELES) { const r = T.dado(N.sem + 77), pon = []; let k = N.i % NI; const otro = () => { const x = INGENIO[k]; k = (k + (N.i < NI ? 0 : 1 + Math.floor(r() * 3))) % NI; pon.push(x); return x; }; let q = N.r.split(' | ').map(z => z.split(' ').map(x => (/^libre/.test(x) ? otro() : x)).join(' ')); if (N.i < NI) q = q.map((z, i) => (i && pon.length && z.includes(pon[0]) ? z.replace(pon[0], INGENIO[(N.i * 5 + 2) % NI]) : z)); while (pon.length < 2) { const i = pon.length; q[i % q.length] = q[i % q.length].replace(/ |$/, (m) => ' ' + otro() + m); } N.r = q.join(' | '); }
 /* Sin clones no hay a quién salvar: los que no traen, los llevan al empezar la segunda parte */
 for (const N of NIVELES) if (!/clones|dos\b|sacrificio/.test(N.r)) N.r = N.r.replace(' | ', ' | clones:3 ');
 /* Los de dos partes acaban con un examen: lo principal de cada una, otra vez y algo más difícil */
 for (const N of NIVELES) { const q = N.r.split(' | '); if (q.length === 2) { const u = q.map(z => z.split(' ').filter(x => !/^(libre|clones)/.test(x)).pop()).filter(Boolean); N.r += ' | ' + (u[0].replace(/\W.*/, '') === (u[1] || '').replace(/\W.*/, '') ? u.slice(1) : u.reverse()).concat('libre:2').map(x => (x[0] === 'l' && x.startsWith('libre') ? x : x.replace(/\+?$/, '+'))).join(' '); } }
 /* Y un repaso con trampas de niveles anteriores, siempre distintas: al ir el doble de
    rápido, lo de antes se quedaba en veinte segundos */
-const vistas = ['pinchos:3', 'columnas:3', 'sierra:2'], CLASE = (x) => x.replace(/\W.*/, ''); for (const N of NIVELES) { const r = T.dado(N.sem + 9), suyas = N.r.split(' ').filter(x => /^[a-z]/.test(x) && !/^(libre|clones|criba|dos$)/.test(x) && !INGENIO.includes(x.replace(/[+-]+$/, ''))), l = vistas.filter(v => !suyas.some(x => CLASE(x) === CLASE(v))), p = []; const saca = () => { const b = l.length ? l : vistas.slice(); p.push(b.splice(Math.floor(r() * b.length), 1)[0]); }; saca(); saca(); p.push(INGENIO[(N.i * 5 + 3) % 9]); N.r += ' | ' + p.slice(0, 2).join(' ') + ' | ' + p[2] + ' ' + INGENIO[(N.i * 7 + 5) % 9] + ' | clones:4 ' + ['columnas:3', 'pinchos:3', 'zigzag:3', 'sierra:2', 'derrumbe:5'][N.i % 5] + ' libre:2'; /* las últimas crías, para que la segunda estrella siga siendo posible tras una mala racha */ for (const x of suyas) { const q = x.replace(/[+-]+$/, ''); if (!vistas.some(v => CLASE(v) === CLASE(q))) vistas.push(q); } }
+const vistas = ['pinchos:3', 'columnas:3', 'sierra:2'], CLASE = (x) => x.replace(/\W.*/, ''); for (const N of NIVELES) { const r = T.dado(N.sem + 9), suyas = N.r.split(' ').filter(x => /^[a-z]/.test(x) && !/^(libre|clones|criba|dos$)/.test(x) && !INGENIO.includes(x.replace(/[+-]+$/, ''))), l = vistas.filter(v => !suyas.some(x => CLASE(x) === CLASE(v))), p = []; const saca = () => { const b = l.length ? l : vistas.slice(); p.push(b.splice(Math.floor(r() * b.length), 1)[0]); }; saca(); saca(); p.push(INGENIO[(N.i * 5 + 8) % NI]); N.r += ' | ' + p.slice(0, 2).join(' ') + ' | ' + p[2] + ' ' + INGENIO[(N.i * 7 + 5) % NI] + ' | clones:4 ' + ['columnas:3', 'pinchos:3', 'zigzag:3', 'sierra:2', 'derrumbe:5'][N.i % 5] + ' libre:2'; /* las últimas crías, para que la segunda estrella siga siendo posible tras una mala racha */ for (const x of suyas) { const q = x.replace(/[+-]+$/, ''); if (!vistas.some(v => CLASE(v) === CLASE(q))) vistas.push(q); } }
 for (const N of NIVELES) Object.assign(N, METAS[N.id] || {});
 const monta = (N) => T.monta(N.id, N.r, N);
 /* ---------- EL NIVEL DEL DÍA ----------
@@ -3827,10 +3855,42 @@ const Escena = (() => {
         else if (d === 'galleta') { /* tierra seca con grietas y luz por detrás: se ve que cede */ const w = p.w, h = p.h, r = dado(p.i + 11); g.beginPath(); g.moveTo(-w / 2, -h / 2 + 2); g.lineTo(-w / 2 + 3, -h / 2); g.lineTo(w / 2 - 2, -h / 2); g.lineTo(w / 2, -h / 2 + 3); g.lineTo(w / 2, h / 2 - 2); g.lineTo(w / 2 - 3, h / 2); g.lineTo(-w / 2 + 2, h / 2); g.lineTo(-w / 2, h / 2 - 3); g.closePath(); g.fill(); g.strokeStyle = alfa(luz, 0.75); g.lineWidth = 1.5; g.beginPath(); const lar = w > h, m = lar ? 3 : 2; for (let i = 1; i <= m; i++) { const q = i / (m + 1) - 0.5; if (lar) { g.moveTo(q * w + (r() - 0.5) * 8, -h / 2); g.lineTo(q * w, 0); g.lineTo(q * w + (r() - 0.5) * 14, h / 2); } else { g.moveTo(-w / 2, q * h + (r() - 0.5) * 8); g.lineTo(0, q * h + (r() - 0.5) * 6); g.lineTo(w / 2, q * h + (r() - 0.5) * 12); } } g.stroke(); }
         else if (d === 'tapon') { const w = p.w, h = p.h; g.fillRect(-w / 2, -h / 2, w, h); g.lineWidth = 7; g.beginPath(); g.moveTo(-w / 2 + 2, -h / 2 + 8); g.quadraticCurveTo(w, 0, -w / 2, h / 2 - 8); g.stroke(); g.strokeStyle = alfa(FIERO, 0.85); g.lineWidth = 4; g.beginPath(); g.moveTo(-w / 2 - 1, -h * 0.13); g.lineTo(w / 2 + 1, h * 0.13); g.moveTo(-w / 2 - 1, h * 0.13); g.lineTo(w / 2 + 1, -h * 0.13); g.stroke(); }
         else if (d === 'compuerta') { const w = p.w, h = p.h, y0 = -p.s * h / 2; g.fillRect(-w / 2, -h / 2, w, h); g.fillRect(-w / 2 - 6, y0 - (p.s > 0 ? 0 : 13), w + 12, 13); g.strokeStyle = alfa(luz, 0.5); g.lineWidth = 1.4; g.strokeRect(-w / 2 - 5.5, y0 - (p.s > 0 ? -0.5 : 12.5), w + 11, 12); g.fillStyle = alfa(luz, 0.4); for (let i = 1; i < 6; i++) bola(g, 0, y0 + p.s * (24 + i * 26), 2.4); }
+        else if (d === 'macizo') macizo(g, p, t);
         else if (d === 'mina') { luces(g, () => halo(g, 0, 0, 30, FIERO, 0.35 + 0.35 * Math.max(0, S(t * 6 + p.i)))); g.beginPath(); for (let i = 0; i < 16; i++) { const b = i / 16 * TAU + t * 0.4, q = i % 2 ? 9 : 15; g.lineTo(C(b) * q, S(b) * q); } g.fill(); g.fillStyle = S(t * 6 + p.i) > 0 ? '#ff6a4a' : '#5a1a10'; bola(g, 0, 0, 3.4); }
         else if (d === 'fragil') { const w = p.w, h = p.h; g.fillRect(-w / 2, -h / 2, w, h); g.strokeStyle = alfa(luz, 0.6); g.lineWidth = 1.4; const r = dado(p.i + 3); for (let i = 0; i < 9; i++) { const q = -h / 2 + 20 + i * h / 9; g.beginPath(); g.moveTo(-w / 2, q); g.lineTo((r() - 0.5) * 12, q + 6 + r() * 8); g.lineTo(w / 2, q + (r() - 0.5) * 18); g.stroke(); } }
         else if (d === 'tronco') { const w = p.w, h = p.h; g.beginPath(); g.ellipse(-w / 2, 0, 12, h / 2, 0, 0, TAU); g.ellipse(w / 2, 0, 12, h / 2, 0, 0, TAU); g.fill(); g.fillRect(-w / 2, -h / 2, w, h); g.strokeStyle = alfa(luz, 0.25); g.lineWidth = 1; g.beginPath(); g.moveTo(-w / 2, -h / 2 + 1); g.lineTo(w / 2, -h / 2 + 1); g.stroke(); g.lineWidth = 1.4; g.strokeStyle = n; const r = dado(p.i); for (let i = 0; i < w / 9; i++) { const q = -w / 2 + i * 9 + r() * 5, s = r() < 0.5 ? 1 : -1; g.beginPath(); g.moveTo(q, s * h / 2); g.lineTo(q + r() * 6 - 3, s * (h / 2 + 4 + r() * 7)); g.stroke(); } }
         g.restore();
+    }
+    /* ---------- LAS TUBERÍAS, UNA DE CADA MUNDO ----------
+       alba: árbol hueco · ciénaga: madriguera de barro · noche: el hueco del búho ·
+       fábrica: tubería de hierro · tormenta: remolino en la roca */
+    const VENA = { alba: '#ffd86a', cienaga: '#b8f06a', noche: '#8ac8ff', fabrica: '#ffa04a', tormenta: '#c8b0ff' };
+    function macizo(g, p, t) {
+        const w = p.w, h = p.h, r = dado(p.i + 21), z = w / 2, a = p.celda ? h / 2 : 170; g.fillRect(-z, -h / 2, w, h); g.strokeStyle = alfa(luz, 0.2); g.lineWidth = 1.4;
+        if (p.celda) { const s = p.y > 180 ? 1 : -1; g.fillStyle = alfa(VENA[mundo], 0.28); g.beginPath(); g.ellipse(0, -s * 2, z * 0.62, h * 0.34, 0, 0, TAU); g.fill(); g.strokeStyle = n; g.lineWidth = 4; for (const q of [-0.3, 0, 0.3]) { g.beginPath(); g.moveTo(q * w, -h * 0.4); g.lineTo(q * w, h * 0.4); g.stroke(); } g.strokeStyle = alfa(luz, 0.4); g.lineWidth = 1.3; g.strokeRect(-z + 0.5, -h / 2 + 0.5, w - 1, h - 1); return; }
+        if (mundo === 'fabrica') { for (let y = -a + 30; y < a; y += 44) { g.beginPath(); g.moveTo(-z, y); g.lineTo(z, y); g.stroke(); g.fillStyle = alfa(luz, 0.3); for (let x = -z + 8; x < z; x += 18) bola(g, x, y - 6, 1.7); } }
+        else if (mundo === 'tormenta') { g.fillStyle = n; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * z, -a); for (let y = -a; y <= a; y += 26) g.lineTo(s * (z + 3 + r() * 9), y + r() * 12); g.lineTo(s * z, a); g.fill(); } g.beginPath(); for (let i = 0; i < 4; i++) { let x = -z + r() * w, y = -a + r() * a; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 30; y += 14 + r() * 18; g.lineTo(x, y); } } g.stroke(); }
+        else { /* tronco: raíces abajo, ramas arriba y corteza */ g.fillStyle = n; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * z * 0.8, a - 66); g.quadraticCurveTo(s * z, a - 24, s * (z + 24), a - 12); g.lineTo(s * z * 0.6, a); g.fill(); g.beginPath(); g.moveTo(s * z * 0.8, -a + 62); g.quadraticCurveTo(s * z, -a + 26, s * (z + 20), -a + 12); g.lineTo(s * z * 0.6, -a); g.fill(); } g.beginPath(); for (let i = 0; i < 9; i++) { const x = -z + 6 + r() * (w - 12), y = -a + r() * a * 1.6; g.moveTo(x, y); g.quadraticCurveTo(x + (r() - 0.5) * 12, y + 22, x + (r() - 0.5) * 6, y + 40 + r() * 30); } g.stroke(); g.fillStyle = n; for (let i = 0; i < 16; i++) bola(g, (r() < 0.5 ? -1 : 1) * z, -a + r() * a * 2, 2 + r() * 4, 4 + r() * 6); }
+        if (mundo === 'cienaga') { g.fillStyle = n; for (let i = 0; i < 4; i++) { const s = i % 2 ? 1 : -1, y = -100 + i * 62 + r() * 20; g.beginPath(); g.ellipse(s * z, y, 15, 8, 0, Math.PI, 0); g.fill(); } }
+    }
+    /* la boca que aspira (s = -1) o la salida (s = 1) */
+    function boca(g, x, y, s, t, o) {
+        const c = o.mala ? FIERO : VENA[mundo], R = o.uno ? 17 : 25; g.save(); g.translate(x, y);
+        if (mundo === 'fabrica') { g.fillStyle = n; g.fillRect(s < 0 ? -20 : 0, -R + 3, 20, R * 2 - 6); g.fillRect(s < 0 ? -24 : 16, -R - 3, 9, R * 2 + 6); g.fillStyle = alfa(luz, 0.45); for (const q of [-1, 1]) bola(g, s < 0 ? -19.5 : 20.5, q * (R - 2), 1.8); g.translate(s * 20, 0); }
+        else if (mundo === 'tormenta') { g.fillStyle = n; bola(g, 0, 0, R * 0.8, R * 1.15); g.strokeStyle = alfa(c, 0.8); g.lineWidth = 2; for (let i = 0; i < 3; i++) { const a = -s * t * 5 + i * TAU / 3; g.beginPath(); for (let k = 0; k <= 14; k++) { const q = k / 14; g.lineTo(C(a + q * 3.4) * R * 0.75 * q, S(a + q * 3.4) * R * 1.1 * q); } g.stroke(); } }
+        else { g.fillStyle = n; bola(g, 0, 0, R * 0.85, R * 1.25); if (mundo === 'cienaga') { for (let i = 0; i < 4; i++) { const q = (t * 0.7 + i * 0.27) % 1; g.fillStyle = alfa(c, 0.8 * (1 - q)); bola(g, -8 + i * 6, R + 2 + q * 16, 2.6 - q); } } }
+        luces(g, () => halo(g, 0, 0, R * 2, c, 0.75 + 0.2 * S(t * 5))); g.fillStyle = '#05030a'; bola(g, 0, 0, R * 0.52, R * 0.86); g.strokeStyle = c; g.lineWidth = 2.4; g.beginPath(); g.ellipse(0, 0, R * 0.56, R * 0.92, 0, 0, TAU); g.stroke();
+        if (mundo === 'noche' && s < 0 && !o.uno) { const gui = (t * 0.6 + x * 0.01) % 4 < 0.14 ? 0.1 : 1; for (const q of [-1, 1]) { g.fillStyle = '#ffe27a'; bola(g, 10 + q * 11, -R - 20, 7.5, 7.5 * gui); g.fillStyle = '#0a0a14'; if (gui === 1) bola(g, 10 + q * 11 - 2, -R - 20, 3.4); } g.fillStyle = n; g.beginPath(); g.moveTo(6, -R - 13); g.lineTo(14, -R - 13); g.lineTo(9, -R - 5); g.fill(); }
+        /* aire que entra o que sale */
+        if (!o.cerrada) { g.strokeStyle = alfa(c, 0.8); g.lineWidth = 1.7; for (let i = 0; i < 7; i++) { const k = (t * 1.5 + i * 0.143) % 1, q = s < 0 ? 1 - k : k, a = (i - 3) * 0.32, d = 16 + q * 56; g.globalAlpha = 0.75 * S(k * Math.PI); g.beginPath(); g.moveTo(s * C(a) * d, S(a) * d); g.lineTo(s * C(a) * (d + 13), S(a) * (d + 13)); g.stroke(); } g.globalAlpha = 1; } else { g.fillStyle = n; bola(g, 0, 0, R * 0.62, R); g.strokeStyle = alfa(c, 0.8); g.lineWidth = 2; g.beginPath(); g.moveTo(-6, -8); g.lineTo(6, 8); g.moveTo(6, -8); g.lineTo(-6, 8); g.stroke(); }
+        if (o.uno && !o.cerrada) { /* «cabe una»: el dibujo de una pelusa sola */ g.fillStyle = alfa(luz, 0.9); bola(g, -34, -R - 9, 9.5); pelusa(g, -34, -R - 9, 5.6, { t, on: true }); }
+        g.restore();
+    }
+    function vena(g, a, b, c, d, col, f, t) { g.strokeStyle = alfa(col, f); g.lineWidth = 15; g.lineCap = 'round'; g.beginPath(); g.moveTo(a, b); g.bezierCurveTo((a + c) / 2, b, (a + c) / 2, d, c, d); g.stroke(); g.strokeStyle = alfa(col, f * 2); g.lineWidth = 2; g.setLineDash([5, 11]); g.lineDashOffset = -t * 60; g.stroke(); g.setLineDash([]); g.lineDashOffset = 0; }
+    function tuberias(g, L, S0, t, cam) {
+        L.tubos.forEach((q, i) => { const x = q.x - cam, x2 = q.x2 - cam; if (x2 < -80 || x > 830) return; vena(g, x, q.y, x2, q.y2, q.mala ? FIERO : VENA[mundo], 0.3, t); boca(g, x, q.y, -1, t, { mala: q.mala, uno: q.uno, cerrada: q.uno && S0.tub[i] > 0 }); if (q.k === undefined) boca(g, x2, q.y2, 1, t, { mala: q.mala }); else { const on = S0.act[q.k] >= 0, s = q.y2 > 180 ? 1 : -1; g.fillStyle = on ? '#3a6a4a' : '#7affb0'; g.beginPath(); g.ellipse(x2, q.y2 + s * 15, 17, on ? 3 : 8, 0, s > 0 ? Math.PI : 0, s > 0 ? 0 : Math.PI); g.fill(); if (!on) luces(g, () => halo(g, x2, q.y2 + s * 10, 34, '#5affa0', 0.6 + 0.25 * S(t * 5))); } });
+        /* las que van por dentro: se les ven los ojos */
+        for (const p of S0.P) if (p.tu) { const x = p.x - cam + (p.dx || 0), y = p.y + (p.dy || 0); luces(g, () => halo(g, x, y, 26, VENA[mundo], 0.8)); pelusa(g, x, y, Motor.RADIO[p.e] * 0.72, { t, on: true, id: p.id, vy: 0, col: S0.jug > 1 ? JUG[p.o] : '#ffffff', miedo: 1 }); }
     }
     function icono(g, q, x, y, t, col) {
         g.fillStyle = g.strokeStyle = col; g.lineWidth = 2; g.lineCap = g.lineJoin = 'round';
@@ -3848,6 +3908,8 @@ const Escena = (() => {
         else if (q === 'cortina') { for (let i = 0; i < 20; i++) chispa(x, az(50, 310), { col: '#ffffff', tipo: 'luz', vx: az(10, 110), vy: az(-20, 20), r: az(3, 8), d: az(0.5, 1.1), g: -20 }); }
         else if (q === 'salva' || q === 'revive') { for (let i = 0; i < 8; i++) chispa(x, y, { col: q === 'salva' ? '#fff2b0' : '#ffffff', tipo: 'luz', r: az(3, 7), d: 0.7, g: -30 }); }
         else if (q === 'mina') { tiembla = 1; chispa(x, y, { vx: 0, vy: 0, tipo: 'halo', r: 150, d: 0.45, col: '#ffb060' }); for (let i = 0; i < 16; i++) chispa(x, y, { vx: az(-240, 240), vy: az(-240, 200), r: az(2, 5), g: 260 }); }
+        else if (q === 'aspira' || q === 'escupe') { const s = q === 'aspira' ? -1 : 1; for (let i = 0; i < 7; i++) chispa(x, y, { col: VENA[mundo], tipo: 'luz', vx: s * az(20, 190), vy: az(-60, 60), r: az(3, 6), d: 0.45, g: 0 }); }
+        else if (q === 'sacrificio' || q === 'adios') { for (let i = 0; i < 14; i++) chispa(x, y, { col: '#ffffff', tipo: 'luz', vx: az(-50, 50), vy: az(-120, -20), r: az(3, 7), d: az(0.6, 1.2), g: -40 }); }
         else if (q === 'parte') { const w = d || 20, h = o || 40; for (let i = 0; i < 9; i++) chispa(x + az(-w / 2, w / 2), y + az(-h / 2, h / 2), { vx: az(-20, 170), vy: az(-90, 70), r: az(2.5, 6), tipo: 'trozo', g: 520, d: 0.8 }); } else if (q === 'rompe') { tiembla = 0.5; for (let i = 0; i < 20; i++) chispa(x + az(-12, 12), az(50, 310), { vx: az(20, 190), vy: az(-80, 60), r: az(3, 8), tipo: 'trozo', g: 420, d: 1.1 }); } else if (q === 'golpe') tiembla = Math.max(tiembla, Math.min(0.5, d / 500));
     }
     function pinta(g, L, S0, t, dt, V) {
@@ -3862,12 +3924,12 @@ const Escena = (() => {
         /* orbes */
         L.poderes.forEach((p, i) => { const q = p.x - cam; if (S0.cog[i] || q < -40 || q > 760) return; const y = p.y + S(t * 2.2 + i) * 3, c = ORBE[p.q]; luces(g, () => halo(g, q, y, 40, c, 0.65 + 0.2 * S(t * 4 + i))); g.fillStyle = n; bola(g, q, y, 14); g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.arc(q, y, 14, 0, TAU); g.stroke(); for (let k = 0; k < 3; k++) { const a = t * 1.6 + k * TAU / 3; g.fillStyle = c; bola(g, q + C(a) * 19, y + S(a) * 19, 1.7); } icono(g, p.q, q, y, 15, c); });
         /* trampas: primero cuerdas y lo de detrás */
-        const c0 = Math.max(0, Math.floor((cam - 200) / 120)), c1 = Math.min(L.cel.length - 1, Math.floor((cam + 900) / 120)), vis = new Set(); for (let c = c0; c <= c1; c++) for (const p of L.cel[c]) vis.add(p); for (const p of vis) pieza(g, L, S0, p, t, cam);
+        const c0 = Math.max(0, Math.floor((cam - 200) / 120)), c1 = Math.min(L.cel.length - 1, Math.floor((cam + 900) / 120)), vis = new Set(); for (let c = c0; c <= c1; c++) for (const p of L.cel[c]) vis.add(p); for (const p of vis) pieza(g, L, S0, p, t, cam); tuberias(g, L, S0, t, cam);
         for (const q of S0.R) { const x = q.x - cam; if (x < -60 || x > 780) continue; g.save(); g.translate(x, q.y); g.rotate(q.a); g.fillStyle = n; const r = dado(Math.round(q.r * 10)); g.beginPath(); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, k = q.r * (0.92 + r() * 0.14); g.lineTo(C(a) * k, S(a) * k); } g.closePath(); g.fill(); g.strokeStyle = alfa(luz, 0.3); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-q.r * 0.4, -q.r * 0.3); g.lineTo(0, 0); g.lineTo(q.r * 0.3, -q.r * 0.5); g.stroke(); g.restore(); }
         for (const m of motas) { m.x -= m.v * dt * 0.6 + (S0.vr || 1) * 26 * dt * m.z; m.y += S(t * 0.8 + m.f) * 9 * dt; if (m.x < -5) { m.x = 725; m.y = Math.random() * 360; } } luces(g, () => { for (const m of motas) halo(g, m.x, m.y, m.r * 3.4, luz, 0.35 + 0.35 * S(t * 2 + m.f)); });
         Fondo.suelo(g, L, cam);
         /* las pelusas. Varias personas: cada una con los ojos de su color */
-        const varias = S0.jug > 1; for (const p of S0.P) { const x = p.x - cam, r = Motor.RADIO[p.e], col = varias ? JUG[p.o] : '#ffffff'; if (varias) luces(g, () => halo(g, x, p.y, r * 2.2, JUG[p.o], 0.4)); if (p.inv && Math.floor(t * 12) % 2) g.globalAlpha = 0.45; pelusa(g, x, p.y, r, { t, on: p.on, a: p.a, vy: p.vy, id: p.id, col, ef: p.ef, gr: p.g, miedo: x < 60 }); g.globalAlpha = 1; if (x < 26) luces(g, () => halo(g, 4, p.y, 50, FIERO, 0.5 + 0.4 * S(t * 14))); }
+        const varias = S0.jug > 1; for (const p of S0.P) { if (p.tu) continue; const x = p.x - cam, r = Motor.RADIO[p.e], col = varias ? JUG[p.o] : '#ffffff'; if (varias) luces(g, () => halo(g, x, p.y, r * 2.2, JUG[p.o], 0.4)); if (p.inv && Math.floor(t * 12) % 2) g.globalAlpha = 0.45; pelusa(g, x, p.y, r, { t, on: p.on, a: p.a, vy: p.vy, id: p.id, col, ef: p.ef, gr: p.g, miedo: x < 60 || p.pre }); g.globalAlpha = 1; if (x < 26 && !p.pre) luces(g, () => halo(g, 4, p.y, 50, FIERO, 0.5 + 0.4 * S(t * 14))); }
         /* a oscuras: solo se ve lo que hay cerca de ellas */
         for (const z of L.zonas) if (z.osc) { const a = Math.min(1, Math.max(0, (cam + 260 - z.x) / 200)) * Math.min(1, Math.max(0, (z.x + z.w - cam - 160) / 200)); if (a > 0) oscurece(g, S0, cam, a * 0.95); }
         for (const q of par) { q.t += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += q.g * dt; const k = 1 - q.t / q.d, x = q.x - cam; if (k <= 0) continue; if (q.tipo === 'halo') luces(g, () => halo(g, x, q.y, q.r * (1.2 - k * 0.6), q.col, k)); else if (q.tipo === 'luz') luces(g, () => halo(g, x, q.y, q.r * k + 1, q.col, k)); else { g.fillStyle = q.col; if (q.tipo === 'trozo') g.fillRect(x - q.r / 2, q.y - q.r / 2, q.r, q.r * 0.8); else bola(g, x, q.y, q.r * k); } } par = par.filter(q => q.t < q.d);
@@ -4142,6 +4204,10 @@ const Sonido = (() => {
         suelta(S, t) { for (let i = 0; i < 4; i++) soplo(S, t + i * 0.04, { tipo: 'lowpass', f: az(500, 1100), d: 0.06, v: 0.12 }); },
         mina(S, t) { soplo(S, t, { tipo: 'lowpass', f: 2200, f2: 70, d: 0.8, v: 0.8, eco: 0.5 }); nota(S, t, { f: 110, f2: 30, d: 0.6, v: 0.7 }); soplo(S, t + 0.04, { f: 600, f2: 180, q: 0.6, d: 0.4, v: 0.3 }); },
         rompe(S, t) { for (let i = 0; i < 9; i++) soplo(S, t + i * 0.025, { tipo: 'lowpass', f: az(500, 2200), f2: 200, d: 0.12, v: 0.24 }); nota(S, t, { f: 120, f2: 50, d: 0.2, v: 0.3 }); },
+        aspira(S, t) { soplo(S, t, { f: 420, f2: 1900, q: 1.2, d: 0.24, v: 0.17, a: 0.05 }); nota(S, t + 0.05, { f: 260, f2: 620, d: 0.18, v: 0.07 }); },
+        escupe(S, t) { nota(S, t, { f: 520, f2: 190, d: 0.12, v: 0.17 }); soplo(S, t, { tipo: 'lowpass', f: 900, f2: 260, d: 0.13, v: 0.17 }); },
+        /* la que se queda: tres notas que bajan, muy bajito */
+        sacrificio(S, t) { [74, 71, 66].forEach((n, i) => nota(S, t + i * 0.16, { f: hz(n), d: 0.8, v: 0.1, a: 0.01, eco: 0.7 })); }, adios(S, t) { nota(S, t, { f: hz(62), d: 0.9, v: 0.06, a: 0.05, eco: 0.7 }); },
         parte(S, t) { for (let i = 0; i < 4; i++) soplo(S, t + i * 0.02, { tipo: 'lowpass', f: az(700, 1900), f2: 260, d: 0.08, v: 0.17 }); nota(S, t, { f: az(150, 190), f2: 80, d: 0.09, v: 0.13 }); },
         boton(S, t) { nota(S, t, { f: hz(60), d: 0.12, o: 'triangle', v: 0.16 }); nota(S, t + 0.1, { f: hz(67), d: 0.3, o: 'triangle', v: 0.14, eco: 0.4 }); soplo(S, t + 0.12, { tipo: 'lowpass', f: 260, f2: 600, d: 0.5, v: 0.13, a: 0.08 }); },
         cortina(S, t) { [62, 69, 74, 78, 81].forEach((n, i) => nota(S, t + i * 0.08, { f: hz(n), d: 1.1, v: 0.075, a: 0.02, eco: 0.7 })); },
@@ -4151,7 +4217,7 @@ const Sonido = (() => {
         estrella(S, t, d) { nota(S, t, { f: hz([74, 78, 81][d.n || 0]), d: 0.7, v: 0.14, a: 0.004, eco: 0.6 }); nota(S, t, { f: hz([86, 90, 93][d.n || 0]), d: 0.3, v: 0.04, eco: 0.6 }); },
         meta(S, t) { [57, 62, 66, 69, 74].forEach((n, i) => nota(S, t + i * 0.09, { f: hz(n), d: 1.2, o: 'triangle', v: 0.09, a: 0.02, eco: 0.6 })); }, toca(S, t) { nota(S, t, { f: 520, f2: 420, d: 0.06, o: 'triangle', v: 0.08 }); }
     };
-    const sonar = O.efectos({ FX, minimo: { parte: 60, ala: 150, choca: 90, muere: 60, sierra: 230, piston: 160, rayo: 260, golpe: 90, salva: 50 }, siempre: ['mina', 'cortina', 'meta'] });
+    const sonar = O.efectos({ FX, minimo: { parte: 60, aspira: 60, escupe: 60, ala: 150, choca: 90, muere: 60, sierra: 230, piston: 160, rayo: 260, golpe: 90, salva: 50 }, siempre: ['mina', 'cortina', 'meta'] });
     /* ---------- EL BOSQUE ----------
        cada voz: [cada cuántos segundos, cómo suena] */
     const grillo = (f, n) => (S, t, b) => { for (let i = 0; i < n; i++) nota(S, t + i * 0.055, { f: f * az(0.99, 1.01), d: 0.035, v: 0.018, a: 0.008, bus: b, eco: 0.3 }); }, gota = (S, t, b) => nota(S, t, { f: az(600, 1000), f2: az(1300, 1800), d: 0.07, v: 0.045, bus: b, eco: 0.8 });
@@ -4206,6 +4272,10 @@ function cuentaDedos() { pulsa.fill(false); for (const k of dedos.values()) puls
 $('zona').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button) return; e.preventDefault(); EST.contexto(); try { $('zona').setPointerCapture(e.pointerId); } catch (x) {} dedos.set(e.pointerId, deQuien(local(e))); cuentaDedos(); });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('zona').addEventListener(t, (e) => { if (dedos.delete(e.pointerId)) cuentaDedos(); });
 $('zona').addEventListener('contextmenu', (e) => e.preventDefault());
+/* La lupa del iPhone: sale al tocar dos veces seguidas y dejar el dedo, que aquí es
+   jugar. Ni user-select ni touch-callout la quitan; solo cancelar el touchstart. Los
+   pointerdown llegan igual */
+for (const t of ['touchstart', 'touchend', 'dblclick']) $('zona').addEventListener(t, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 const TECLA = { ' ': 0, ArrowUp: 0, w: 1, Enter: 1, q: 2, p: 3 };
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (estado === 'juego') pausa(); else if (estado === 'pausa') sigue(); return; } if (estado !== 'juego') return; const k = TECLA[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k === undefined) return; e.preventDefault(); if (e.repeat) return; teclas.add(k < jug && !red ? k : 0); cuentaDedos(); });
 addEventListener('keyup', (e) => { const k = TECLA[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k !== undefined) { teclas.delete(k < jug && !red ? k : 0); cuentaDedos(); } });
@@ -4296,8 +4366,8 @@ function redNivel(n) { red.gen++; sala.enviar({ tipo: 'nivel', i: n.i, gen: red.
 /* reg null: desde el principio. A todos les sale la misma cuenta atrás */
 function prep(n, cuantos, reg) { const y = red; y.hist = [[], [], [], []]; y.mias = [[0, false]]; y.foto = null; y.t = 0; y.visto = 0; y.desfase = 0; y.margen = [0, 0, 0, 0]; if (n) { EST.cerrar('capaFin'); carga(n, cuantos); } else sale(Motor.nuevo(L, jug, reg)); y.t = S.t; y.visto = S.t; y.cuenta = n ? 1.8 : 0.9; }
 const enPaso = (h, t) => { let v = false; for (const [q, w] of h) if (q <= t) v = !!w; return v; };
-const empaqueta = (s) => ({ a: [s.t, +s.cam.toFixed(2), s.v, s.vt, s.cp, s.caen, s.cola, +s.vr.toFixed(4), s.nid], P: s.P.map(p => [p.id, p.o, +p.x.toFixed(2), +p.y.toFixed(2), +p.vx.toFixed(1), +p.vy.toFixed(1), p.e, p.ef, p.et, p.g, p.s, p.inv || 0, p.pe || 0, p.on ? 1 : 0, p.ap || 0]), R: s.R.map(q => (q.on ? [+q.x.toFixed(1), +q.y.toFixed(1), +q.vx.toFixed(1), +q.vy.toFixed(1), q.on] : 0)), k: s.act.map((v, i) => [i, v]).filter(q => q[1] >= 0), c: Array.from(s.cog).join(''), r: Array.from(s.roto).map((v, i) => (v ? i : -1)).filter(i => i >= 0), s: s.salv });
-function desempaqueta(m, base) { const s = Motor.copia(base), a = m.a; [s.t, s.cam, s.v, s.vt, s.cp, s.caen, s.cola, s.vr, s.nid] = a; s.P = m.P.map(p => ({ id: p[0], o: p[1], x: p[2], y: p[3], vx: p[4], vy: p[5], e: p[6], ef: p[7], et: p[8], g: p[9], s: p[10], inv: p[11], pe: p[12], on: !!p[13], ap: p[14], a: 0, va: 0 })); m.R.forEach((q, i) => { if (q && s.R[i]) Object.assign(s.R[i], { x: q[0], y: q[1], vx: q[2], vy: q[3], on: q[4] }); }); s.act.fill(-1); for (const [i, v] of m.k) s.act[i] = v; for (let i = 0; i < s.cog.length; i++) s.cog[i] = +m.c[i] || 0; s.roto.fill(0); for (const i of m.r) s.roto[i] = 1; s.salv = m.s.slice(); s.fin = null; return s; }
+const empaqueta = (s) => ({ a: [s.t, +s.cam.toFixed(2), s.v, s.vt, s.cp, s.caen, s.cola, +s.vr.toFixed(4), s.nid], P: s.P.map(p => [p.id, p.o, +p.x.toFixed(2), +p.y.toFixed(2), +p.vx.toFixed(1), +p.vy.toFixed(1), p.e, p.ef, p.et, p.g, p.s, p.inv || 0, p.pe || 0, p.on ? 1 : 0, p.ap || 0, p.tu || 0, p.tt || 0, p.pre || 0, p.y0 || 0]), R: s.R.map(q => (q.on ? [+q.x.toFixed(1), +q.y.toFixed(1), +q.vx.toFixed(1), +q.vy.toFixed(1), q.on] : 0)), k: s.act.map((v, i) => [i, v]).filter(q => q[1] >= 0), c: Array.from(s.cog).join(''), r: Array.from(s.roto).map((v, i) => (v ? i : -1)).filter(i => i >= 0), s: s.salv, u: s.tub });
+function desempaqueta(m, base) { const s = Motor.copia(base), a = m.a; [s.t, s.cam, s.v, s.vt, s.cp, s.caen, s.cola, s.vr, s.nid] = a; s.P = m.P.map(p => ({ id: p[0], o: p[1], x: p[2], y: p[3], vx: p[4], vy: p[5], e: p[6], ef: p[7], et: p[8], g: p[9], s: p[10], inv: p[11], pe: p[12], on: !!p[13], ap: p[14], tu: p[15], tt: p[16], pre: p[17], y0: p[18], a: 0, va: 0 })); if (Array.isArray(m.u)) s.tub = m.u.slice(); m.R.forEach((q, i) => { if (q && s.R[i]) Object.assign(s.R[i], { x: q[0], y: q[1], vx: q[2], vy: q[3], on: q[4] }); }); s.act.fill(-1); for (const [i, v] of m.k) s.act[i] = v; for (let i = 0; i < s.cog.length; i++) s.cog[i] = +m.c[i] || 0; s.roto.fill(0); for (const i of m.r) s.roto[i] = 1; s.salv = m.s.slice(); s.fin = null; return s; }
 function redCuadro(dt) {
     const y = red; /* quien vuelve de un corte se mete en marcha, sin cuenta atrás */ if (y.cuenta > 0 && y.foto && y.foto.a[0] > S.t + 30) { y.cuenta = 0; arranca(); }
     if (y.cuenta > 0) { y.cuenta -= dt; if (y.cuenta <= 0) arranca(); else return; }
