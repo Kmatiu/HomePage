@@ -1338,11 +1338,11 @@ const EST = (() => {
 (function (raiz, fabrica) { if (typeof module === 'object' && module.exports) module.exports = fabrica(); else raiz.Motor = fabrica(); })(typeof self !== 'undefined' ? self : this, function () {
 'use strict';
 const W = 24, P = 4, MS = 50;
-/* reac: pasos desde que te ven hasta que disparan · vista: casillas que alcanzan · verde: pasos de cada 40 (2 s) en que una mina se puede desactivar */
+/* mira: pasos que un grumo se queda mirando donde ha sonado algo antes de volverse · reac: pasos desde que te ven hasta que disparan · vista: casillas que alcanzan · verde: pasos de cada 40 (2 s) en que una mina se puede desactivar */
 const DIF = {
-    facil: { reac: 16, vista: 8, verde: 26, candiles: true, borde: true },
-    normal: { reac: 10, vista: 14, verde: 20, candiles: true, borde: false },
-    dificil: { reac: 6, vista: 24, verde: 14, candiles: false, borde: false }
+    facil: { reac: 16, vista: 8, verde: 26, mira: 100, candiles: true, borde: true },
+    normal: { reac: 10, vista: 14, verde: 20, mira: 70, candiles: true, borde: false },
+    dificil: { reac: 6, vista: 24, verde: 14, mira: 40, candiles: false, borde: false }
 };
 const T = { anda: 6, corre: 3, gira: 2, salto: 12, saltoC: 12, sube: 18, baja: 14, agacha: 3, rueda: 4, levanta: 3, cae: 6, aterriza: 6, usa: 8, lanza: 10, habla: 10, frena: 4 };
 const FIJAS = { S: { t: 'salida' }, O: { t: 'portal' }, U: { t: 'umbo' }, m: { t: 'mina' }, R: { t: 'saco', k: 'piedra' }, Q: { t: 'saco', k: 'granada' }, K: { t: 'saco', k: 'cebo' }, C: { t: 'candil' }, X: { t: 'grieta' }, L: { t: 'luz' }, B: { t: 'bolo' }, I: { t: 'inhibidor' } };
@@ -1387,7 +1387,7 @@ function haySalida(L) {
     return v;
 }
 function nuevo(L, dif) {
-    const S = { t: 0, dif: dif || 'normal', D: DIF[dif || 'normal'], fin: null, causa: null, pos: -1, abe: { k: 'abe', x: L.ini.x, p: L.ini.p, d: L.N.d || 1, a: 'quieto', i: 0, n: 0, x0: L.ini.x, x1: L.ini.x, p1: L.ini.p, inv: null, cnt: 0, cae: 0, mont: 0, c: 0, luz: 0, buf: null, bt: 0 }, act: [], sw: new Array(10).fill(0), tm: new Array(10).fill(0), ch: new Array(10).fill(0), v: L.ents.map(e => (e.t === 'asc' ? e.p : 0)), mv: L.ents.map(() => 0), pro: [], salvados: 0, toca: 0, ev: [], ctrl: null };
+    const S = { t: 0, dif: dif || 'normal', D: DIF[dif || 'normal'], fin: null, causa: null, pos: -1, abe: { k: 'abe', x: L.ini.x, p: L.ini.p, d: L.N.d || 1, a: 'quieto', i: 0, n: 0, x0: L.ini.x, x1: L.ini.x, p1: L.ini.p, inv: null, cnt: 0, cae: 0, mont: 0, c: 0, luz: 0, buf: null, bt: 0 }, act: [], sw: new Array(10).fill(0), tm: new Array(10).fill(0), ch: new Array(10).fill(0), v: L.ents.map(e => (e.t === 'asc' ? e.p : 0)), mv: L.ents.map(() => 0), pro: [], salvados: 0, toca: 0, visto: 0, ev: [], ctrl: null };
     for (const e of L.vivos) S.act.push({ k: e.t, x: e.x, p: e.p, d: e.d || 1, a: 'quieto', i: 0, n: 0, x0: e.x, x1: e.x, p1: e.p, cae: 0, e: e.t === 'umbo' ? 'curra' : e.duerme ? 'duerme' : 'ronda', al: 0, w: e.w || 0, ox: 0, vivo: 1, r0: e.r ? e.r[0] : e.x, r1: e.r ? e.r[1] : e.x, d0: e.d || 1, pa: e.pausa === undefined ? 24 : e.pausa });
     canales(L, S); return S;
 }
@@ -1678,14 +1678,14 @@ function mandaGrumo(L, S, g) {
     if (g.e === 'duerme') { if (fin && !suelo(L, S, g.x, g.p)) pon(g, 'cae', T.cae); return; }
     if (enPie && g.a !== 'tira') {
         let ve = null; if (visible(L, S, g, S.abe)) ve = S.abe; else for (const u of S.act) if (u.k === 'umbo' && u.vivo && (u.e === 'sigue' || u.e === 'huye') && visible(L, S, g, u)) { ve = u; break; }
-        if (ve) { if (!g.al) S.ev.push(['alto', g.x, g.p]); g.al++; g.ox = ve.x; if (g.al >= S.D.reac) { g.al = 1; dispara(L, S, g); pon(g, 'tira', 10); } else if (fin) parado(g); if (g.a === 'quieto' || g.a === 'tira') return; if (!fin) return; parado(g); return; }
+        if (ve) { if (!g.al) { S.visto++; S.ev.push(['alto', g.x, g.p]); } g.al++; g.ox = ve.x; if (g.al >= S.D.reac) { g.al = 1; dispara(L, S, g); pon(g, 'tira', 10); } else if (fin) parado(g); if (g.a === 'quieto' || g.a === 'tira') return; if (!fin) return; parado(g); return; }
         if (g.al) { g.al = 0; g.e = 'busca'; g.w = 4; }
     }
     if (!fin) return; if (!suelo(L, S, g.x, g.p)) { g.cae = 0; pon(g, 'cae', T.cae); return; }
     if (g.e === 'busca') {
         if (g.w > 0) { g.w--; if (g.w === 5 && g.x !== g.ox) g.d = Math.sign(g.ox - g.x) || g.d; parado(g); return; }
         if (g.x !== g.ox && camina(L, S, g, Math.sign(g.ox - g.x), 5)) return;
-        g.e = 'mira'; g.w = 46; parado(g); return;
+        g.e = 'mira'; g.w = S.D.mira * (L.N.mira || 1) + 18; parado(g); return;
     }
     if (g.e === 'mira') { g.w--; if (g.w === 18) g.d = -g.d; if (g.w > 0) { parado(g); return; } g.e = 'ronda'; g.w = 0; }
     /* ronda: va y viene entre r0 y r1 y descansa en cada punta */
@@ -1843,7 +1843,7 @@ return [
   p: [['0-23', '@:0 1:1 g:7 S:23'], ['9-21', 'O:11 U:17', '_:20']] },
 { id: '1-6', hitos: ['en17,0', 'en14,1', 'salva1'], mudo: 1, n: 'Seguridad en el trabajo', desarma: 1, t: { 1: 'Minas: no las pises, ni en verde. Se SALTAN. Andando te paras antes de tocarlas; corriendo, no.', 2: 'Esta tapa el hueco. ANDA hasta pararte a su lado y pulsa USAR con la luz VERDE. Luego sube por el hueco.' }, pi: 'Anda despacio hacia la mina del final: te paras solo a su lado. USAR cuando el botón diga ¡AHORA!, y después trepa por el hueco.',
   p: [['0-19', '@:0 1:3 m:5 m:10-11 2:16 m:19'], ['10-23', 'U:11 m:13 O:15 S:23', '_:19']] },
-{ id: '1-7', hitos: ['salva1', 'inv', 'ch1&en13,1'], mudo: 1, n: 'Ruidos en la tolva', t: { 1: 'Un saco de piedras. USA para coger; otra vez, para LANZAR. Los grumos van a mirar qué ha sonado.', 2: 'Lánzala por el hueco del fondo y baja mientras mira.' }, pi: 'Desde el borde del primer hueco, la piedra cae justo por el segundo.', c: { g: ron(15, 15, -1), a: pal(1), P: pue(1) },
+{ id: '1-7', hitos: ['salva1', 'inv', 'ch1&en13,1'], mudo: 1, mira: 2, n: 'Ruidos en la tolva', t: { 1: 'Un saco de piedras. USA para coger; otra vez, para LANZAR. Los grumos van a mirar qué ha sonado.', 2: 'SALTA el hueco y lánzala desde el borde de allí. Espera a ver la ESPALDA del guardia y baja ANDANDO: correr hace ruido.' }, pi: 'Lanza la piedra desde el borde derecho del primer hueco. Cuando el guardia llegue al fondo tienes tiempo: baja, palanca y arriba, sin correr.', c: { g: ron(15, 15, -1), a: pal(1), P: pue(1) },
   p: [['0-9 11-22', '@:0 O:2 U:8 a:11 g:15'], ['3-23', 'R:6 1:7 2:10 P:21 S:23', '_:4 _:12 _:19']] },
 { id: '1-8', n: 'Prestar la voz', t: { 1: 'Mantén CANTAR: te metes en la cabeza de un grumo. Tu cuerpo se queda aquí, solo.', 2: 'Dentro del grumo: DISPARA, USA palancas y, al acabar, SOLTAR lo revienta.' }, pi: 'Uno abre la puerta. El otro te está esperando detrás: cántale antes de cruzar.', c: { g: ron(14, 20, 1), a: pal(1), P: pue(1), h: ron(17, 21, -1) },
   p: [['0-11 13-22', '@:2 1:4 2:7 g:15 a:22'], ['3-23', 'P:14 h:19 S:23', '_:9']] },
@@ -1989,7 +1989,7 @@ return [
   p: [['0-23', '@:0 1:1 g:6 h:18 O:22 U:23', '_:12'], ['2-23', 'a:4 P:19 S:23 U:12 O:7', '_:17']], hitos: ['ch1', 'salva1'], c2: 1 },
 { id: '6-2', som: [[0, 0, 1]], n: 'Planta de embotellado', t: { 1: 'Tres prensas y un inspector.' }, pi: 'Súbete, apaga la bola y que el inspector inspeccione las prensas.', c: { a: pre(44, 20, 0), b: pre(44, 20, 15), d: pre(44, 20, 30), g: ron(12, 19, -1), i: inh(1), p: pal(1), P: pue(2), q: pal(2) },
   p: [['0-23', '@:0 a:3 b:6 d:9 g:15 U:12 U:16 q:20 O:22', ''], ['2-23', 'i:8 p:4 P:18 S:23', '_:11 _:21']], hitos: ['ch1', 'mata1', 'ch2', 'salva2'] },
-{ id: '6-3', n: 'La sala de los altavoces', mudo: 1, t: { 1: 'Una mano, un pájaro, un pájaro, una boca.' , 2: 'Aquí hasta la contraseña es obligatoria.' }, pi: 'Las tres plantas dicen lo mismo, pero solo una puerta te deja decirlo.', c: { o: oid(1, 'espera silba silba hola'), P: pue(1), z: { t: 'mural', clave: ['espera', 'silba', 'silba', 'hola'] }, g: ron(8, 15, 1), h: ron(6, 14, -1), A: asc(0, 2) },
+{ id: '6-3', som: [[1, 9, 10]], n: 'La sala de los altavoces', mudo: 1, t: { 1: 'Una mano, un pájaro, un pájaro, una boca.' , 2: 'Aquí hasta la contraseña es obligatoria.' }, pi: 'La contraseña va arriba, delante de la puerta. En la planta de en medio, espera en la sombra a que pase el guardia. Por el hueco del fondo llegas al otro.', c: { o: oid(1, 'espera silba silba hola'), P: pue(1), z: { t: 'mural', clave: ['espera', 'silba', 'silba', 'hola'] }, g: ron(8, 15, 1), h: ron(6, 14, -1), A: asc(0, 2) },
   p: [['0-23', '@:0 2:1 A:4 g:10 X:17 U:20 O:22'], ['2-23', 'h:8 Q:12 z:18', '_:4 _:20'], ['2-23', 'o:8 P:12 S:23 U:16 O:20', '_:4']], c2: 1 },
 { id: '6-4', n: 'Tren de cuota', mudo: 1, tren: [[1, 2, 21, 120, 10, 0]], t: { 1: 'Ahora los trenes entran hasta dentro.' }, pi: 'Baja y sube entre tren y tren. Los umbos van por abajo.', c: { a: pal(1), P: pue(1), z: zar(12, 18, -1, 1), b: pal(2), Q: pue(2) },
   p: [['0-23', 'O:1 P:7 z:14 U:10 U:19 Q:21 S:23', ''], ['0-22', '@:0 a:21', '_:4 _:9 _:17'], ['3-5 8-10 16-19', 'b:18 1:5 K:9', '_:4 _:9 _:16']], hitos: ['ch1&ch2', 'salva2&en18,1'] },
