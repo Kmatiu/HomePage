@@ -182,6 +182,8 @@
        cargado. Pintándolo con el color de acento queda claro que es a
        propósito. */
     .juego .icono.glifo { color: var(--acento); font-size: 2.3rem; }
+    /* Los juegos con logo dibujado (logo: 'versión' en JUEGOS): mide lo mismo que el emoji */
+    .logo { display: block; width: 1.24em; height: 1.24em; flex: none; margin: 0 auto; }
     .juego .nombre { font-weight: 600; font-size: 0.95rem; }
 
     /* En una pantalla táctil el :hover se queda pegado tras tocar */
@@ -672,7 +674,7 @@
 
 <footer>
     Añade esta página a tu pantalla de inicio para jugar a pantalla completa.
-    <div style="margin-top:6px; opacity:0.6;">portada v130</div>
+    <div style="margin-top:6px; opacity:0.6;">portada v131</div>
 </footer>
 
 <script>
@@ -900,7 +902,7 @@
           archivo: 'webs/abe.html',            nombre: 'La odisea de Abe', icono: '👽',
           alta: '2026-12-26 19:40' },
         { grupo: 'Acción',
-          archivo: 'webs/pelusas.html',        nombre: 'Pelusas',        icono: '🌿', red: true,
+          archivo: 'webs/pelusas.html',        nombre: 'Pelusas',        icono: '👀', logo: '1', red: true,
           alta: '2026-12-27 17:56' }
     ];
 
@@ -1026,7 +1028,7 @@
         'webs/mayores-sort.html': { n: 6, v: 'ae094cd3' },
         'webs/memory.html': { n: 6, v: '54ed094e' },
         'webs/motos.html': { n: 6, v: '0187cae0', a: 1 },
-        'webs/pelusas.html': { n: 6, v: '40f824eb', a: 1 },
+        'webs/pelusas.html': { n: 6, v: '50fef27d', a: 1 },
         'webs/penaltis.html': { n: 6, v: '9f228ab9' },
         'webs/pinball.html': { n: 6, v: 'aad43eab' },
         'webs/puzle.html': { n: 6, v: '77365e22' },
@@ -1206,6 +1208,19 @@
         try { return !new RegExp('\\p{Extended_Pictographic}', 'u').test(t); } catch (e) { return false; }
     }
 
+    /* El logo del juego si lo tiene dibujado (logos/<juego>.webp); si no, o si no
+       carga, el emoji. La versión del campo logo evita que se quede el viejo guardado */
+    function ponIcono(el, j) {
+        el.classList.toggle('glifo', !j.logo && esGlifo(j.icono));
+        if (!j.logo) { el.textContent = j.icono; return el; }
+        var i = document.createElement('img');
+        i.className = 'logo'; i.alt = ''; i.decoding = 'async';
+        i.onerror = function () { i.onerror = null; el.textContent = j.icono; el.classList.toggle('glifo', esGlifo(j.icono)); };
+        i.src = j.archivo.replace(/^webs\//, 'logos/').replace(/\.html$/, '.webp') + '?v=' + j.logo;
+        el.textContent = ''; el.appendChild(i);
+        return el;
+    }
+
     /* archivo → true para las novedades de esta visita (se rellena más abajo) */
     var esNovedad = {};
 
@@ -1220,7 +1235,7 @@
         var a = crear('a', 'juego');
         a.href = j.archivo + (opc.reto ? '?reto=dia' : '');
         a.dataset.juego = j.archivo;
-        var ico = crear('div', 'icono' + (esGlifo(j.icono) ? ' glifo' : ''), j.icono);
+        var ico = ponIcono(crear('div', 'icono'), j);
         ico.setAttribute('aria-hidden', 'true');
         var txt = crear('div', 'txt');
         txt.appendChild(crear('div', 'nombre', j.nombre));
@@ -1481,8 +1496,7 @@
     function pintarFicha(j) {
         var r = retoDe(j.archivo);
         abierta = j;
-        $('fichaIcono').textContent = j.icono;
-        $('fichaIcono').classList.toggle('glifo', esGlifo(j.icono));
+        ponIcono($('fichaIcono'), j);
         $('fichaTitulo').textContent = j.nombre;
         $('fichaModo').textContent = j.grupo + ' · ' + comoSeJuega(j);
         $('fichaCuento').textContent = fichaDe(j).cuento || ''; $('fichaCuento').hidden = !fichaDe(j).cuento;
@@ -1603,7 +1617,7 @@
         /* Con «menos movimiento» activado en el sistema, empiezan paradas */
         try { car.parado = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { car.parado = false; }
         capaCar.classList.toggle('apaisado', !!c.a);
-        document.getElementById('carruselTitulo').textContent = j.icono + ' ' + j.nombre;
+        document.getElementById('carruselTitulo').textContent = (j.logo ? '' : j.icono + ' ') + j.nombre;
         document.getElementById('carruselJugar').href = j.archivo;
         pistaCar.textContent = '';
         puntosCar.textContent = '';
@@ -1794,7 +1808,7 @@
             novedades.length > 1 ? '¡Novedades!' : novedades[0].nuevo ? '¡Nuevo juego!' : novedades[0].juegos.length ? '¡Nueva versión!' : '¡Portada nueva!';
         novedades.forEach(function (n) {
             var d = crear('div', 'novedad'), varios = n.juegos.length > 1;
-            d.appendChild(crear('div', 'icono', varios ? '👵' : n.x.icono));
+            d.appendChild(varios ? crear('div', 'icono', '👵') : ponIcono(crear('div', 'icono'), n.x));
             d.appendChild(crear('div', 'etiqueta', n.nuevo ? 'NUEVO JUEGO' : n.juegos.length ? 'NUEVA VERSIÓN' : 'NOVEDAD'));
             d.appendChild(crear('div', 'nombre', varios ? MAYORES + ' (' + n.juegos.length + ' juegos)' : n.x.nombre || n.x.titulo));
             if (n.nota || n.nuevo) d.appendChild(crear('div', 'nota', n.nota || ('En ' + n.x.grupo)));
