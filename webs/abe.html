@@ -733,7 +733,7 @@ body {
             <li><b>Mano izquierda, la palanca.</b> Apoya el dedo donde quieras de esa mitad. Un poco, anda sin ruido y se para en los bordes y delante de las minas. A fondo, corre. <b>Arriba</b>, trepa por el hueco del techo o sube en el montacargas. <b>Abajo</b>, se agacha, se descuelga por un hueco o baja. Agachado y a un lado, rueda por los conductos.</li>
             <li><b>SALTAR:</b> quieto salva dos huecos; corriendo, cuatro.</li>
             <li><b>USAR:</b> palancas, sacos, minas (párate al lado y pulsa en verde; pisarlas mata siempre), montacargas y bolos. Con algo en la mano, lo lanza: de pie, lejos; agachado, cerca.</li>
-            <li><b>HABLAR:</b> hola, sígueme, espera y silbar. Mientras eliges, todo va más despacio.</li>
+            <li><b>HABLAR:</b> hola, sígueme, espera y silbar. Mientras eliges, todo va más despacio, y una flecha señala a quién le hablas.</li><li><b>Con varios compañeros:</b> SÍGUEME es para el más cercano. Si quieres llamar a más de uno, dile HOLA a cada uno (cada HOLA saluda al siguiente más cercano) y después SÍGUEME: van todos los saludados. ESPERA para a todos los que te siguen; si antes saludas a uno, solo a ese.</li>
             <li><b>CANTAR (mantener):</b> abre los anillos de pájaros o te mete en la cabeza de un guardia.</li>
         </ul>
         <h3>EL MUNDO</h3>
@@ -1502,6 +1502,18 @@ function tira(L, S, a, e) {
     S.ev.push(['palanca', e.x, e.p]); S.v[e.id] ^= 1;
     if (e.dura) { S.sw[e.c] = 1; S.tm[e.c] = e.dura; } else for (const c of lista(e.c)) { S.sw[c] ^= 1; S.tm[c] = 0; }
 }
+/* ---------- CON QUIÉN HABLA ABE ----------
+   HOLA escoge (u.at): el más cercano de los que aún no ha saludado; otra vez, otro más.
+   Las órdenes van a los saludados y con eso se gasta el saludo. Sin saludar, SÍGUEME es
+   para el más cercano que no te siga; ESPERA, para todos los que te siguen. Antes hacían
+   caso todos a la vez, y en 2-9 no había forma de dejar a uno en cada báscula */
+function aQuien(L, S, voz) {
+    const a = S.abe, d = (u) => Math.abs(u.x - a.x) * 2 + ((u.x - a.x) * a.d < 0 ? 1 : 0), l = S.act.filter(u => u.k === 'umbo' && u.vivo && u.p === a.p && Math.abs(u.x - a.x) <= 10 && u.e !== 'huye' && (u.x === a.x || linea(L, S, a.x, u.x, a.p))).sort((u, v) => d(u) - d(v));
+    if (voz === 'hola') { const n = l.filter(u => !u.at); return (n.length ? n : l).slice(0, 1); }
+    if (voz === 'sigueme') { const n = l.filter(u => u.at && u.e !== 'sigue'); return n.length ? n : l.filter(u => u.e !== 'sigue').slice(0, 1); }
+    if (voz === 'espera') { const f = l.filter(u => u.e === 'sigue'), n = f.filter(u => u.at); return n.length ? n : f; }
+    return [];
+}
 function dice(L, S, a, voz) {
     S.ev.push(['voz', a.x, a.p, voz, a.k]);
     for (const e of L.oidos) if (e.p === a.p && Math.abs(e.x - a.x) <= 3 && !S.sw[e.c]) {
@@ -1510,9 +1522,9 @@ function dice(L, S, a, voz) {
         if (S.v[e.id] === e.clave.length) { S.sw[e.c] = 1; S.ev.push(['clave', e.x, e.p]); }
     }
     if (a.k === 'abe') {
-        for (const u of S.act) if (u.k === 'umbo' && u.vivo && u.p === a.p && Math.abs(u.x - a.x) <= 10 && u.e !== 'huye' && (u.x === a.x || linea(L, S, a.x, u.x, a.p))) {
-            if (voz === 'sigueme' && u.e !== 'sigue') { u.e = 'sigue'; S.ev.push(['responde', u.x, u.p, 'vale']); } else if (voz === 'espera' && u.e === 'sigue') { u.e = 'espera'; S.ev.push(['responde', u.x, u.p, 'aqui']); } else if (voz === 'hola') S.ev.push(['responde', u.x, u.p, 'hola']);
-        }
+        const l = aQuien(L, S, voz);
+        if (voz === 'hola') for (const u of l) { u.at = 1; S.ev.push(['responde', u.x, u.p, 'hola']); }
+        else if (voz === 'sigueme' || voz === 'espera') { for (const u of l) { u.e = voz === 'sigueme' ? 'sigue' : 'espera'; S.ev.push(['responde', u.x, u.p, voz === 'sigueme' ? 'vale' : 'aqui']); } if (l.length) for (const u of S.act) u.at = 0; }
         ruido(L, S, a.x, a.p, voz === 'silba' ? 14 : 5);
     } else if (voz === 'silba') ruido(L, S, a.x, a.p, 14);
 }
@@ -1790,7 +1802,7 @@ function paso(L, S, I) {
     }
     return S;
 }
-return { W, P, MS, DIF, T, NADA, lee, nuevo, copia, paso, libre, suelo, linea, fase, quema, verde, activo, abierta, enSombra, visible, usaEntidad, posDetector, inhibido, ascEn, limite, llegaA, rumbo, CICLO };
+return { W, P, MS, DIF, T, NADA, lee, nuevo, copia, paso, libre, suelo, linea, fase, quema, verde, activo, abierta, enSombra, visible, usaEntidad, posDetector, inhibido, ascEn, limite, llegaA, aQuien, rumbo, CICLO };
 });
 
 ;
@@ -1879,7 +1891,7 @@ return [
   p: [['0-9', '@:0 1:2 A:7'], ['4-23', 'U:4 U:5 O:10 E:13 g:18 S:23', '_:7 _:13'], ['3-16', 'i:3 a:5', '_:13']] },
 { id: '2-8', n: 'Quién manda a los perros', som: [[0, 0, 1]], t: { 1: 'Un grumo tiene fusil. Los zarpos, no.' }, pi: 'Canta desde la sombra. El fusil alcanza toda la planta.', c: { g: ron(6, 10, 1), z: zar(14, 20, -1), y: zar(15, 21, 1), a: pal(1), P: pue(1) },
   p: [['0-23', '@:0 1:1 g:8 z:16 y:19 a:22'], ['2-23', 'U:7 U:9 O:12 P:18 S:23', '_:4 _:21']], hitos: ['mata3', 'salva2'] },
-{ id: '2-9', n: 'La báscula', mudo: 1, t: { 1: 'Una báscula: mientras haya peso encima, la puerta está abierta.', 2: 'ESPERA. Alguien tiene que quedarse.' }, pi: 'Deja a uno en cada báscula. Al otro lado hay una palanca que lo arregla.', c: { b: pla(1), P: pue(1), d: pla(2), Q: pue(2), a: pal([1, 2]) },
+{ id: '2-9', n: 'La báscula', mudo: 1, t: { 1: 'Una báscula: mientras haya peso encima, la puerta está abierta.', 2: 'ESPERA. Alguien tiene que quedarse.' }, pi: 'SÍGUEME solo lo oye el más cercano. Lleva al primero a la báscula, ESPERA, y ve a por el otro para la segunda. Al otro lado hay una palanca que lo arregla.', c: { b: pla(1), P: pue(1), d: pla(2), Q: pue(2), a: pal([1, 2]) },
   p: [['0-23', '@:0 U:2 1:3 b:5 U:7 P:10 2:12 d:13 Q:17 a:19 O:21 S:23']] },
 { id: '2-10', hitos: ['mata1', 'ch2', 'salva2'], n: 'Turno doble', t: { 1: 'Las trampillas se abren para todos.' }, pi: 'Espera a que el guardia esté encima y tira de la palanca.', mudo: 1, som: [[0, 0, 1]], c: { a: pal(1), h: ron(3, 12, -1), b: pal(2), P: pue(2) },
   p: [['0-6 9-23', 'U:10 U:14 O:18 P:21 S:23'], ['0-23', 'h:9 b:21', '_:4 1:10-11 _:19'], ['0-18', '@:0 1:2 a:3', '_:16']] },
@@ -2453,7 +2465,7 @@ const Fondo = (() => {
    1), y las chispas, el humo y las plumas. No decide nada: solo mira. */
 const Escena = (() => {
     const { alfa, claro, oscuro, mezcla } = Pinceles, { X, Y, CAS, MAR, A, H, brillo } = Fondo, TAU = Math.PI * 2, S = Math.sin, bola = Figuras.bola;
-    let F = null, L = null, T = null, par = [], glo = [], ambiente = [], tiembla = 0, destello = 0, esc = 1, mirada = {}, restos = [];
+    let oyen = null, F = null, L = null, T = null, par = [], glo = [], ambiente = [], tiembla = 0, destello = 0, esc = 1, mirada = {}, restos = [];
     const az = (a, b) => a + Math.random() * (b - a);
     /* Dibujos de las cuatro voces: los mismos en los botones, los murales y los globos */
     function simbolo(g, voz, x, y, t, col) {
@@ -2601,6 +2613,8 @@ const Escena = (() => {
             if (a.k === 'umbo') { const cv = L.N.id[0], na = cv === '3' || cv === '4' || cv === '5'; if (q === 'quieto') q = a.e === 'curra' ? 'curra' : a.e === 'espera' ? 'agachado' : 'quieto'; Figuras.umbo(g, Figuras.pose(q, s.f, t + i, { ciclo: o.ciclo, fase: i, voz: 'hola' }), na && i % 2 ? 'viejo' : 'umbo', t + i, o); if (a.e === 'curra') { g.fillStyle = '#5a3f22'; g.save(); g.translate(26 + S(t * 3.4 + i) * 7, -6); g.fillRect(-7, 0, 14, 5); g.fillStyle = '#c8b070'; for (let k = 0; k < 6; k++) g.fillRect(-6 + k * 2.2, 5, 1.2, 3); g.restore(); } }
             else { if (a.k === 'zarpo' && a.a === 'gira') q = 'quieto'; Figuras[a.k](g, q, s.f, t + i * 0.7, o); }
             g.restore();
+            /* a quién le habla Abe: flecha amarilla, el saludado; blanca, con HABLAR abierto, a quién le llegaría SÍGUEME */
+            if (a.k === 'umbo' && a.e !== 'huye' && !aire && (a.at || (oyen && oyen.has(a)))) { const y = s.y - 94 + S(t * 6) * 3, x = s.x; g.save(); g.fillStyle = a.at ? '#ffd23f' : '#ffffff'; g.strokeStyle = '#1a1408'; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath(); g.moveTo(x - 9, y); g.lineTo(x + 9, y); g.lineTo(x, y + 12); g.closePath(); g.stroke(); g.fill(); g.restore(); }
             if (a.e === 'duerme') { g.fillStyle = 'rgba(220,230,255,0.75)'; g.textAlign = 'center'; for (let k = 0; k < 3; k++) { const u = (t * 0.5 + k / 3) % 1; g.globalAlpha = 1 - u; g.font = 'bold ' + (8 + u * 8) + 'px sans-serif'; g.fillText('Z', s.x + a.d * 12 + u * 16, s.y - 60 - u * 30); } g.globalAlpha = 1; }
             if (a.e === 'trance') { g.strokeStyle = '#8ae8ff'; g.lineWidth = 3; g.beginPath(); g.arc(s.x, s.y - 92, 7, -1.57, -1.57 + TAU * a.w / 300); g.stroke(); }
         });
@@ -2629,7 +2643,7 @@ const Escena = (() => {
         trenes(g, S0.t + fr, t); vivos(g, S0, fr, t); lanzados(g, S0, fr); cosas(g, S0, fr, t, true); apunta(g, S0, t); ambientar(g, dt, t); particulas(g, dt); globos(g, dt);
         if (destello > 0.01) { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(235,250,255,' + Math.min(1, destello) + ')'; g.fillRect(0, 0, cv.width, cv.height); destello *= Math.pow(0.004, dt); }
     }
-    return { carga, pinta, suceso, limpia, simbolo, sitio, boom, llama, trozos, cuantas: () => par.length, tema: () => F && F.tema };
+    return { carga, dirige: (l) => { oyen = l; }, pinta, suceso, limpia, simbolo, sitio, boom, llama, trozos, cuantas: () => par.length, tema: () => F && F.tema };
 })();
 
 ;
@@ -2984,6 +2998,13 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
     const FS = 24000;
     /* f: tres resonancias · v: voz · h: aliento · s: roce [volumen, centro, ancho] · n: por la nariz */
     const F = {
+        /* las de «¡alto!», aparte: con las de los demás no se entendía. Salen de 8400
+           variantes contra el reconocedor, partiendo de una voz menos cavernosa */
+        Aa: { f: [833, 1503, 2536], v: 1.848 },
+        Ll: { f: [437, 1280, 2790], v: 0.468 },
+        Oo: { f: [458, 1044, 3278], v: 1.02 },
+        Tt: { f: [385, 1575, 3006], v: 0, h: 0.277, s: [0.144, 4177, 2243] },
+        _T: { f: [163, 1989, 3114], v: 0 },
         a: { f: [849, 1035, 2416], v: 1.378 },
         e: { f: [470, 2036, 2850], v: 0.62 },
         i: { f: [283, 2082, 2977], v: 1.015 },
@@ -3008,10 +3029,10 @@ return { mesa, montarMesa, nota, soplo, TOCA, efectos, aire, banda, az, hz, voce
         vale: [['B', 64, 1, 1], ['a', 117, 1.22, 1], ['l', 55, 1.12, 0.7], ['e', 81, 0.94, 0.63], ['e', 62, 0.97, 0.28]],
         aqui: [['a', 68, 0.96, 0.9], ['_k', 65, 1.04, 1.02], ['k', 18.66, 1.18, 0.8], ['i', 151, 1.24, 1.07], ['i', 60, 1.02, 0.46]],
         eh: [['e', 87, 1, 0.84], ['e', 75, 1.35, 1.23], ['e', 30, 1.45, 0.35]],
-        para: [['_p', 50, 1.08, 1], ['p', 12, 1.15, 1], ['a', 125, 1.25, 1], ['r', 22, 1.12, 0.6], ['a', 95, 0.95, 0.88], ['a', 45, 0.82, 0.3]]
+        alto: [['Aa', 125, 1.357, 1.307], ['Ll', 76, 1.312, 0.716], ['_T', 63, 1.05, 1.079], ['Tt', 13.443, 0.956, 0.962], ['Oo', 211, 1.094, 0.928], ['Oo', 120, 0.757, 0.19]]
     };
     /* tono en Hz, tam: garganta (más de 1, más pequeña), aire y aspereza */
-    const QUIEN = { abe: { tono: 128, tam: 1.04, aire: 0.05, ronco: 0.015, v: 1 }, umbo: { tono: 165, tam: 1.12, aire: 0.05, ronco: 0.012, v: 1 }, grumo: { tono: 84, tam: 0.9, aire: 0.09, ronco: 0.05, v: 1 } };
+    const QUIEN = { abe: { tono: 128, tam: 1.04, aire: 0.05, ronco: 0.015, v: 1 }, umbo: { tono: 165, tam: 1.12, aire: 0.05, ronco: 0.012, v: 1 }, guardia: { tono: 118, tam: 0.98, aire: 0.06, ronco: 0.025, v: 1 }, grumo: { tono: 84, tam: 0.9, aire: 0.09, ronco: 0.05, v: 1 } };
     function reson() { let a = 0, b = 0, c = 0, y1 = 0, y2 = 0; return { pon(f, bw) { c = -Math.exp(-2 * Math.PI * bw / FS); b = 2 * Math.exp(-Math.PI * bw / FS) * Math.cos(2 * Math.PI * f / FS); a = 1 - b - c; }, da(x) { const y = a * x + b * y1 + c * y2; y2 = y1; y1 = y; return y; } }; }
     function pcm(pal, quien, o) {
         const q = Object.assign({}, QUIEN[quien] || QUIEN.abe, o), l = DICE[pal], paso = 48, lento = q.lento || 1, tr = []; let t = 30; for (const [s, ms, f0, am] of l) { tr.push({ k: F[s], a: t, b: t += ms * lento, f0, am }); } const fin = t + 90, n = Math.ceil(fin / 1000 * FS), sal = new Float32Array(n);
@@ -3076,7 +3097,7 @@ const Sonido = (() => {
         coge(S, t) { soplo(S, t, { f: 1100, q: 1, d: 0.09, v: 0.13 }); nota(S, t + 0.03, { f: 330, f2: 440, d: 0.1, o: 'triangle', v: 0.09 }); }, lanza(S, t) { soplo(S, t, { f: 500, f2: 1400, q: 0.8, d: 0.17, v: 0.12, a: 0.03 }); }, choca(S, t) { nota(S, t, { f: az(480, 560), f2: 260, d: 0.06, o: 'triangle', v: 0.22, eco: 0.4 }); soplo(S, t, { f: 1700, q: 1, d: 0.05, v: 0.18 }); nota(S, t + 0.1, { f: 420, f2: 260, d: 0.04, o: 'triangle', v: 0.1 }); },
         desarma(S, t) { [392, 523, 659].forEach((f, i) => nota(S, t + i * 0.07, { f, d: 0.14, o: 'triangle', v: 0.13 })); }, alarma(S, t) { for (let i = 0; i < 3; i++) nota(S, t + i * 0.12, { f: 620, f2: 380, d: 0.11, o: 'square', v: 0.09, fil: [1600, 900] }); soplo(S, t, { f: 2400, f2: 500, q: 0.7, d: 0.4, v: 0.4 }); }, frie(S, t) { for (let i = 0; i < 7; i++) soplo(S, t + i * 0.045, { f: az(1400, 3600), q: 1.4, d: 0.05, v: 0.24 }); nota(S, t, { f: 90, f2: 60, d: 0.36, o: 'sawtooth', v: 0.15, fil: [900, 300] }); },
         muerde(S, t) { soplo(S, t, { tipo: 'lowpass', f: 1600, f2: 300, d: 0.13, v: 0.5 }); boca(S, t, [['a', 0.14, 95, 70]], { v: 0.5, ronco: 1 }); }, ladra(S, t) { for (const q of [0, 0.19]) boca(S, t + q, [['a', 0.11, 125, 80]], { v: 0.6, boca: 0.75, ronco: 1 }); }, brama(S, t) { boca(S, t, [['o', 0.25, 90, 150], ['a', 0.4, 150, 70]], { v: 0.6, boca: 0.6, ronco: 1 }); }, sisea(S, t) { soplo(S, t, { f: 4200, f2: 2600, q: 0.9, d: 0.5, v: 0.2, a: 0.06 }); for (let i = 0; i < 6; i++) nota(S, t + i * 0.04, { f: 900 + i * 60, d: 0.02, o: 'triangle', v: 0.08 }); },
-        eh(S, t) { habla(S, t, 'eh', 'grumo', 0.4); }, alto(S, t) { habla(S, t, 'para', 'grumo', 0.5); nota(S, t, { f: 330, f2: 315, d: 0.35, o: 'sawtooth', v: 0.06, fil: [1400, 500] }); nota(S, t, { f: 349, d: 0.35, o: 'sawtooth', v: 0.06, fil: [1400, 500] }); }, ronca(S, t) { soplo(S, t, { tipo: 'lowpass', f: 260, f2: 480, d: 0.7, v: 0.09, a: 0.3 }); },
+        eh(S, t) { habla(S, t, 'eh', 'grumo', 0.4); }, alto(S, t) { habla(S, t, 'alto', 'guardia', 0.55); nota(S, t, { f: 330, f2: 315, d: 0.35, o: 'sawtooth', v: 0.06, fil: [1400, 500] }); nota(S, t, { f: 349, d: 0.35, o: 'sawtooth', v: 0.06, fil: [1400, 500] }); }, ronca(S, t) { soplo(S, t, { tipo: 'lowpass', f: 260, f2: 480, d: 0.7, v: 0.09, a: 0.3 }); },
         portal(S, t) { for (let i = 0; i < 12; i++) soplo(S, t + i * 0.05, { f: az(900, 2200), q: 1, d: 0.06, v: 0.07 }); [0, 4, 7, 11, 14].forEach((n, i) => nota(S, t + i * 0.08, { f: hz(64 + n), d: 0.9, v: 0.055, a: 0.05, eco: 0.7 })); }, salvado(S, t) { [67, 71, 74, 79].forEach((m, i) => { nota(S, t + i * 0.09, { f: hz(m), d: 0.6, v: 0.11, a: 0.01, eco: 0.6 }); nota(S, t + i * 0.09, { f: hz(m - 12), d: 0.4, o: 'triangle', v: 0.06 }); }); for (let i = 0; i < 8; i++) soplo(S, t + i * 0.045, { f: az(900, 2400), q: 1, d: 0.06, v: 0.06 }); },
         posee(S, t) { nota(S, t, { f: 110, f2: 880, d: 0.6, v: 0.16, a: 0.05, eco: 0.7 }); nota(S, t, { f: 116, f2: 740, d: 0.6, o: 'triangle', v: 0.1, a: 0.05, eco: 0.7 }); soplo(S, t, { f: 300, f2: 3000, q: 0.8, d: 0.55, v: 0.12, a: 0.2 }); }, deja(S, t) { nota(S, t, { f: 700, f2: 130, d: 0.5, v: 0.13, eco: 0.6 }); }, luz(S, t) { soplo(S, t, { f: 300, f2: 6000, q: 0.5, d: 1.4, v: 0.5, a: 0.1, eco: 0.8 }); [48, 60, 67, 72, 79, 84].forEach((m, i) => nota(S, t + i * 0.03, { f: hz(m), d: 2, v: 0.11, a: 0.02, eco: 0.8 })); nota(S, t, { f: 60, f2: 30, d: 1, v: 0.6 }); },
         anillo(S, t) { [60, 67, 72, 76].forEach((m, i) => nota(S, t + i * 0.1, { f: hz(m), d: 1.1, v: 0.1, a: 0.02, eco: 0.7 })); }, candil(S, t) { soplo(S, t, { f: 500, f2: 1600, q: 0.7, d: 0.35, v: 0.12, a: 0.08 }); nota(S, t + 0.1, { f: hz(69), d: 0.5, v: 0.08, eco: 0.5 }); nota(S, t + 0.2, { f: hz(76), d: 0.6, v: 0.07, eco: 0.5 }); }, si(S, t) { nota(S, t, { f: hz(72), d: 0.22, o: 'triangle', v: 0.13, eco: 0.4 }); }, no(S, t) { nota(S, t, { f: 155, f2: 120, d: 0.26, o: 'triangle', v: 0.2 }); }, clave(S, t) { [67, 72, 76, 79].forEach((m, i) => nota(S, t + i * 0.08, { f: hz(m), d: 0.5, o: 'triangle', v: 0.12, eco: 0.5 })); },
@@ -3186,7 +3207,9 @@ $('palo').addEventListener('pointerdown', (e) => { if (dedo !== null) return; e.
 $('palo').addEventListener('pointermove', (e) => { if (e.pointerId === dedo) palanca(local(e)); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('palo').addEventListener(t, (e) => { if (e.pointerId === dedo) suelta(); });
 function boton(id, baja, sube) { const b = $(id); b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.classList.add('pulsado'); EST.contexto(); baja(); }); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => { b.classList.remove('pulsado'); if (sube) sube(); }); }
 boton('mSalta', () => { mando.salta = true; }); boton('mUsa', () => { mando.usa = true; }); boton('mCanta', () => { mando.canta = true; mando.cantaMin = 1; voces(false); }, () => { mando.canta = false; }); boton('mHabla', () => voces(!lento));
-function voces(v) { if (v && estado !== 'juego') return; lento = v; $('voces').classList.toggle('vista', v); $('vDeja').style.display = S && S.pos >= 0 ? '' : 'none'; $('voces').querySelectorAll('[data-voz=sigueme], [data-voz=espera]').forEach(b => { b.style.display = ''; }); }
+function voces(v) { if (v && estado !== 'juego') return; if (v && !lento) consejoHola(); lento = v; $('voces').classList.toggle('vista', v); $('vDeja').style.display = S && S.pos >= 0 ? '' : 'none'; $('voces').querySelectorAll('[data-voz=sigueme], [data-voz=espera]').forEach(b => { b.style.display = ''; }); }
+/* La primera vez que hay dos compañeros cerca se explica a quién le llega la voz */
+function consejoHola() { if (!S || S.pos >= 0 || EST.leer('abe.hola', false) || S.act.filter(u => u.k === 'umbo' && u.vivo && u.p === S.abe.p && Math.abs(u.x - S.abe.x) <= 10 && u.e !== 'huye').length < 2) return; EST.guardar('abe.hola', true); dice('Hablas con el más cercano (la flecha). HOLA saluda a uno; otra vez, a otro. SÍGUEME y ESPERA son para los saludados.', 8); }
 $('voces').querySelectorAll('.mando').forEach(b => b.addEventListener('pointerdown', (e) => { e.preventDefault(); mando.voz = b.dataset.voz; voces(false); }));
 const TECLA = { ArrowLeft: 'iz', ArrowRight: 'de', ArrowUp: 'ar', ArrowDown: 'ab', a: 'iz', d: 'de', w: 'ar', s: 'ab', Shift: 'anda' };
 function deTeclas() { mando.x = (teclas.has('de') ? 1 : 0) - (teclas.has('iz') ? 1 : 0); mando.y = teclas.has('ab') ? 1 : teclas.has('ar') ? -1 : 0; mando.corre = !teclas.has('anda'); }
@@ -3246,7 +3269,7 @@ function cuadro(ms) {
     raf = 0; const dt = antes ? Math.min(0.12, (ms - antes) / 1000) : 0.016; antes = ms; reloj += dt; if (textoT > 0 && (textoT -= dt) <= 0) dice('');
     if (estado === 'comic') { pintaComic(dt); siguienteCuadro(); return; } if (estado !== 'juego') return;
     if (espera > 0) { espera -= dt; if (espera <= 0) $('portadilla').classList.remove('vista'); } else if (trasMuerte > 0) { trasMuerte -= dt; if (trasMuerte <= 0) revive(); } else { acum += dt * (lento ? 0.22 : 1) * 1000; let n = 0; while (acum >= Motor.MS && estado === 'juego' && !S.fin && n++ < 4) { acum -= Motor.MS; unPaso(); } if (n >= 4) acum = Math.min(acum, Motor.MS); }
-    if (estado === 'juego') { Escena.pinta(g, S, S.fin ? 0 : Math.min(1, acum / Motor.MS), reloj, dt, vista); aclaraAro(); siguienteCuadro(); }
+    if (estado === 'juego') { Escena.dirige(lento && S.pos < 0 ? new Set(Motor.aQuien(L, S, 'sigueme')) : null); Escena.pinta(g, S, S.fin ? 0 : Math.min(1, acum / Motor.MS), reloj, dt, vista); aclaraAro(); siguienteCuadro(); }
 }
 /* ---------- SALIR DE UNA PANTALLA ---------- */
 function sale() {
