@@ -4529,7 +4529,13 @@ function pintarHUD() {
         sombra(String(n), cw / 2, canvas.height * 0.44 - 15 * k * (z - 1), '#ffd23f', 'center', Math.round(30 * k * z));
         if (!document.body.classList.contains('tactil') && !ajustes.vistoAcel) sombra('↑ ACELERA · ← → GIRA · ↓ FRENA', cw / 2, canvas.height * 0.62, '#ffffff', 'center');
     }
-    if (cartel) {
+    /* En plena carrera (el control), el cartel va en el cielo, entre el reloj y el horizonte: en medio
+       tapaba las motos de delante y se chocaba mientras se iba */
+    if (cartel && cartel.enMarcha) {
+        const arriba = m + ph + 5 * k, T = (cartel.texto || '').split('\n'), tam = (t, max, min) => { let l = max * k; do { ctx.font = 'bold ' + Math.round(l) + 'px ' + fuente(); } while (ctx.measureText(t).width > cw * 0.6 && (l -= 1) > min); return Math.round(l); };
+        ctx.globalAlpha = Math.max(0, Math.min(1, cartel.t / 0.2, (cartel.dur - cartel.t) / 0.3)); sombra(cartel.titulo, cw / 2, arriba, cartel.col || '#ffd23f', 'center', tam(cartel.titulo, 8, 9));
+        T.forEach((t, i) => sombra(t, cw / 2, arriba + (9.5 + i * 7) * k, '#ffffff', 'center', tam(t, 5.4, 8))); ctx.globalAlpha = 1;
+    } else if (cartel) {
         const y = canvas.height * 0.3, h = canvas.height * 0.3, q = ctx.createLinearGradient(0, 0, cw, 0), o = ctx.createLinearGradient(0, 0, cw, 0), col = cartel.col || '#ffd23f'; ctx.globalAlpha = Math.max(0, Math.min(1, cartel.t / 0.25, (cartel.dur - cartel.t) / 0.3));
         q.addColorStop(0, 'rgba(20,14,44,0)'); q.addColorStop(0.18, 'rgba(20,14,44,0.82)'); q.addColorStop(0.82, 'rgba(20,14,44,0.82)'); q.addColorStop(1, 'rgba(20,14,44,0)'); ctx.fillStyle = q; ctx.fillRect(0, y, cw, h); o.addColorStop(0.1, Pinceles.alfa(col, 0)); o.addColorStop(0.5, col); o.addColorStop(0.9, Pinceles.alfa(col, 0)); ctx.fillStyle = o; ctx.fillRect(0, y, cw, Math.max(1, k)); ctx.fillRect(0, y + h - k, cw, Math.max(1, k));
         let l = Math.round(15 * k); do { ctx.font = 'bold ' + l + 'px ' + fuente(); } while (ctx.measureText(cartel.titulo).width > cw * 0.92 && --l > 9); sombra(cartel.titulo, cw / 2, canvas.height * 0.33, col, 'center', l);
@@ -4877,7 +4883,7 @@ function tratarEventos() {
                 sonar('control'); musica.arrancar();
                 const r = cerrarEtapa(ev.etapa, ev.tEtapa);
                 const linea2 = 'Etapa en ' + tiempoTexto(ev.tEtapa) + (r.nueva ? (r.antes !== null ? ' · ¡TU MEJOR!' : '') : r.antes !== null ? ' · mejor ' + tiempoTexto(r.antes) : '');
-                cartel = { t: 0, dur: 2.6, titulo: '¡CONTROL!  +' + ev.extra + ' s', texto: linea2 + '\n+' + miles(ev.bono) + ' puntos · ahora: ' + PISTA.etapas[e.etapa].nombre };
+                cartel = { t: 0, dur: 2.6, enMarcha: true, titulo: '¡CONTROL!  +' + ev.extra + ' s', texto: linea2 + '\n+' + miles(ev.bono) + ' puntos · ahora: ' + PISTA.etapas[e.etapa].nombre };
                 if (e.tiempo - ev.extra >= 30) lograr('margen');
                 lograr('control1');
                 if (ev.etapa === 1) lograr('canon');
