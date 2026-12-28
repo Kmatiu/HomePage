@@ -541,10 +541,13 @@ body {
         .dist .barra.esta span { background: var(--c-v); }
         .cifras { display: flex; justify-content: space-around; text-align: center; margin: 6px 0; }
         .cifras div { font-size: 0.65rem; color: var(--apagado); }
+        .promedio { margin: 4px 0; text-align: center; font-size: 0.85rem; }
         .cifras b { display: block; font-size: 1.4rem; color: var(--texto, #fff); }
         .tabla-est { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
         .tabla-est th, .tabla-est td { padding: 3px 4px; text-align: center; border-bottom: 1px solid var(--borde); }
         .tabla-est td:first-child { text-align: left; }
+        .tabla-est td { white-space: nowrap; }
+        @media (max-width: 360px) { .tabla-est { font-size: 0.7rem; } .tabla-est th, .tabla-est td { padding: 3px 2px; } }
         #compartido { width: 100%; height: 7em; font-size: 0.9rem; margin-top: 6px; }
         #compartido[hidden] { display: none; }
         .ejemplo { display: flex; gap: 4px; justify-content: center; margin: 6px 0; }
@@ -879,6 +882,7 @@ body {
         <p id="finRed" style="display:none;font-weight:700"></p>
         <ol id="finClasif" hidden></ol>
         <div class="cifras" id="finCifras"></div>
+        <p class="promedio" id="finPromedio" hidden></p>
         <div class="dist" id="finDist"></div>
         <p id="finPista" hidden style="font-size:0.85rem">💡 Con pista: esta partida no cuenta en tus estadísticas ni en la racha, y no se comparte.</p>
         <button class="principal" id="btnCompartir" type="button">📤 COMPARTIR</button>
@@ -3583,14 +3587,14 @@ if (![4, 5, 6, 7].includes(ajustes.largo)) ajustes.largo = 5;
 ajustes.contraste = ajustes.contraste === true;
 const guardarAjustes = () => EST.guardar('cincoletras.ajustes', ajustes);
 
-const FILA_VACIA = () => ({ j: 0, g: 0, racha: 0, mejorRacha: 0, dist: [0, 0, 0, 0, 0, 0], ultima: '' });
+const FILA_VACIA = () => ({ j: 0, g: 0, racha: 0, mejorRacha: 0, dist: [0, 0, 0, 0, 0, 0], ultima: '', tSuma: 0, tN: 0 });
 const CLAVES = ['dia', 'p4', 'p5', 'p6', 'p7'];
 function leerEst() {
     const x = EST.leer('cincoletras.estadisticas', null) || {}, v = {};
     const ent = (k) => (Number.isInteger(k) && k >= 0 ? k : 0);
     for (const k of CLAVES) {
         const f = FILA_VACIA(), o = x[k] && typeof x[k] === 'object' ? x[k] : {};
-        for (const c of ['j', 'g', 'racha', 'mejorRacha']) f[c] = ent(o[c]);
+        for (const c of ['j', 'g', 'racha', 'mejorRacha', 'tSuma', 'tN']) f[c] = ent(o[c]);
         if (Array.isArray(o.dist) && o.dist.length === 6) f.dist = o.dist.map(ent);
         f.ultima = typeof o.ultima === 'string' ? o.ultima : '';
         f.contadaDia = typeof o.contadaDia === 'string' ? o.contadaDia : '';
@@ -3628,6 +3632,27 @@ let dia = leerDia();
 let diasHechos = EST.leer('cincoletras.dias', {}); if (!diasHechos || typeof diasHechos !== 'object' || Array.isArray(diasHechos)) diasHechos = {};
 if (dia.fecha && dia.palabras.length) diasHechos[dia.fecha] = dia;
 let diaAtrasado = false;
+/* ---------- El promedio de tiempo al acertar (28-12, sugerencia de un amigo) ----------
+   tSuma y tN: milisegundos y cuántas acertadas los tienen. No vale dividir entre
+   «g»: las de antes del 28-12 se contaron sin apuntar su tiempo. El reloj es de
+   pared, así que una palabra dejada a medias por la mañana y acabada por la noche
+   marca horas: las de más de media hora no entran, o una sola hundiría el promedio. Tampoco la
+   acertada a la primera: el reloj arranca al enviar esa palabra y no llega a correr */
+const TOPE_PROMEDIO = 30 * 60000;
+function apuntarTiempo(f, ms) { if (ms != null && ms >= 1000 && ms <= TOPE_PROMEDIO) { f.tSuma += Math.round(ms); f.tN++; } }
+function promedioTiempo(f) { return f.tN ? textoTiempo(f.tSuma / f.tN) : ''; }
+/* La primera vez se recuperan las del día que el calendario ya tenía guardadas con su
+   tiempo. Una atrasada no cuenta en las cifras: se la reconoce porque se empezó otro día */
+function recuperarTiempos() {
+    const x = EST.leer('cincoletras.estadisticas', null);
+    if (!x || !x.dia || x.dia.tN !== undefined) return;
+    for (const k of Object.keys(diasHechos)) {
+        const d = sanearDia(diasHechos[k]);
+        if (d.estado === 'ganada' && !d.pista && d.t0 && d.fecha && hoy(new Date(d.t0)) === d.fecha) apuntarTiempo(est.dia, d.ms);
+    }
+    guardarEst();
+}
+recuperarTiempos();
 function guardarDia() { if (!diaAtrasado) EST.guardar('cincoletras.dia', dia); if (dia.fecha && dia.palabras.length) { diasHechos[dia.fecha] = dia; EST.guardar('cincoletras.dias', diasHechos); } }
 /* ---------- La pista: de qué trata la palabra (21-12) ----------
    Para acabar la partida sin salirse cuando uno se atasca. El precio:
@@ -4534,6 +4559,7 @@ function contar() {
     if (P.estado === 'ganada') {
         f.g++;
         f.dist[P.filas.length - 1]++;
+        apuntarTiempo(f, crono().ms);
         if (P.modo === 'dia') f.racha = f.ultima === ayerDe(P.fecha) ? f.racha + 1 : 1;
         else f.racha++;
         f.ultima = P.fecha || '';
@@ -4604,13 +4630,14 @@ function mostrarFin() {
         + (crono() && crono().ms != null ? ' · ⏱️ ' + textoTiempo(crono().ms) : '') + (P.categoria ? ' · ' + P.categoria : '');
     const clave = P.modo === 'dia' ? 'dia' : 'p' + P.n;
     if (P.modo === 'red') {
-        $('finCifras').innerHTML = '';
+        $('finCifras').innerHTML = ''; $('finPromedio').hidden = true;
         $('finDist').innerHTML = '';
         $('finRed').style.display = '';
         pintarResultadoRed();
     } else {
         $('finRed').style.display = 'none'; $('finClasif').hidden = true;
         pintarCifras($('finCifras'), clave);
+        pintarPromedio($('finPromedio'), est[clave]);
         pintarDist($('finDist'), est[clave], gano ? P.filas.length : 0);
     }
     $('btnRestart').textContent = P.modo === 'dia' ? '🎯 PRACTICAR' : P.modo === 'red' ? '⚔️ REVANCHA' : 'OTRA PALABRA';
@@ -4631,6 +4658,11 @@ function pintarCifras(el, clave) {
     const racha = clave === 'dia' ? rachaDia() : f.racha;
     el.innerHTML = [[f.j, 'JUGADAS'], [f.j ? Math.round(100 * f.g / f.j) + '%' : '—', 'ACERTADAS'], [racha, 'RACHA'], [f.mejorRacha, 'MEJOR RACHA']]
         .map(([v, t]) => '<div><b>' + v + '</b>' + t + '</div>').join('');
+}
+function pintarPromedio(el, f) {
+    const t = promedioTiempo(f);
+    el.hidden = !t;
+    el.innerHTML = t ? '⏱️ Promedio al acertar: <b>' + t + '</b>' : '';
 }
 function pintarDist(el, f, esta) {
     const max = Math.max(1, ...f.dist);
@@ -4845,16 +4877,17 @@ function pintarMenuJugadores(v) {
     $('fsNombreRed').style.display = enRed ? '' : 'none';
 }
 function pintarEstadisticas() {
-    let h = '<h3 style="margin:4px 0">📅 Palabra del día</h3><div class="cifras" id="estCifrasDia"></div><div class="dist" id="estDistDia"></div>';
+    let h = '<h3 style="margin:4px 0">📅 Palabra del día</h3><div class="cifras" id="estCifrasDia"></div><p class="promedio" id="estPromedioDia"></p><div class="dist" id="estDistDia"></div>';
     const filas = [4, 5, 6, 7].map(n => {
         const f = est['p' + n];
-        return '<tr><td>' + n + ' letras</td><td>' + f.j + '</td><td>' + (f.j ? Math.round(100 * f.g / f.j) + ' %' : '—') + '</td><td>' + f.racha + ' / ' + f.mejorRacha + '</td><td>' + media(f) + '</td></tr>';
+        return '<tr><td>' + n + ' letras</td><td>' + f.j + '</td><td>' + (f.j ? Math.round(100 * f.g / f.j) + ' %' : '—') + '</td><td>' + f.racha + ' / ' + f.mejorRacha + '</td><td>' + media(f) + '</td><td>' + (promedioTiempo(f) || '—') + '</td></tr>';
     }).join('');
-    h += '<h3 style="margin:10px 0 4px">🎯 Práctica</h3><table class="tabla-est"><thead><tr><th></th><th>Jug.</th><th>%</th><th>Racha / mejor</th><th>Media</th></tr></thead><tbody>' + filas + '</tbody></table>';
+    h += '<h3 style="margin:10px 0 4px">🎯 Práctica</h3><table class="tabla-est"><thead><tr><th></th><th>Jug.</th><th>%</th><th>Racha / mejor</th><th>Media</th><th>⏱️</th></tr></thead><tbody>' + filas + '</tbody></table>';
     const r = est.red;
     if (r.j) h += '<p style="font-size:0.85rem">⚔️ Duelos: <b>' + r.g + '</b> ganados, ' + r.e + ' empatados, de ' + r.j + '.</p>';
     $('tablaEstadisticas').innerHTML = h;
     pintarCifras($('estCifrasDia'), 'dia');
+    pintarPromedio($('estPromedioDia'), est.dia);
     pintarDist($('estDistDia'), est.dia, 0);
 }
 function media(f) {
