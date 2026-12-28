@@ -773,7 +773,7 @@ body {
         <p id="notaDia"></p>
 
         <fieldset class="est-grupo">
-            <legend>PRÁCTICA</legend>
+            <legend>LETRAS</legend>
             <div class="opciones iguales" id="grpLargo">
                 <button class="opcion" type="button" data-v="4" aria-pressed="false">4<span class="sub">letras</span></button>
                 <button class="opcion" type="button" data-v="5" aria-pressed="true">5<span class="sub">letras</span></button>
@@ -795,6 +795,14 @@ body {
         <fieldset class="est-grupo" id="fsNombreRed" style="display:none;">
             <legend>TU NOMBRE</legend>
             <input type="text" class="est-campo" id="nombreRed" maxlength="15" autocomplete="off" placeholder="Tu nombre">
+        </fieldset>
+        <fieldset class="est-grupo" id="fsReglas" style="display:none;">
+            <legend>QUIÉN GANA</legend>
+            <div class="opciones iguales" id="grpReglas">
+                <button class="opcion" type="button" data-v="intentos" aria-pressed="true">🎯 MENOS INTENTOS<span class="sub">si empatáis, el más rápido</span></button>
+                <button class="opcion" type="button" data-v="tiempo" aria-pressed="false">⏱️ EL MÁS RÁPIDO<span class="sub">da igual en cuántos intentos</span></button>
+            </div>
+            <p class="est-nota">La regla y las letras las pone quien crea la partida.</p>
         </fieldset>
         <div class="fila-btns" id="btnsRed" style="display:none;">
             <button class="principal" id="btnCrear" type="button">CREAR PARTIDA</button>
@@ -929,7 +937,7 @@ body {
                 <li><b>Palabra del día</b>: la misma para todos. Con la primera palabra que envías arranca un reloj, que se para al acertar (y sigue contando si cierras a medias). Al acabar puedes compartir tus cuadritos (sin la palabra), los intentos y el tiempo, para compararlos con quien quieras.</li>
                 <li><b>Pista</b> 💡 (en la del día y en la práctica): te dice de qué trata la palabra, para acabarla sin salirte. Pero esa partida ya no cuenta en tus estadísticas ni en la racha, y no se puede compartir.</li>
                 <li><b>Práctica</b>: todas las que quieras, de 4, 5, 6 o 7 letras, también con reloj desde la primera palabra que envías.</li>
-                <li><b>Varios móviles</b> (de 2 a 4): la misma palabra a la vez. Uno crea la partida, los demás entran de uno en uno y, cuando estáis, pulsa EMPEZAR. Gana quien la saque en menos intentos; si empatáis, el más rápido. Ves los colores de los demás, no sus letras. Si a alguien se le corta, los demás seguís y puede volver.</li>
+                <li><b>Varios móviles</b> (de 2 a 4): la misma palabra a la vez. Uno crea la partida, los demás entran de uno en uno y, cuando estáis, pulsa EMPEZAR. Quien la crea elige quién gana: <b>menos intentos</b> (si empatáis, el más rápido) o, sin más, <b>el más rápido</b>. Ves los colores de los demás, no sus letras. Si a alguien se le corta, los demás seguís y puede volver.</li>
                 <li><b>Alto contraste</b>: naranja con ✓ y azul con ↔, para quien no distingue bien el verde del amarillo.</li>
             </ul>
             <p style="font-size:0.7rem;color:var(--apagado)">Palabras aceptadas: lista «an-array-of-spanish-words» (licencia MIT, © 2016 Zeke Sikelianos).</p>
@@ -3585,6 +3593,7 @@ const AJ_DEF = { largo: 5, contraste: false };
 let ajustes = Object.assign({}, AJ_DEF, EST.leer('cincoletras.ajustes', {}) || {});
 if (![4, 5, 6, 7].includes(ajustes.largo)) ajustes.largo = 5;
 ajustes.contraste = ajustes.contraste === true;
+if (ajustes.regla !== 'tiempo') ajustes.regla = 'intentos';
 const guardarAjustes = () => EST.guardar('cincoletras.ajustes', ajustes);
 
 const FILA_VACIA = () => ({ j: 0, g: 0, racha: 0, mejorRacha: 0, dist: [0, 0, 0, 0, 0, 0], ultima: '', tSuma: 0, tN: 0 });
@@ -4699,8 +4708,9 @@ async function compartir() {
    Quien crea la partida elige la palabra (de la longitud que tenga marcada) y
    la manda; todos la juegan a la vez. Tras cada intento cada uno manda su
    ESTADO COMPLETO (solo colores, nunca letras): así, tras un corte, basta con
-   volver a mandarlo. Gana quien la saque en menos intentos; si empatan, quien
-   tardó menos en su propio reloj. A quien se corta no se le espera: si vuelve y
+   volver a mandarlo. La regla la pone quien crea y viaja con la palabra: gana
+   quien la saque en menos intentos y, si empatan, quien tardó menos en su propio
+   reloj ('intentos'), o solo cuenta el reloj ('tiempo'). A quien se corta no se le espera: si vuelve y
    la saca, la clasificación se rehace.
    ========================================================== */
 let codigoInvitacion = null;
@@ -4727,18 +4737,19 @@ const sala = Sala.crear({
         volverAlMenu();
     }
 });
-function mensajeEmpezar() { return { tipo: 'empezar', id: P.idPartida, n: P.n, w: P.mostrar, cat: P.categoria }; }
+function mensajeEmpezar() { return { tipo: 'empezar', id: P.idPartida, n: P.n, w: P.mostrar, cat: P.categoria, regla: red.regla }; }
 function nuevoDuelo() {
     const s = Cinco.alAzar(ajustes.largo);
-    empezarDuelo(s[0], s[1], Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36));
+    empezarDuelo(s[0], s[1], Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), ajustes.regla);
     sala.enviar(mensajeEmpezar());
 }
-function empezarDuelo(texto, cat, id) {
+function empezarDuelo(texto, cat, id, regla) {
     P = Object.assign(Cinco.crear({ n: [...Cinco.normalizar(texto)].length, solucion: texto, categoria: cat }), { modo: 'red', idPartida: id });
     red.r = red.nombres.map(() => ({ colores: [], fin: null }));
     red.fin = null; red.contado = false;
+    red.regla = regla === 'tiempo' ? 'tiempo' : 'intentos';     // un móvil con el juego de antes no la manda
     prepararPantalla();
-    EST.avisar('¡A jugar!');
+    EST.avisar(red.regla === 'tiempo' ? '⏱️ ¡A jugar! Gana el más rápido' : '🎯 ¡A jugar! Ganan menos intentos');
     red.t0 = performance.now();
 }
 function mandarEstadoRed() {
@@ -4759,7 +4770,7 @@ function alMensajeRed(de, m) {
         if (de !== 0 || red.yo === 0 || !p) return;
         const n = [...Cinco.normalizar(String(p.w || ''))].length;
         if (n < 4 || n > 7) return;
-        if (!(P && P.modo === 'red' && P.idPartida === p.id)) empezarDuelo(String(p.w), String(p.cat || ''), String(p.id));   // repetido tras reconectar: se sigue
+        if (!(P && P.modo === 'red' && P.idPartida === p.id)) empezarDuelo(String(p.w), String(p.cat || ''), String(p.id), p.regla);   // repetido tras reconectar: se sigue
         if (m.tipo === 'aldia') { red.nombres.forEach((_, k) => { if (k !== red.yo && Array.isArray(m.r) && m.r[k]) red.r[k] = estadoValido(m.r[k]); }); mandarEstadoRed(); pintarRival(); if (gameState === 'fin') pintarResultadoRed(); }
         return;
     }
@@ -4789,13 +4800,13 @@ function pintarRival() {
     });
 }
 /* El resultado entre dos, de quien lo mira: 1 gano, -1 pierdo, 0 empate,
-   null todavía no se sabe */
-function resultadoDuelo(yo, el) {
+   null todavía no se sabe. Acertar gana siempre a no acertar */
+function resultadoDuelo(yo, el, regla) {
     if (!yo || !el) return null;
     const g1 = yo.estado === 'ganada', g2 = el.estado === 'ganada';
     if (g1 !== g2) return g1 ? 1 : -1;
     if (!g1) return 0;
-    if (yo.intentos !== el.intentos) return yo.intentos < el.intentos ? 1 : -1;
+    if (regla !== 'tiempo' && yo.intentos !== el.intentos) return yo.intentos < el.intentos ? 1 : -1;
     if (yo.ms !== el.ms) return yo.ms < el.ms ? 1 : -1;
     return 0;
 }
@@ -4804,8 +4815,8 @@ function pintarResultadoRed() {
     const el = $('finRed');
     if (!red) return;
     const fin = (k) => (k === red.yo ? red.fin : red.r[k].fin), ks = red.nombres.map((_, k) => k);
-    const hechos = ks.filter(k => fin(k)).sort((a, b) => -resultadoDuelo(fin(a), fin(b))), faltan = ks.filter(k => !fin(k)), espera = faltan.filter(estaAqui);
-    const puesto = (k) => hechos.filter(o => resultadoDuelo(fin(k), fin(o)) === -1).length;
+    const hechos = ks.filter(k => fin(k)).sort((a, b) => -resultadoDuelo(fin(a), fin(b), red.regla)), faltan = ks.filter(k => !fin(k)), espera = faltan.filter(estaAqui);
+    const puesto = (k) => hechos.filter(o => resultadoDuelo(fin(k), fin(o), red.regla) === -1).length;
     if (espera.length) el.textContent = '⏳ Esperando a ' + Sala.lista(espera.map(k => red.nombres[k])) + '…';
     else {
         const p = puesto(red.yo), primeros = hechos.filter(k => puesto(k) === 0);
@@ -4817,7 +4828,8 @@ function pintarResultadoRed() {
             guardarEst();
         }
     }
-    const det = (f) => (f.estado === 'ganada' ? f.intentos + (f.intentos === 1 ? ' intento, ' : ' intentos, ') + seg(f.ms) : 'no la sacó');
+    /* delante, lo que decide */
+    const det = (f) => { const i = f.intentos + (f.intentos === 1 ? ' intento' : ' intentos'); return f.estado !== 'ganada' ? 'no la sacó' : red.regla === 'tiempo' ? seg(f.ms) + ', ' + i : i + ', ' + seg(f.ms); };
     Sala.clasificacion($('finClasif'), hechos.map(k => ({ nombre: red.nombres[k], yo: k === red.yo, puesto: puesto(k), texto: det(fin(k)) })).concat(faltan.map(k => ({ nombre: red.nombres[k], yo: false, puesto: null, texto: estaAqui(k) ? 'jugando' : 'sin conexión' }))));
 }
 function revancha() {
@@ -4830,7 +4842,7 @@ function pausar() {
     if (gameState !== 'playing') return;
     gameState = 'paused';
     musica.parar();
-    $('pausaDetalle').textContent = P && P.modo === 'red' ? 'En el duelo el reloj no se para.' : (P && P.modo === 'dia' ? 'La palabra del día se guarda: puedes volver luego.' + (dia.t0 && dia.ms == null ? ' El reloj sigue contando.' : '') : P && P.modo === 'practica' && P.t0 && P.ms == null ? 'El reloj sigue contando.' : '');
+    $('pausaDetalle').textContent = P && P.modo === 'red' ? 'En el duelo el reloj no se para. ' + (red && red.regla === 'tiempo' ? 'Gana el más rápido.' : 'Ganan menos intentos; si empatáis, el más rápido.') : (P && P.modo === 'dia' ? 'La palabra del día se guarda: puedes volver luego.' + (dia.t0 && dia.ms == null ? ' El reloj sigue contando.' : '') : P && P.modo === 'practica' && P.t0 && P.ms == null ? 'El reloj sigue contando.' : '');
     EST.abrir('capaPausa');
 }
 function seguir() {
@@ -4874,7 +4886,7 @@ function pintarMenuJugadores(v) {
     const enRed = v === 'red';
     $('btnPractica').style.display = enRed ? 'none' : '';
     $('btnsRed').style.display = enRed ? '' : 'none';
-    $('fsNombreRed').style.display = enRed ? '' : 'none';
+    $('fsNombreRed').style.display = $('fsReglas').style.display = enRed ? '' : 'none';
 }
 function pintarEstadisticas() {
     let h = '<h3 style="margin:4px 0">📅 Palabra del día</h3><div class="cifras" id="estCifrasDia"></div><p class="promedio" id="estPromedioDia"></p><div class="dist" id="estDistDia"></div>';
@@ -4909,6 +4921,8 @@ crearTeclado();
 EST.grupo('grpLargo', (v) => { ajustes.largo = +v; guardarAjustes(); });
 EST.grupo('grpJugadores', (v) => pintarMenuJugadores(v));
 EST.grupo('grpContraste', (v) => { ajustes.contraste = v === 'alto'; guardarAjustes(); aplicarContraste(); });
+EST.grupo('grpReglas', (v) => { ajustes.regla = v; guardarAjustes(); });
+EST.elegir('grpReglas', ajustes.regla);
 EST.elegir('grpLargo', String(ajustes.largo));
 EST.elegir('grpContraste', ajustes.contraste ? 'alto' : 'normal');
 btn('btnDia', () => calendario.abrir());
@@ -4975,5 +4989,174 @@ window.__cinco = {
 };
 
 </script>
+<!-- ==== COMPAÑÍA ==== -->
+<!-- No se edita aquí: _fuentes/menu-estandar/compania.* y meter-compania.js -->
+<style>
+/* Jugar con alguien: una ventana propia dentro del menú, igual en todos los juegos */
+#pMenu .comp-abrir { display: block; width: 100%; margin: 10px 0 0; padding: 11px 12px; color: var(--texto); }
+#pMenu .comp-abrir span { display: block; margin-top: 2px; font-size: 0.8em; color: var(--apagado); }
+#pMenu .comp-abrir + fieldset, #pMenu .comp-abrir + button { margin-top: 12px; }
+.comp-fuera { display: none !important; }
+/* z-index por debajo de las capas (10 la más baja) y de la sala: tapa el menú y nada más */
+.comp-ventana { position: fixed; inset: 0; z-index: 8; display: flex; justify-content: center; align-items: center; background: var(--fondo);
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-right, 0px) + 10px) calc(env(safe-area-inset-bottom, 0px) + 12px) calc(env(safe-area-inset-left, 0px) + 10px); }
+.comp-ventana[hidden], .comp-ventana [hidden] { display: none !important; }
+.comp-caja { display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: 100%; min-height: 0; border: 2px solid var(--acento); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.comp-cab { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--borde); }
+.comp-cab h2 { flex: 1; min-width: 0; margin: 0; font-size: 1rem; letter-spacing: 1px; text-align: left; color: var(--texto); outline: none; }
+.comp-cab button { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 2px solid var(--borde); border-radius: 10px; background: transparent; color: var(--texto); font: inherit; font-size: 1.1rem; cursor: pointer; touch-action: manipulation; }
+.comp-cuerpo { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 12px 10px 2px; -webkit-overflow-scrolling: touch; }
+.comp-cuerpo fieldset { margin: 0 0 12px; }
+.comp-cuerpo .comp-como { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px; margin: 0 0 14px; }
+.comp-cuerpo .comp-como .opcion { min-width: 0; width: 100%; }
+.comp-nota { margin: 0 2px 12px; font-size: 0.78rem; line-height: 1.5; color: var(--apagado); text-align: center; }
+.comp-partida > .est-nota, .comp-aviso > * { margin: 0 2px 14px !important; font-size: 0.75rem; line-height: 1.5; text-align: center; }
+.comp-partida > .est-nota { color: var(--apagado); }
+.comp-partida > div { margin-bottom: 14px; }
+.comp-pie { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--borde); }
+.comp-pie .principal { margin-top: 0; }
+.comp-pie .fila-btns { margin-top: 0; }
+.comp-pie .fila-btns + .fila-btns, .comp-pie .principal + .fila-btns { margin-top: 8px; }
+@media (max-height: 480px) {
+    .comp-ventana { padding-top: calc(env(safe-area-inset-top, 0px) + 6px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+    .comp-caja { max-width: 760px; }
+    .comp-cab { padding: 3px 4px 3px 12px; }
+    .comp-cab button { width: 40px; height: 40px; }
+    .comp-pie { padding: 6px; }
+    .comp-pie .principal { padding: 10px; }
+}
+</style>
+<script>
+/* JUGAR CON ALGUIEN: la misma ventana en todos los juegos.
+   No cambia cómo juega cada uno: mueve a la ventana los trozos de menú que ya
+   tenía (nombre, reglas, CREAR y UNIRME), con sus ids y sus escuchas, y los
+   devuelve a su sitio al cerrar. Hay dos clases de juego:
+   - con `grupo`: el menú elegía 1 jugador, 2 u otro móvil. Las opciones de
+     compañía (`con`) salen del menú y se eligen en la ventana; al cerrarla se
+     vuelve a la de uno solo. Elegir una por código también la abre (la invitación),
+     y al volver de una partida sigue abierta.
+   - sin `grupo`: el duelo tenía su propio recuadro en el menú.
+   Va dentro de #pMenu: al empezar a jugar se va sola con él. */
+const COMPANIA = {
+    montar(cfg) {
+        const $ = (id) => document.getElementById(id), menu = $('pMenu'), jugar = $(cfg.jugar || 'btnJugar');
+        const grupo = cfg.grupo ? $(cfg.grupo) : null, con = Object.keys(cfg.con || {});
+        const opcion = (v) => grupo.querySelector('.opcion[data-v="' + v + '"]');
+        const elegida = () => { const b = grupo && grupo.querySelector('.opcion[aria-pressed="true"]'); return b ? b.dataset.v : null; };
+        let abierta = false, dentro = false, solo = cfg.solo && cfg.solo[0], ultima = elegida();
+
+        /* ---------- el botón del menú y la ventana ---------- */
+        const boton = document.createElement('button');
+        boton.type = 'button'; boton.id = 'btnCompania'; boton.className = 'secundario comp-abrir';
+        boton.innerHTML = '👥 JUGAR CON ALGUIEN<span></span>';      // textos fijos del juego
+        boton.querySelector('span').textContent = cfg.sub;
+        jugar.after(boton);
+        const v = document.createElement('div');
+        v.className = 'comp-ventana'; v.id = 'ventanaCompania'; v.hidden = true;
+        v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-labelledby', 'compTitulo');
+        v.innerHTML = '<div class="comp-caja"><div class="comp-cab"><h2 id="compTitulo" tabindex="-1">👥 JUGAR CON ALGUIEN</h2><button type="button" id="btnCompaniaCerrar" aria-label="Volver al menú">✕</button></div>' +
+            '<div class="comp-cuerpo"><div class="comp-como" role="group" aria-label="Cómo jugáis"></div><div class="comp-aviso"></div><div class="comp-partida"></div></div><div class="comp-pie"></div></div>';
+        menu.appendChild(v);
+        const como = v.querySelector('.comp-como'), aviso = v.querySelector('.comp-aviso'), partida = v.querySelector('.comp-partida'), pie = v.querySelector('.comp-pie');
+
+        /* ---------- lo que se muda ---------- */
+        const caja = (id) => { const e = $(id); if (!e) throw new Error('compañía: falta #' + id); return cfg.sueltos && cfg.sueltos.includes(id) ? e : e.closest('fieldset') || e; };
+        const mudar = [];
+        const apunta = (el, a) => { if (!mudar.some(m => m.el === el)) mudar.push({ el, a, marca: null }); };
+        apunta($('invitacion') || document.createComment(''), partida);
+        /* por qué está apagado EN ESTE MÓVIL: pegado a los botones y antes de elegir */
+        if (cfg.aviso) apunta($(cfg.aviso), aviso);
+        (cfg.mueve || []).forEach(id => apunta(caja(id), partida));
+        if (grupo) apunta(jugar, pie);
+        (cfg.pie || []).forEach(id => apunta($(id).closest('.fila-btns') || $(id), pie));
+        if ($('btnCrear')) apunta($('btnCrear').closest('.fila-btns'), pie);
+        if (!grupo) ['btnCrear', 'btnUnirme'].forEach(id => { $(id).className = 'principal'; });      // en la ventana son lo principal
+        const invitado = () => { const i = $('invitacion'); return !!i && i.style.display !== 'none'; };
+        function entrar() {
+            if (dentro) return; dentro = true;
+            for (const m of mudar) { if (!m.el.parentNode) continue; m.marca = document.createComment('comp'); m.el.replaceWith(m.marca); m.a.appendChild(m.el); }
+        }
+        function salir() {
+            if (!dentro) return; dentro = false;
+            for (const m of mudar) if (m.marca) { m.marca.replaceWith(m.el); m.marca = null; }
+        }
+
+        /* ---------- las opciones ---------- */
+        const copias = {};
+        if (grupo) {
+            for (const k of con) {
+                const o = opcion(k), b = document.createElement('button');
+                o.classList.add('comp-fuera');      // el original sigue mandando: la copia lo pulsa
+                b.type = 'button'; b.className = 'opcion'; b.dataset.comp = k;
+                b.innerHTML = '<span class="rotulo"></span><span class="sub"></span>';
+                b.addEventListener('click', () => { if (!o.disabled) o.click(); });
+                como.appendChild(b); copias[k] = b;
+            }
+            const quedan = [...grupo.querySelectorAll('.opcion')].filter(o => !o.classList.contains('comp-fuera'));
+            /* con una sola opción no hay nada que elegir: se quita el recuadro */
+            if (quedan.length < 2) (grupo.closest('fieldset') || grupo).classList.add('comp-fuera');
+        }
+        como.hidden = con.length < 2;
+
+        /* sin grupo, el recuadro del duelo estaba siempre en el menú: solo se ve en la ventana */
+        const duelo = grupo ? null : $('nombreRed').closest('fieldset');
+        const nota = document.createElement('p'); nota.className = 'comp-nota'; nota.hidden = true;
+        nota.textContent = (/de 2 a 4/.test(cfg.sub) ? 'Uno crea la partida y los demás se unen, de uno en uno.' : 'Uno crea la partida y el otro se une.') + ' Con wifi: juntos o cada uno en su casa.';
+        partida.appendChild(nota);
+
+        function pintar() {
+            const e = elegida(), acompanado = grupo ? con.includes(e) : abierta;
+            if (grupo && !acompanado && e) solo = e;
+            /* se abre al ELEGIR compañía, no por estar elegida: con una partida a dos
+               guardada (Bubble Bobble) la de uno está apagada y no habría forma de cerrar */
+            if (acompanado && e !== ultima) abierta = true;
+            ultima = e;
+            const estaba = !v.hidden;
+            if (abierta) entrar(); else salir();
+            v.hidden = !abierta;
+            if (duelo) duelo.classList.toggle('comp-fuera', !abierta);
+            nota.hidden = e !== 'red' || invitado();
+            partida.hidden = !acompanado;
+            pie.classList.toggle('comp-fuera', !acompanado);
+            /* JUGAR y lo suyo no pintan nada cuando toca CREAR o UNIRME */
+            if (grupo && $('btnCrear')) for (const el of [jugar].concat((cfg.pie || []).map(id => $(id).closest('.fila-btns') || $(id)))) el.classList.toggle('comp-fuera', e === 'red');
+            for (const k of con) {
+                const o = opcion(k), b = copias[k], sub = o.querySelector('.sub');
+                b.disabled = o.disabled; b.setAttribute('aria-pressed', String(k === e));
+                b.firstChild.textContent = cfg.con[k];
+                b.lastChild.textContent = cfg.subs && cfg.subs[k] || (sub ? sub.textContent : '');
+            }
+            if (abierta && !estaba) { v.querySelector('.comp-cuerpo').scrollTop = 0; if (menu.classList.contains('activa')) v.querySelector('h2').focus({ preventScroll: true }); }
+        }
+        function abrir() {
+            abierta = true;
+            /* con una sola manera de jugar no se pregunta cuál */
+            if (con.length === 1 && !opcion(con[0]).disabled) opcion(con[0]).click();
+            pintar();
+        }
+        function cerrar() {
+            abierta = false;
+            if (grupo && con.includes(elegida())) opcion(solo).click();
+            pintar(); boton.focus({ preventScroll: true });
+        }
+        boton.addEventListener('click', abrir);
+        v.querySelector('#btnCompaniaCerrar').addEventListener('click', cerrar);
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Escape' || !abierta || !menu.classList.contains('activa') || document.querySelector('.capa.activa, .sala-capa:not([hidden]), .enl-capa:not([hidden])')) return;
+            ev.preventDefault(); cerrar();
+        });
+        /* cambios que hace el juego por su cuenta: desactivar 2 jugadores al girar,
+           elegir otro móvil al llegar con una invitación */
+        if (grupo) new MutationObserver(pintar).observe(grupo, { subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'disabled'], childList: true, characterData: true });
+        /* Se entra siempre por el menú: solo una invitación abre la ventana */
+        if (invitado()) abierta = true;
+        else if (grupo && con.includes(elegida())) opcion(solo).click();
+        pintar();
+        return { abrir, cerrar };
+    }
+};
+COMPANIA.montar({"sub":"de 2 a 4, cada uno en su móvil","jugar":"btnPractica","grupo":"grpJugadores","solo":["1"],"con":{"red":"📱 CADA UNO EN EL SUYO"},"mueve":["fsNombreRed","fsReglas","grpLargo"]});
+</script>
+<!-- ==== FIN COMPAÑÍA ==== -->
 </body>
 </html>

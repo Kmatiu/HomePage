@@ -4095,5 +4095,174 @@ if (audio.musica || audio.efectos) {
     document.addEventListener('keydown', desbloquear);
 }
 </script>
+<!-- ==== COMPAÑÍA ==== -->
+<!-- No se edita aquí: _fuentes/menu-estandar/compania.* y meter-compania.js -->
+<style>
+/* Jugar con alguien: una ventana propia dentro del menú, igual en todos los juegos */
+#pMenu .comp-abrir { display: block; width: 100%; margin: 10px 0 0; padding: 11px 12px; color: var(--texto); }
+#pMenu .comp-abrir span { display: block; margin-top: 2px; font-size: 0.8em; color: var(--apagado); }
+#pMenu .comp-abrir + fieldset, #pMenu .comp-abrir + button { margin-top: 12px; }
+.comp-fuera { display: none !important; }
+/* z-index por debajo de las capas (10 la más baja) y de la sala: tapa el menú y nada más */
+.comp-ventana { position: fixed; inset: 0; z-index: 8; display: flex; justify-content: center; align-items: center; background: var(--fondo);
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-right, 0px) + 10px) calc(env(safe-area-inset-bottom, 0px) + 12px) calc(env(safe-area-inset-left, 0px) + 10px); }
+.comp-ventana[hidden], .comp-ventana [hidden] { display: none !important; }
+.comp-caja { display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: 100%; min-height: 0; border: 2px solid var(--acento); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.comp-cab { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--borde); }
+.comp-cab h2 { flex: 1; min-width: 0; margin: 0; font-size: 1rem; letter-spacing: 1px; text-align: left; color: var(--texto); outline: none; }
+.comp-cab button { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 2px solid var(--borde); border-radius: 10px; background: transparent; color: var(--texto); font: inherit; font-size: 1.1rem; cursor: pointer; touch-action: manipulation; }
+.comp-cuerpo { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 12px 10px 2px; -webkit-overflow-scrolling: touch; }
+.comp-cuerpo fieldset { margin: 0 0 12px; }
+.comp-cuerpo .comp-como { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px; margin: 0 0 14px; }
+.comp-cuerpo .comp-como .opcion { min-width: 0; width: 100%; }
+.comp-nota { margin: 0 2px 12px; font-size: 0.78rem; line-height: 1.5; color: var(--apagado); text-align: center; }
+.comp-partida > .est-nota, .comp-aviso > * { margin: 0 2px 14px !important; font-size: 0.75rem; line-height: 1.5; text-align: center; }
+.comp-partida > .est-nota { color: var(--apagado); }
+.comp-partida > div { margin-bottom: 14px; }
+.comp-pie { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--borde); }
+.comp-pie .principal { margin-top: 0; }
+.comp-pie .fila-btns { margin-top: 0; }
+.comp-pie .fila-btns + .fila-btns, .comp-pie .principal + .fila-btns { margin-top: 8px; }
+@media (max-height: 480px) {
+    .comp-ventana { padding-top: calc(env(safe-area-inset-top, 0px) + 6px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+    .comp-caja { max-width: 760px; }
+    .comp-cab { padding: 3px 4px 3px 12px; }
+    .comp-cab button { width: 40px; height: 40px; }
+    .comp-pie { padding: 6px; }
+    .comp-pie .principal { padding: 10px; }
+}
+</style>
+<script>
+/* JUGAR CON ALGUIEN: la misma ventana en todos los juegos.
+   No cambia cómo juega cada uno: mueve a la ventana los trozos de menú que ya
+   tenía (nombre, reglas, CREAR y UNIRME), con sus ids y sus escuchas, y los
+   devuelve a su sitio al cerrar. Hay dos clases de juego:
+   - con `grupo`: el menú elegía 1 jugador, 2 u otro móvil. Las opciones de
+     compañía (`con`) salen del menú y se eligen en la ventana; al cerrarla se
+     vuelve a la de uno solo. Elegir una por código también la abre (la invitación),
+     y al volver de una partida sigue abierta.
+   - sin `grupo`: el duelo tenía su propio recuadro en el menú.
+   Va dentro de #pMenu: al empezar a jugar se va sola con él. */
+const COMPANIA = {
+    montar(cfg) {
+        const $ = (id) => document.getElementById(id), menu = $('pMenu'), jugar = $(cfg.jugar || 'btnJugar');
+        const grupo = cfg.grupo ? $(cfg.grupo) : null, con = Object.keys(cfg.con || {});
+        const opcion = (v) => grupo.querySelector('.opcion[data-v="' + v + '"]');
+        const elegida = () => { const b = grupo && grupo.querySelector('.opcion[aria-pressed="true"]'); return b ? b.dataset.v : null; };
+        let abierta = false, dentro = false, solo = cfg.solo && cfg.solo[0], ultima = elegida();
+
+        /* ---------- el botón del menú y la ventana ---------- */
+        const boton = document.createElement('button');
+        boton.type = 'button'; boton.id = 'btnCompania'; boton.className = 'secundario comp-abrir';
+        boton.innerHTML = '👥 JUGAR CON ALGUIEN<span></span>';      // textos fijos del juego
+        boton.querySelector('span').textContent = cfg.sub;
+        jugar.after(boton);
+        const v = document.createElement('div');
+        v.className = 'comp-ventana'; v.id = 'ventanaCompania'; v.hidden = true;
+        v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-labelledby', 'compTitulo');
+        v.innerHTML = '<div class="comp-caja"><div class="comp-cab"><h2 id="compTitulo" tabindex="-1">👥 JUGAR CON ALGUIEN</h2><button type="button" id="btnCompaniaCerrar" aria-label="Volver al menú">✕</button></div>' +
+            '<div class="comp-cuerpo"><div class="comp-como" role="group" aria-label="Cómo jugáis"></div><div class="comp-aviso"></div><div class="comp-partida"></div></div><div class="comp-pie"></div></div>';
+        menu.appendChild(v);
+        const como = v.querySelector('.comp-como'), aviso = v.querySelector('.comp-aviso'), partida = v.querySelector('.comp-partida'), pie = v.querySelector('.comp-pie');
+
+        /* ---------- lo que se muda ---------- */
+        const caja = (id) => { const e = $(id); if (!e) throw new Error('compañía: falta #' + id); return cfg.sueltos && cfg.sueltos.includes(id) ? e : e.closest('fieldset') || e; };
+        const mudar = [];
+        const apunta = (el, a) => { if (!mudar.some(m => m.el === el)) mudar.push({ el, a, marca: null }); };
+        apunta($('invitacion') || document.createComment(''), partida);
+        /* por qué está apagado EN ESTE MÓVIL: pegado a los botones y antes de elegir */
+        if (cfg.aviso) apunta($(cfg.aviso), aviso);
+        (cfg.mueve || []).forEach(id => apunta(caja(id), partida));
+        if (grupo) apunta(jugar, pie);
+        (cfg.pie || []).forEach(id => apunta($(id).closest('.fila-btns') || $(id), pie));
+        if ($('btnCrear')) apunta($('btnCrear').closest('.fila-btns'), pie);
+        if (!grupo) ['btnCrear', 'btnUnirme'].forEach(id => { $(id).className = 'principal'; });      // en la ventana son lo principal
+        const invitado = () => { const i = $('invitacion'); return !!i && i.style.display !== 'none'; };
+        function entrar() {
+            if (dentro) return; dentro = true;
+            for (const m of mudar) { if (!m.el.parentNode) continue; m.marca = document.createComment('comp'); m.el.replaceWith(m.marca); m.a.appendChild(m.el); }
+        }
+        function salir() {
+            if (!dentro) return; dentro = false;
+            for (const m of mudar) if (m.marca) { m.marca.replaceWith(m.el); m.marca = null; }
+        }
+
+        /* ---------- las opciones ---------- */
+        const copias = {};
+        if (grupo) {
+            for (const k of con) {
+                const o = opcion(k), b = document.createElement('button');
+                o.classList.add('comp-fuera');      // el original sigue mandando: la copia lo pulsa
+                b.type = 'button'; b.className = 'opcion'; b.dataset.comp = k;
+                b.innerHTML = '<span class="rotulo"></span><span class="sub"></span>';
+                b.addEventListener('click', () => { if (!o.disabled) o.click(); });
+                como.appendChild(b); copias[k] = b;
+            }
+            const quedan = [...grupo.querySelectorAll('.opcion')].filter(o => !o.classList.contains('comp-fuera'));
+            /* con una sola opción no hay nada que elegir: se quita el recuadro */
+            if (quedan.length < 2) (grupo.closest('fieldset') || grupo).classList.add('comp-fuera');
+        }
+        como.hidden = con.length < 2;
+
+        /* sin grupo, el recuadro del duelo estaba siempre en el menú: solo se ve en la ventana */
+        const duelo = grupo ? null : $('nombreRed').closest('fieldset');
+        const nota = document.createElement('p'); nota.className = 'comp-nota'; nota.hidden = true;
+        nota.textContent = (/de 2 a 4/.test(cfg.sub) ? 'Uno crea la partida y los demás se unen, de uno en uno.' : 'Uno crea la partida y el otro se une.') + ' Con wifi: juntos o cada uno en su casa.';
+        partida.appendChild(nota);
+
+        function pintar() {
+            const e = elegida(), acompanado = grupo ? con.includes(e) : abierta;
+            if (grupo && !acompanado && e) solo = e;
+            /* se abre al ELEGIR compañía, no por estar elegida: con una partida a dos
+               guardada (Bubble Bobble) la de uno está apagada y no habría forma de cerrar */
+            if (acompanado && e !== ultima) abierta = true;
+            ultima = e;
+            const estaba = !v.hidden;
+            if (abierta) entrar(); else salir();
+            v.hidden = !abierta;
+            if (duelo) duelo.classList.toggle('comp-fuera', !abierta);
+            nota.hidden = e !== 'red' || invitado();
+            partida.hidden = !acompanado;
+            pie.classList.toggle('comp-fuera', !acompanado);
+            /* JUGAR y lo suyo no pintan nada cuando toca CREAR o UNIRME */
+            if (grupo && $('btnCrear')) for (const el of [jugar].concat((cfg.pie || []).map(id => $(id).closest('.fila-btns') || $(id)))) el.classList.toggle('comp-fuera', e === 'red');
+            for (const k of con) {
+                const o = opcion(k), b = copias[k], sub = o.querySelector('.sub');
+                b.disabled = o.disabled; b.setAttribute('aria-pressed', String(k === e));
+                b.firstChild.textContent = cfg.con[k];
+                b.lastChild.textContent = cfg.subs && cfg.subs[k] || (sub ? sub.textContent : '');
+            }
+            if (abierta && !estaba) { v.querySelector('.comp-cuerpo').scrollTop = 0; if (menu.classList.contains('activa')) v.querySelector('h2').focus({ preventScroll: true }); }
+        }
+        function abrir() {
+            abierta = true;
+            /* con una sola manera de jugar no se pregunta cuál */
+            if (con.length === 1 && !opcion(con[0]).disabled) opcion(con[0]).click();
+            pintar();
+        }
+        function cerrar() {
+            abierta = false;
+            if (grupo && con.includes(elegida())) opcion(solo).click();
+            pintar(); boton.focus({ preventScroll: true });
+        }
+        boton.addEventListener('click', abrir);
+        v.querySelector('#btnCompaniaCerrar').addEventListener('click', cerrar);
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Escape' || !abierta || !menu.classList.contains('activa') || document.querySelector('.capa.activa, .sala-capa:not([hidden]), .enl-capa:not([hidden])')) return;
+            ev.preventDefault(); cerrar();
+        });
+        /* cambios que hace el juego por su cuenta: desactivar 2 jugadores al girar,
+           elegir otro móvil al llegar con una invitación */
+        if (grupo) new MutationObserver(pintar).observe(grupo, { subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'disabled'], childList: true, characterData: true });
+        /* Se entra siempre por el menú: solo una invitación abre la ventana */
+        if (invitado()) abierta = true;
+        else if (grupo && con.includes(elegida())) opcion(solo).click();
+        pintar();
+        return { abrir, cerrar };
+    }
+};
+COMPANIA.montar({"sub":"en este móvil o cada uno en el suyo","grupo":"grpModo","solo":["maquina"],"con":{"dos":"👥 EN ESTE MÓVIL","red":"📱 CADA UNO EN EL SUYO"},"mueve":["inpJ1","fsNombreRed"]});
+</script>
+<!-- ==== FIN COMPAÑÍA ==== -->
 </body>
 </html>

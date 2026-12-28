@@ -3712,6 +3712,7 @@ const ArteRanas = (() => {
         const q = g.createRadialGradient(-3, -4, 1, 0, 0, 15); q.addColorStop(0, alfa(fondo, k * 0.35)); q.addColorStop(0.7, alfa(fondo, k * 0.75)); q.addColorStop(1, alfa(fondo, Math.min(1, k * 1.7))); oval(g, 0, 0, 14.6, 14.6, q);
         g.strokeStyle = alfa(oscuro(borde, 0.45), 0.55); g.lineWidth = 2.8; g.beginPath(); g.arc(0, 0, 14.6, 0, 7); g.stroke(); g.strokeStyle = borde; g.lineWidth = 1.6; g.stroke();
         for (const [a, b, c] of [[0.5, 1.3, 'rgba(255,170,230,0.6)'], [1.5, 2.3, 'rgba(255,240,150,0.5)']]) { g.strokeStyle = c; g.lineWidth = 1.8; g.beginPath(); g.arc(0, 0, 11.8, a, b); g.stroke(); }
+        for (const [r0, a, b, c, w] of [[13, 2.5, 3.9, 'rgba(120,255,220,0.5)', 1.6], [12.6, 4.1, 5.6, 'rgba(150,170,255,0.55)', 1.8], [9.6, 0.4, 1.7, 'rgba(255,255,255,0.28)', 1.4]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(0, 0, r0, a, b); g.stroke(); }
         oval(g, -5.6, -6.6, 4.4, 2.4, 'rgba(255,255,255,0.92)', -0.7); oval(g, -9.6, -1.4, 1, 1.6, 'rgba(255,255,255,0.8)'); oval(g, 6.6, 7.4, 2, 1, 'rgba(255,255,255,0.6)', -0.7);
     }
     const SIGNO = {
@@ -3758,19 +3759,75 @@ const ArteRanas = (() => {
         { hasta: 100, nombre: 'volcan', cielo: ['#22080c', '#5a1614'], base: '#b8403c', deco: '#8a2620', b: 'ladrillo', r: 'nada', rc: '#ff9a5a' }
     ];
     const SECRETO = { nombre: 'tesoro', cielo: ['#2e2008', '#6a4c14'], base: '#e8b52e', deco: '#a87a20', b: 'puntos', r: 'nada', rc: '#fff0a8' };
+    /* Piezas de los paisajes. Tres planos en todos: lo lejano, casi del color del cielo;
+       lo cercano, más oscuro. Lo que brilla lleva su resplandor (lumbre) */
+    const lumbre = (g, x, y, R, c, a) => { const q = g.createRadialGradient(x, y, 0, x, y, R); q.addColorStop(0, alfa(c, a)); q.addColorStop(0.45, alfa(c, a * 0.35)); q.addColorStop(1, alfa(c, 0)); g.fillStyle = q; g.fillRect(x - R, y - R, R * 2, R * 2); };
+    const haces = (g, W, H, r, c, a, n) => { for (let i = 0; i < (n || 6); i++) { const x = (i + r()) * W / (n || 6), w = 14 + r() * 34, q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, alfa(c, a)); q.addColorStop(1, alfa(c, 0)); for (const k of [1, 0.55]) poligono(g, [[x - w * k * 0.5, 0], [x + w * k * 0.5, 0], [x - 70 + w * k, H], [x - 70 - w * k, H]], q); } };
+    const lomas = (g, W, H, r, alto, amp, c) => { const a = r() * 9, b = 40 + r() * 40; Pinceles.silueta(g, W, H, x => alto + Math.sin(x / b + a) * amp + Math.sin(x / (b * 0.37) + a * 2) * amp * 0.3, c); };
+    const hoja = (g, x, y, l, a, w, c) => { const X = Math.cos(a) * l, Y = Math.sin(a) * l; g.fillStyle = c; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + X * 0.5 - Y * w, y + Y * 0.5 + X * w, x + X, y + Y); g.quadraticCurveTo(x + X * 0.5 + Y * w, y + Y * 0.5 - X * w, x, y); g.fill(); };
+    const helecho = (g, r, x, y, t, c) => { for (let k = 0; k < 7; k++) { const a = -2.7 + k * 0.37, l = t * (0.8 + r() * 0.35), ex = x + Math.cos(a) * l, ey = y + Math.sin(a) * l * 0.9; for (let q = 0.2; q < 1; q += 0.11) { const px = x + (ex - x) * q, py = y + (ey - y) * q + q * q * t * 0.3; for (const s of [-1, 1]) hoja(g, px, py, t * 0.24 * (1.15 - q), a + s * 0.95, 0.2, k % 2 ? c : claro(c, 0.1)); } } };
+    const pez = (g, x, y, t, c, s) => { oval(g, x, y, t, t * 0.45, c); poligono(g, [[x - s * t * 0.8, y], [x - s * t * 1.6, y - t * 0.5], [x - s * t * 1.6, y + t * 0.5]], c); };
+    const roca = (g, r, x, y, w, h, c) => { const P = [[x - w, y]]; for (let i = 1; i < 7; i++) { const a = Math.PI * (1 - i / 7), k = 0.85 + r() * 0.3; P.push([x + Math.cos(a) * w * k, y - Math.sin(a) * h * k]); } P.push([x + w, y]); suave(g, P, vertical(g, y - h, y, claro(c, 0.16), oscuro(c, 0.25))); };
+    const tronco = (g, r, x, w, H, c) => { const q = g.createLinearGradient(x - w, 0, x + w, 0); q.addColorStop(0, oscuro(c, 0.35)); q.addColorStop(0.35, claro(c, 0.1)); q.addColorStop(1, oscuro(c, 0.45)); g.fillStyle = q; g.beginPath(); g.moveTo(x - w * 0.55, 0); g.bezierCurveTo(x - w * 0.4, H * 0.5, x - w * 0.6, H * 0.8, x - w * 1.3, H); g.lineTo(x + w * 1.3, H); g.bezierCurveTo(x + w * 0.6, H * 0.8, x + w * 0.4, H * 0.5, x + w * 0.55, 0); g.fill(); g.strokeStyle = alfa(oscuro(c, 0.6), 0.4); g.lineWidth = 1.2; for (let i = 0; i < 5; i++) { const a = x + (r() - 0.5) * w * 0.8, b = r() * H * 0.8; g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo(a + 3, b + 30, a - 1, b + 50 + r() * 40); g.stroke(); } };
+    const abeto = (g, x, y, h, c, nieve) => { for (let i = 0; i < 4; i++) { const b = y - h * i * 0.2, a = h * (0.26 - i * 0.05); poligono(g, [[x, b - h * 0.36], [x + a, b], [x, b - h * 0.03], [x - a, b]], i % 2 ? c : oscuro(c, 0.14)); if (nieve) poligono(g, [[x, b - h * 0.36], [x + a * 0.5, b - h * 0.18], [x, b - h * 0.2], [x - a * 0.5, b - h * 0.16]], nieve); } };
+    const antorcha = (g, x, y, c) => { lumbre(g, x, y - 8, 78, '#ffa040', 0.5); poligono(g, [[x - 4, y], [x + 4, y], [x + 2, y + 18], [x - 2, y + 18]], oscuro(c, 0.5)); suave(g, [[x - 5, y], [x - 4, y - 9], [x, y - 20], [x + 4, y - 9], [x + 5, y]], '#ff9a3a'); suave(g, [[x - 2.6, y], [x - 2, y - 6], [x, y - 12], [x + 2, y - 6], [x + 2.6, y]], '#fff0b0'); };
+    const cristal = (g, r, x, y, t, c, sg) => { lumbre(g, x, y - sg * t * 0.5, t * 1.7, claro(c, 0.3), 0.32); for (let k = -2; k <= 2; k++) { const a = k * 0.3 + (r() - 0.5) * 0.1, l = t * (1 - Math.abs(k) * 0.2), w = t * 0.13, X = Math.sin(a), Y = -Math.cos(a) * sg, px = x + k * w * 1.1, p = (d, q) => [px + X * q - Y * d * sg, y + Y * q + X * d * sg]; poligono(g, [p(-w, 0), p(-w, l * 0.8), p(0, l), p(w, l * 0.8), p(w, 0)], k % 2 ? c : oscuro(c, 0.12)); poligono(g, [p(0, 0), p(0, l), p(w, l * 0.8), p(w, 0)], claro(c, 0.25)); } };
     const ESCENA = {
-        charca(g, W, H, c, r) { for (let i = 0; i < 6; i++) { const x = r() * W; poligono(g, [[x, 0], [x + 26, 0], [x - 60, H], [x - 120, H]], alfa('#8fe6e0', 0.05)); } for (let i = 0; i < 16; i++) { const x = r() * W, h = 90 + r() * 200, m = (r() - 0.5) * 30; linea(g, [[x, H], [x + m * 0.4, H - h * 0.5], [x + m, H - h]], c, 3 + r() * 3); if (i % 2) { caja(g, x + m - 4, H - h - 26, 8, 30, 4); g.fillStyle = oscuro(c, 0.25); g.fill(); } } for (let i = 0; i < 5; i++) { const x = r() * W, y = 60 + r() * 200, a = 22 + r() * 18; oval(g, x, y, a, a * 0.3, claro(c, 0.06)); oval(g, x, y - a * 0.2, a * 0.22, a * 0.2, alfa('#ffb0d0', 0.4)); } },
-        selva(g, W, H, c, r) { for (let i = 0; i < 6; i++) { const x = (i + r() * 0.8) * W / 6, w = 16 + r() * 22; rect(g, x, 0, w, H, oscuro(c, 0.3)); rect(g, x, 0, w * 0.3, H, oscuro(c, 0.16)); } for (let i = 0; i < 13; i++) { const x = r() * W, y = r() * H, a = r() * 6; for (let k = -3; k <= 3; k++) { g.save(); g.translate(x, y); g.rotate(a + k * 0.36); oval(g, 24, 0, 25, 4.4, k % 2 ? c : claro(c, 0.08)); g.restore(); } } for (let i = 0; i < 7; i++) { const x = r() * W, l = 70 + r() * 170; g.strokeStyle = oscuro(c, 0.1); g.lineWidth = 2.6; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + 24, l * 0.6, x, l); g.stroke(); oval(g, x, l, 5, 8, alfa('#ffd27a', 0.35)); } },
-        cueva(g, W, H, c, r) { for (let i = 0; i < 18; i++) { const x = r() * W, w = 14 + r() * 26, h = 40 + r() * 120, a = i % 2; poligono(g, a ? [[x - w, 0], [x + w, 0], [x + 3, h]] : [[x - w, H], [x + w, H], [x + 3, H - h]], oscuro(c, 0.3)); } for (let i = 0; i < 15; i++) { const x = r() * W, y = r() * H, t = 12 + r() * 26; for (let k = -1; k < 2; k++) { const d = Math.sin(k * 0.6) * t, q = t * (1 - Math.abs(k) * 0.35); poligono(g, [[x - 4 + k * 4, y], [x + d - 3, y - q], [x + d + 1, y - q - 5], [x + d + 5, y - q], [x + 5 + k * 4, y]], k ? c : claro(c, 0.2)); } } },
-        jardin(g, W, H, c, r) { for (let i = 0; i < 11; i++) { const x = r() * W, y = 60 + r() * (H - 120), t = 12 + r() * 18; g.strokeStyle = alfa('#5f8a5a', 0.55); g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 14, (y + H) / 2, x, H); g.stroke(); for (let k = 0; k < 6; k++) oval(g, x + Math.cos(k * 1.047) * t * 0.75, y + Math.sin(k * 1.047) * t * 0.75, t * 0.5, t * 0.5, k % 2 ? c : claro(c, 0.12)); oval(g, x, y, t * 0.42, t * 0.42, alfa('#ffd27a', 0.5)); } },
-        noche(g, W, H, c, r) { for (let i = 0; i < 70; i++) oval(g, r() * W, r() * H * 0.8, 0.5 + r(), 0.5 + r(), 'rgba(255,255,255,0.5)'); oval(g, W * 0.76, H * 0.2, 70, 70, alfa('#fff6d0', 0.07)); oval(g, W * 0.76, H * 0.2, 42, 42, '#c9c6b8'); for (const [x, y, q] of [[-12, -10, 9], [14, 8, 11], [-6, 18, 6]]) oval(g, W * 0.76 + x, H * 0.2 + y, q, q, '#aeaca6'); for (let k = 0; k < 3; k++) Pinceles.silueta(g, W, H, (x) => 60 + (2 - k) * 46 + Math.sin(x / (50 + k * 17) + k * 2) * 26, mezcla(c, '#0c1740', 0.2 + k * 0.25)); },
-        hielo(g, W, H, c, r) { for (let i = 0; i < 6; i++) monte(g, r, (i + r() * 0.6) * W / 5, H, 70 + r() * 60, 170 + r() * 190, claro(c, 0.05), oscuro(c, 0.2), ['#a9cfe4', '#86b4cf']); for (let i = 0; i < 26; i++) { const x = i * W / 25, h = 14 + r() * 46; poligono(g, [[x - 9, 0], [x + 9, 0], [x + 1, h]], claro(c, 0.18)); } for (let i = 0; i < 40; i++) oval(g, r() * W, r() * H, 1 + r() * 1.3, 1 + r() * 1.3, 'rgba(255,255,255,0.4)'); },
-        otono(g, W, H, c, r) { for (let i = 0; i < 9; i++) arbol(g, r, r() * W, H - r() * 60, 190 + r() * 190, [c, oscuro(c, 0.18), '#a8582c'][i % 3], oscuro(c, 0.45)); for (let i = 0; i < 26; i++) { const x = r() * W, y = r() * H; oval(g, x, y, 4.4, 2, alfa(['#e0923c', '#c95f2c', '#e8bf4a'][i % 3], 0.6), r() * 6); } },
-        templo(g, W, H, c, r) { for (let i = 0; i < 5; i++) { const x = 20 + i * (W - 40) / 4; rect(g, x - 17, 50, 34, H, oscuro(c, 0.18)); for (let k = 0; k < 4; k++) rect(g, x - 14 + k * 8, 50, 3, H, c); placa(g, x - 24, 36, 48, 16, 3, claro(c, 0.08), 0); } for (let i = 0; i < 4; i++) { const x = 78 + i * (W - 40) / 4, y = 150 + (i % 2) * 130; oval(g, x, y, 24, 24, alfa('#e4bf48', 0.22)); oval(g, x, y, 9, 9, alfa('#e4bf48', 0.4)); for (let k = 0; k < 8; k++) raya(g, x + Math.cos(k * 0.785) * 28, y + Math.sin(k * 0.785) * 28, x + Math.cos(k * 0.785) * 36, y + Math.sin(k * 0.785) * 36, alfa('#e4bf48', 0.32), 3); } },
-        castillo(g, W, H, c, r) { for (let y = 0; y < H; y += 26) for (let x = -((y / 26) % 2) * 22; x < W; x += 44) { caja(g, x + 1, y + 1, 42, 24, 2); g.fillStyle = alfa(c, 0.14 + r() * 0.16); g.fill(); } for (let i = 0; i < 3; i++) { const x = 90 + i * 170, y = 110 + (i % 2) * 120; g.fillStyle = oscuro(c, 0.45); g.beginPath(); g.moveTo(x - 20, y + 58); g.lineTo(x - 20, y); g.arc(x, y, 20, Math.PI, 0); g.lineTo(x + 20, y + 58); g.fill(); for (let k = 0; k < 9; k++) oval(g, x - 15 + r() * 30, y - 12 + r() * 62, 0.9, 0.9, 'rgba(255,255,255,0.6)'); rect(g, x - 1.4, y - 20, 2.8, 78, c); rect(g, x - 20, y + 14, 40, 2.8, c); poligono(g, [[x + 64, 40], [x + 100, 40], [x + 100, 130], [x + 82, 114], [x + 64, 130]], alfa(['#b04a6a', '#4a7ab0', '#b08a3a'][i], 0.45)); } },
-        canon(g, W, H, c, r) { oval(g, W * 0.28, H * 0.24, 62, 62, alfa('#ffd08a', 0.14)); oval(g, W * 0.28, H * 0.24, 34, 34, alfa('#ffd08a', 0.45)); for (let i = 0; i < 5; i++) Pinceles.meseta(g, r, r() * W, H, 80 + r() * 90, 130 + r() * 200, i % 2 ? c : oscuro(c, 0.18)); },
-        volcan(g, W, H, c, r) { poligono(g, [[W * 0.1, H], [W * 0.4, H * 0.28], [W * 0.6, H * 0.28], [W * 0.92, H]], oscuro(c, 0.45)); poligono(g, [[W * 0.4, H * 0.28], [W * 0.6, H * 0.28], [W * 0.56, H * 0.36], [W * 0.52, H * 0.31], [W * 0.49, H * 0.55], [W * 0.45, H * 0.34]], alfa('#ff7a2e', 0.6)); oval(g, W * 0.5, H * 0.24, 110, 70, alfa('#ff7a2e', 0.13)); for (let i = 0; i < 44; i++) oval(g, r() * W, r() * H, 0.8 + r() * 1.4, 0.8 + r() * 1.4, alfa('#ffb060', 0.5)); for (let x = 0; x < W; x += 6) rect(g, x, H - 14 - Math.sin(x / 22) * 5, 6, 40, alfa('#ff6a2a', 0.45)); },
-        tesoro(g, W, H, c, r) { for (let i = 0; i < 9; i++) { const x = r() * W, y = r() * H, a = r() * 6; for (let k = 0; k < 8; k++) { const q = a + k * 0.785; poligono(g, [[x + Math.cos(q) * 14, y + Math.sin(q) * 14], [x + Math.cos(q + 0.16) * 42, y + Math.sin(q + 0.16) * 42], [x + Math.cos(q - 0.16) * 42, y + Math.sin(q - 0.16) * 42]], alfa(c, 0.4)); } } for (let i = 0; i < 60; i++) { const x = r() * W, y = H - r() * r() * 120; oval(g, x, y, 8, 4, c); oval(g, x, y - 1.4, 8, 4, claro(c, 0.2)); } }
+        charca(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#2f9aa0', '#0c4256'); g.fillRect(0, 0, W, H); lumbre(g, W * 0.55, -20, 330, '#d8fff0', 0.5); haces(g, W, H, r, '#d0fff0', 0.17, 7); lomas(g, W, H, r, 95, 22, mezcla(c, '#0c4256', 0.25)); for (let i = 0; i < 5; i++) pez(g, r() * W, 120 + r() * 220, 7 + r() * 7, alfa('#0c4256', 0.55), r() < 0.5 ? 1 : -1);
+            const junco = (x, h, m, q, col) => { linea(g, [[x, H], [x + m * 0.35, H - h * 0.5], [x + m, H - h]], col, q); hoja(g, x, H, h * 0.72, -1.57 + m * 0.012, 0.05, col); hoja(g, x + 3, H, h * 0.5, -1.2, 0.07, col); caja(g, x + m - q * 1.3, H - h - 26, q * 2.6, 30, q); g.fillStyle = oscuro(col, 0.28); g.fill(); };
+            for (let i = 0; i < 11; i++) junco(r() * W, 150 + r() * 170, (r() - 0.5) * 34, 2.6, mezcla(c, '#2f9aa0', 0.3)); for (let i = 0; i < 6; i++) roca(g, r, r() * W, H + 4, 34 + r() * 46, 30 + r() * 46, '#1a5a66'); for (let i = 0; i < 8; i++) junco(r() * W, 80 + r() * 150, (r() - 0.5) * 30, 4, '#14606a');
+            /* nenúfares vistos desde abajo, con su tallo y su flor */ for (let i = 0; i < 6; i++) { const x = (i + 0.2 + r() * 0.6) * W / 6, y = 34 + r() * 90, a = 26 + r() * 20; g.strokeStyle = alfa('#14606a', 0.8); g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 14, y + 120, x - 20, y + 220, x + 6, H); g.stroke(); oval(g, x, y + 3, a, a * 0.3, '#12555c'); oval(g, x, y, a, a * 0.28, '#3f9a6a'); poligono(g, [[x, y], [x + a, y - 5], [x + a, y + 4]], '#2f9aa0'); if (i % 2) for (let k = -2; k <= 2; k++) hoja(g, x - 6, y - 1, 15, -1.57 + k * 0.42, 0.22, k % 2 ? '#ffb8d0' : '#ffd8e4'); }
+            for (let i = 0; i < 26; i++) { const x = r() * W, y = r() * H, q = 1.4 + r() * 3.4; g.strokeStyle = 'rgba(220,255,250,0.4)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, q, 0, 7); g.stroke(); oval(g, x - q * 0.3, y - q * 0.3, q * 0.25, q * 0.25, 'rgba(255,255,255,0.6)'); }
+        },
+        selva(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#7ab868', '#1c4a34'); g.fillRect(0, 0, W, H); lumbre(g, W * 0.4, 30, 330, '#f4ffc0', 0.6); for (let i = 0; i < 9; i++) tronco(g, r, (i + r() * 0.8) * W / 9, 9 + r() * 8, H, mezcla(c, '#7ab868', 0.35)); haces(g, W, H, r, '#f4ffc0', 0.18, 6); for (let i = 0; i < 5; i++) tronco(g, r, (i + r() * 0.8) * W / 5, 20 + r() * 14, H, mezcla(c, '#3a3a20', 0.4));
+            for (let i = 0; i < 60; i++) hoja(g, r() * W, -8 + r() * 50, 26 + r() * 30, 0.5 + r() * 2.2, 0.24, i % 3 ? oscuro(c, 0.15) : c); for (let i = 0; i < 7; i++) { const x = r() * W, l = 70 + r() * 170; g.strokeStyle = oscuro(c, 0.3); g.lineWidth = 2.6; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + 24, l * 0.6, x, l); g.stroke(); for (let k = 0.2; k < 1; k += 0.16) hoja(g, x + 24 * 2 * k * (1 - k), l * k, 11, k * 40 % 2 < 1 ? 0.5 : 2.6, 0.3, c); for (let k = 0; k < 5; k++) hoja(g, x, l, 9, k * 1.257, 0.35, '#ff9a5a'); }
+            for (let i = 0; i < 8; i++) helecho(g, r, r() * W, H - r() * 90, 44 + r() * 40, i % 2 ? '#2a6a42' : '#357a48');
+        },
+        cueva(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#2a1a58', '#5a3a98'); g.fillRect(0, 0, W, H); lumbre(g, W * 0.5, H * 0.55, 290, '#b07aff', 0.5); lumbre(g, W * 0.2, H * 0.85, 190, '#5ad0ff', 0.32);
+            for (const [k, col] of [[0, mezcla('#5a3a98', '#2a1a58', 0.35)], [1, '#2f1e5e'], [2, '#21144a']]) for (let i = 0; i < 13; i++) { const x = r() * W, w = 14 + r() * 24, h = 40 + r() * (150 - k * 30), a = i % 2, d = r() * 6 - 3; g.fillStyle = a ? vertical(g, 0, h, col, claro(col, 0.12)) : vertical(g, H - h, H, claro(col, 0.12), col); g.beginPath(); if (a) { g.moveTo(x - w, 0); g.quadraticCurveTo(x - w * 0.2, h * 0.35, x + d, h); g.quadraticCurveTo(x + w * 0.25, h * 0.35, x + w, 0); } else { g.moveTo(x - w, H); g.quadraticCurveTo(x - w * 0.2, H - h * 0.35, x + d, H - h); g.quadraticCurveTo(x + w * 0.25, H - h * 0.35, x + w, H); } g.fill(); }
+            for (let i = 0; i < 13; i++) { const sg = r() < 0.7 ? 1 : -1; cristal(g, r, r() * W, sg > 0 ? H - r() * 200 : r() * 90, 20 + r() * 34, ['#9a6ae8', '#5ab8f0', '#e07ad8'][i % 3], sg); } for (let i = 0; i < 40; i++) oval(g, r() * W, r() * H, 0.6 + r(), 0.6 + r(), 'rgba(230,215,255,0.6)');
+        },
+        jardin(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#f0a0b8', '#7a3a78'); g.fillRect(0, 0, W, H); lumbre(g, W * 0.7, 90, 300, '#fff0c8', 0.7); oval(g, W * 0.7, 90, 30, 30, 'rgba(255,246,216,0.75)'); lomas(g, W, H, r, 190, 24, '#c0708e'); lomas(g, W, H, r, 120, 22, '#95507e'); lomas(g, W, H, r, 60, 16, '#6c3a6c');
+            for (let i = 0; i < 15; i++) { const x = (i + r() * 0.7) * W / 15, y = 110 + r() * (H - 180), t = 11 + r() * 17, k0 = i % 3, col = ['#e878ae', '#f0a86a', '#b880e0'][k0], v = '#54785c'; g.strokeStyle = v; g.lineWidth = 3.4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 14, (y + H) / 2, x, H); g.stroke(); hoja(g, x + 5, (y + H) / 2 + 20, 30, -0.6, 0.3, v); hoja(g, x + 5, (y + H) / 2 + 44, 28, -2.5, 0.3, v); for (const [m, q, o] of [[9, 1.15, 0], [9, 0.78, 0.35]]) for (let k = 0; k < m; k++) hoja(g, x, y, t * q * 1.25, k / m * 6.283 + o, 0.26, q > 1 ? oscuro(col, 0.12) : claro(col, 0.18)); oval(g, x, y, t * 0.3, t * 0.28, '#ffd27a'); oval(g, x - 1, y - 1.4, t * 0.16, t * 0.12, '#fff0b8'); }
+            for (let i = 0; i < 6; i++) { const x = r() * W, y = 40 + r() * 280, q = 5 + r() * 4; for (const z of [-1, 1]) { hoja(g, x, y, q * 1.7, -1.57 + z * 0.9, 0.5, '#fff0d8'); hoja(g, x, y, q, 1.57 - z * 0.8, 0.5, '#ffc890'); } }
+        },
+        noche(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#101c50', '#4a68b0'); g.fillRect(0, 0, W, H); for (let i = 0; i < 110; i++) { const q = 0.5 + r() * r() * 1.8; oval(g, r() * W, r() * H * 0.75, q, q, 'rgba(255,255,255,' + (0.35 + r() * 0.5) + ')'); } const X = W * 0.76, Y = H * 0.2; lumbre(g, X, Y, 170, '#fff2c8', 0.6); oval(g, X, Y, 40, 40, bola(g, X - 6, Y - 6, 44, '#e8e2c8')); for (const [x, y, q] of [[-12, -10, 8], [14, 8, 10], [-6, 18, 5], [12, -18, 4]]) oval(g, X + x, Y + y, q, q * 0.9, 'rgba(140,136,130,0.5)');
+            for (let i = 0; i < 6; i++) { const x = r() * W, y = 60 + r() * 150, w = 40 + r() * 50; for (let k = 0; k < 5; k++) oval(g, x + (k - 2) * w * 0.36, y, w * 0.34, 7 + r() * 5, 'rgba(150,175,235,0.2)'); } lomas(g, W, H, r, 170, 28, '#3a5596');
+            const casa = (x, y, w, h, col) => { rect(g, x, y - h, w, h + 90, col); poligono(g, [[x - 5, y - h], [x + w / 2, y - h - w * 0.6], [x + w + 5, y - h]], oscuro(col, 0.3)); rect(g, x + w * 0.72, y - h - w * 0.55, 5, 16, oscuro(col, 0.3)); for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) if (r() < 0.75) { lumbre(g, x + w * (0.3 + a * 0.4), y - h + 14 + b * 22, 16, '#ffd070', 0.5); rect(g, x + w * (0.3 + a * 0.4) - 3.4, y - h + 9 + b * 22, 7, 10, '#ffd98a'); } }; for (let i = 0; i < 7; i++) casa((i + r() * 0.5) * W / 7, H - 90 - r() * 40, 34 + r() * 20, 46 + r() * 36, '#2c4180'); lomas(g, W, H, r, 74, 16, '#1c2c62'); for (let i = 0; i < 12; i++) abeto(g, r() * W, H - 30 - r() * 34, 50 + r() * 50, '#16244f');
+        },
+        hielo(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#173a62', '#8ac4dc'); g.fillRect(0, 0, W, H); for (const [y, col, q] of [[90, '#5affc0', 5], [130, '#6ab8ff', 6], [70, '#b080ff', 7]]) { g.lineCap = 'butt'; for (let x = 0; x < W; x += 4) { const b = y + Math.sin(x / 60 + q) * 26 + Math.sin(x / 23 + q) * 7, h = 60 + Math.sin(x / 31 + q * 2) * 26, z = g.createLinearGradient(0, b - h, 0, b); z.addColorStop(0, alfa(col, 0)); z.addColorStop(1, alfa(col, 0.34)); rect(g, x, b - h, 4, h, z); } }
+            for (let k = 0; k < 2; k++) for (let i = 0; i < 6; i++) monte(g, r, (i + r() * 0.6) * W / 5, H, 70 + r() * 60, 230 - k * 70 + r() * 110, mezcla('#cfe8f4', '#5a9ac0', 0.45 + k * 0.25), mezcla('#3f7aa4', '#2a5a84', k), ['#f2faff', '#b4d6ea']); for (let i = 0; i < 16; i++) abeto(g, r() * W, H - r() * 60, 50 + r() * 70, '#2a5f7a', 'rgba(240,250,255,0.75)'); lomas(g, W, H, r, 40, 12, '#c4e2f0'); for (let i = 0; i < 26; i++) { const x = i * W / 25, h = 14 + r() * 50; poligono(g, [[x - 9, 0], [x + 9, 0], [x + 1, h]], 'rgba(200,235,250,0.6)'); poligono(g, [[x - 2, 0], [x + 3, 0], [x + 1, h * 0.8]], 'rgba(255,255,255,0.55)'); }
+        },
+        otono(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#f0b868', '#6a3c24'); g.fillRect(0, 0, W, H); lumbre(g, W * 0.35, 110, 330, '#fff0b8', 0.7); lomas(g, W, H, r, 150, 26, '#b87840'); for (let i = 0; i < 9; i++) tronco(g, r, (i + r() * 0.8) * W / 9, 7 + r() * 7, H, '#a06a3c'); haces(g, W, H, r, '#fff0b8', 0.16, 6); for (let i = 0; i < 5; i++) tronco(g, r, (i + 0.1 + r() * 0.8) * W / 5, 16 + r() * 12, H, '#5c3620');
+            const H1 = ['#e8923a', '#d8602c', '#f0bc4a', '#b84a28']; for (let i = 0; i < 26; i++) { const x = r() * W, y = -6 + r() * 105, t = 22 + r() * 24; for (let k = 0; k < 26; k++) { const a = r() * 6.28, d = Math.sqrt(r()) * t; hoja(g, x + Math.cos(a) * d * 1.3, y + Math.sin(a) * d * 0.7, 9 + r() * 6, r() * 6.28, 0.34, k % 5 ? H1[i % 4] : claro(H1[i % 4], 0.22)); } } lomas(g, W, H, r, 34, 9, '#8a4c26'); for (let i = 0; i < 150; i++) hoja(g, r() * W, i < 100 ? H - r() * 40 : r() * H, 7 + r() * 5, r() * 6.28, 0.34, H1[i % 4]);
+        },
+        templo(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#3c2258', '#a06a80'); g.fillRect(0, 0, W, H); lumbre(g, W * 0.5, H * 0.62, 300, '#ffd890', 0.6); for (let y = 0; y < H; y += 30) for (let x = -((y / 30) % 2) * 28; x < W; x += 56) { caja(g, x + 1, y + 1, 54, 28, 2); g.fillStyle = alfa(r() < 0.5 ? '#c890a0' : '#4a2a60', 0.1 + r() * 0.12); g.fill(); }
+            for (let i = 0; i < 4; i++) { const x = 72 + i * (W - 40) / 4, y = 190 + (i % 2) * 60; lumbre(g, x, y, 70, '#ffd060', 0.4); g.strokeStyle = '#e8c258'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 24, 0, 7); g.stroke(); oval(g, x, y, 12, 12, bola(g, x - 3, y - 3, 14, '#f0cc60')); for (let k = 0; k < 12; k++) { const a = k * 0.524; poligono(g, [[x + Math.cos(a - 0.1) * 28, y + Math.sin(a - 0.1) * 28], [x + Math.cos(a) * 40, y + Math.sin(a) * 40], [x + Math.cos(a + 0.1) * 28, y + Math.sin(a + 0.1) * 28]], '#d8ac48'); } }
+            for (let i = 0; i < 5; i++) { const x = 20 + i * (W - 40) / 4, q = g.createLinearGradient(x - 18, 0, x + 18, 0); q.addColorStop(0, '#5a3468'); q.addColorStop(0.35, '#d0a0a8'); q.addColorStop(1, '#4a2858'); rect(g, x - 17, 50, 34, H, q); for (let k = 0; k < 5; k++) rect(g, x - 14 + k * 6.4, 58, 1.6, H, 'rgba(50,24,70,0.4)'); for (const [y, w, h] of [[34, 26, 10], [44, 22, 8], [H - 30, 23, 8], [H - 22, 27, 24]]) placa(g, x - w, y, w * 2, h, 3, vertical(g, y, y + h, '#e0b8b4', '#7a4a74'), 0); hoja(g, x - 2, 140 + r() * 60, 40, 1.2, 0.16, '#5a8a58'); } rect(g, 0, 0, W, 34, vertical(g, 0, 34, '#5a3468', '#8a5a80')); for (let x = 6; x < W; x += 22) { g.strokeStyle = '#d8ac48'; g.lineWidth = 2; g.strokeRect(x, 10, 12, 12); }
+        },
+        castillo(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#262a58', '#5a5f98'); g.fillRect(0, 0, W, H); for (let y = 0; y < H; y += 26) for (let x = -((y / 26) % 2) * 22; x < W; x += 44) { caja(g, x + 1, y + 1, 42, 24, 3); g.fillStyle = vertical(g, y, y + 26, mezcla('#7a80b8', '#3a3f74', 0.3 + r() * 0.5), mezcla('#5a5f98', '#2a2e5c', 0.4 + r() * 0.4)); g.fill(); rect(g, x + 3, y + 2, 38, 1.2, 'rgba(210,220,255,0.18)'); }
+            for (let i = 0; i < 3; i++) { const x = 90 + i * 170, y = 130 + (i % 2) * 90; lumbre(g, x, y + 20, 110, ['#7ab8ff', '#ffb0d8', '#a8ffb8'][i], 0.4); g.save(); g.beginPath(); g.moveTo(x - 24, y + 74); g.lineTo(x - 24, y); g.arc(x, y, 24, Math.PI, 0); g.lineTo(x + 24, y + 74); g.closePath(); g.lineWidth = 9; g.strokeStyle = '#8a90c4'; g.stroke(); g.clip(); for (let a = -24; a < 24; a += 12) for (let b = -24; b < 74; b += 14) rect(g, x + a, y + b, 12, 14, [['#4a90e0', '#8ac8ff', '#ffd870', '#6a6ae0'], ['#e85a9a', '#ffa8c8', '#ffd870', '#a05ae0'], ['#4ac07a', '#a0f0a0', '#ffe080', '#3a90b0']][i][Math.floor(r() * 4)]); g.strokeStyle = '#20234c'; g.lineWidth = 2; for (let a = -24; a <= 24; a += 12) { g.beginPath(); g.moveTo(x + a, y - 24); g.lineTo(x + a, y + 74); g.stroke(); } for (let b = -24; b <= 74; b += 14) { g.beginPath(); g.moveTo(x - 24, y + b); g.lineTo(x + 24, y + b); g.stroke(); } g.restore(); const bc = ['#b04a6a', '#4a7ab0', '#b08a3a'][i]; g.fillStyle = vertical(g, 40, 170, claro(bc, 0.12), oscuro(bc, 0.35)); g.beginPath(); g.moveTo(x + 62, 40); g.lineTo(x + 106, 40); g.lineTo(x + 106, 160); g.lineTo(x + 84, 138); g.lineTo(x + 62, 160); g.fill(); rect(g, x + 58, 36, 52, 5, '#d8b050'); oval(g, x + 84, 84, 11, 11, '#e8c860'); oval(g, x + 84, 84, 6, 6, bc); } for (const [x, y] of [[36, 260], [175, 330], [345, 330], [W - 40, 260]]) antorcha(g, x, y, '#8a7a90');
+        },
+        canon(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#5a2a4a', '#ff9a58'); g.fillRect(0, 0, W, H); const X = W * 0.3, Y = H * 0.36; lumbre(g, X, Y, 260, '#ffe0a0', 0.8); oval(g, X, Y, 32, 32, '#fff0c8'); for (let i = 0; i < 7; i++) oval(g, r() * W, 40 + r() * 170, 60 + r() * 70, 4 + r() * 6, 'rgba(255,200,170,0.28)'); for (const [n, h, col] of [[5, 210, '#c8705a'], [5, 150, '#a04e44'], [4, 90, '#74343a']]) for (let i = 0; i < n; i++) Pinceles.meseta(g, r, (i + r() * 0.7) * W / n, H, 50 + r() * 60, h + r() * 90, col); lomas(g, W, H, r, 34, 10, '#5c2830');
+            for (let i = 0; i < 7; i++) { const x = r() * W, y = H - 20 - r() * 20, h = 40 + r() * 46, k = '#3f5a4a'; g.lineCap = 'round'; linea(g, [[x, y], [x, y - h]], k, 9); linea(g, [[x, y - h * 0.45], [x + 14, y - h * 0.5], [x + 14, y - h * 0.8]], k, 6); linea(g, [[x, y - h * 0.3], [x - 13, y - h * 0.34], [x - 13, y - h * 0.62]], k, 6); linea(g, [[x - 2, y - 2], [x - 2, y - h]], 'rgba(255,190,130,0.4)', 1.6); }
+        },
+        volcan(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#1c0a14', '#8a2c1c'); g.fillRect(0, 0, W, H); const X = W * 0.5, Y = H * 0.28; for (let i = 0; i < 16; i++) { const a = i / 16; lumbre(g, X + Math.sin(i * 1.7) * 60 * a - 30 * a, Y - 10 - a * 120, 40 + a * 60, '#4a2a30', 0.6); } lumbre(g, X, Y, 210, '#ff8a30', 0.75); poligono(g, [[W * 0.04, H], [W * 0.26, H * 0.62], [W * 0.41, Y], [W * 0.59, Y], [W * 0.76, H * 0.6], [W * 0.97, H]], vertical(g, Y, H, '#5a201c', '#2a0e14')); oval(g, X, Y + 1, W * 0.09, 6, '#ffb040');
+            const rio = (P, w) => { for (const [k, col] of [[2.6, 'rgba(255,90,30,0.35)'], [1.2, '#ff6a20'], [0.5, '#ffd870']]) linea(g, P, col, w * k); }; rio([[X - 20, Y + 4], [X - 34, Y + 90], [X - 16, Y + 170], [X - 60, H]], 9); rio([[X + 26, Y + 4], [X + 50, Y + 110], [X + 34, Y + 200], [X + 96, H]], 7); rio([[X, Y + 4], [X + 6, Y + 70]], 6); for (let i = 0; i < 9; i++) roca(g, r, r() * W, H + 2, 26 + r() * 40, 34 + r() * 60, '#2c1018'); g.fillStyle = vertical(g, H - 26, H, '#ffb040', '#e8401a'); g.fillRect(0, H - 14, W, 14); lumbre(g, X, H, 300, '#ff6a20', 0.5); for (let i = 0; i < 70; i++) { const q = 0.7 + r() * 1.7; oval(g, r() * W, r() * H, q, q, alfa(i % 2 ? '#ffb060' : '#ffe0a0', 0.75)); }
+        },
+        tesoro(g, W, H, c, r) {
+            g.fillStyle = vertical(g, 0, H, '#4a3210', '#b88428'); g.fillRect(0, 0, W, H); lumbre(g, W / 2, H * 0.7, 320, '#fff0a0', 0.7); haces(g, W, H, r, '#fff0b0', 0.2, 7); const mon = (x, y) => { oval(g, x, y + 1.6, 8, 4, '#8a5a14'); oval(g, x, y, 8, 4, '#f0c040'); oval(g, x - 1, y - 0.6, 5, 2.2, '#ffe68a'); }; for (const [x0, w, h] of [[60, 130, 120], [250, 170, 90], [430, 140, 150]]) { const L = []; for (let i = 0; i < 190; i++) { const u = r() * 2 - 1; L.push([x0 + u * w, H - r() * h * (1 - Math.abs(u))]); } L.sort((a, b) => a[1] - b[1]); L.forEach(q => mon(q[0], q[1])); } for (let i = 0; i < 12; i++) { const x = r() * W, y = H - 14 - r() * 70; cristal(g, r, x, y, 13 + r() * 9, ['#e84a6a', '#4ac0e8', '#6ad86a'][i % 3], 1); } for (let i = 0; i < 26; i++) { const x = r() * W, y = r() * H, q = 2 + r() * 4; poligono(g, [[x, y - q], [x + q * 0.2, y - q * 0.2], [x + q, y], [x + q * 0.2, y + q * 0.2], [x, y + q], [x - q * 0.2, y + q * 0.2], [x - q, y], [x - q * 0.2, y - q * 0.2]], 'rgba(255,248,210,0.8)'); }
+        }
     };
     function bloque(g, tm, x, y, r, v) {
         const T = 20, b = tm.base, k = r();
@@ -3785,13 +3842,17 @@ const ArteRanas = (() => {
     function habitacion(g, W, H, mapa, COLS, FILAS, tm, ronda) {
         const T = 20, r = dado(97 + ronda * 31), hay = (x, y) => x < 0 || x >= COLS || (y >= 0 && y < FILAS && mapa[y * COLS + x] === 1);
         g.fillStyle = vertical(g, 0, H, tm.cielo[0], tm.cielo[1]); g.fillRect(0, 0, W, H);
-        g.globalAlpha = 0.62; ESCENA[tm.nombre](g, W, H, tm.deco, r); g.globalAlpha = 1;
+        ESCENA[tm.nombre](g, W, H, tm.deco, r);
         /* velo: acerca todo el fondo a un mismo tono */
-        g.fillStyle = alfa(tm.cielo[0], 0.3); g.fillRect(0, 0, W, H);
+        g.fillStyle = alfa(tm.cielo[0], 0.42); g.fillRect(0, 0, W, H); { const q = g.createRadialGradient(W / 2, H * 0.45, 120, W / 2, H * 0.5, 370); q.addColorStop(0, alfa(tm.cielo[0], 0)); q.addColorStop(1, alfa(oscuro(tm.cielo[0], 0.4), 0.6)); g.fillStyle = q; g.fillRect(0, 0, W, H); }
         g.fillStyle = 'rgba(4,4,20,0.42)'; for (let y = 0; y < FILAS; y++) for (let x = 0; x < COLS; x++) if (mapa[y * COLS + x] === 1) g.fillRect(x * T + 4, y * T + 5, T, T);
         const todos = (f) => { for (let y = 0; y < FILAS; y++) for (let x = 0; x < COLS; x++) if (mapa[y * COLS + x] === 1) f(x, y, x * T, y * T); };
         todos((x, y, a, b) => bloque(g, tm, a, b, r));
         const luz = claro(tm.base, 0.55), som = oscuro(tm.base, 0.5);
+        /* luz y manchas a lo grande por encima de las fichas: que el muro sea una pieza */
+        { const z = new Path2D(); todos((x, y, a, b) => z.rect(a, b, T, T)); g.save(); g.clip(z); g.fillStyle = vertical(g, 0, H, alfa('#ffffff', 0.1), alfa('#0a0a2a', 0.34)); g.fillRect(0, 0, W, H); for (let i = 0; i < 34; i++) { const x = r() < 0.6 ? (r() < 0.5 ? r() * 44 : W - r() * 44) : r() * W, y = r() * H, R = 16 + r() * 34; lumbre(g, x, y, R, i % 3 ? som : luz, i % 3 ? 0.4 : 0.24); } if (tm.b !== 'cristal') { g.strokeStyle = alfa(som, 0.55); g.lineWidth = 1.2; for (let i = 0; i < 26; i++) { let x = r() < 0.7 ? (r() < 0.5 ? r() * 40 : W - r() * 40) : r() * W, y = r() * H; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (r() - 0.5) * 11; y += 4 + r() * 7; g.lineTo(x, y); } g.stroke(); } } g.restore(); }
+        /* lo que cuelga por debajo de las plataformas */
+        const CUELGA = { musgo: tm.rc, nieve: '#eafaff', arena: tm.rc, crema: tm.rc, nada: alfa(som, 0.9) }; todos((x, y, a, b) => { if (hay(x, y + 1) || y >= FILAS - 1) return; for (let k = 0; k < 3; k++) { if (r() < 0.45) continue; const q = a + 2 + r() * 16, h = 4 + r() * 9; if (tm.r === 'musgo') { linea(g, [[q, b + T - 1], [q + 1.6, b + T + h * 0.5], [q - 0.6, b + T + h]], oscuro(CUELGA.musgo, 0.3), 1.3); oval(g, q - 0.6, b + T + h, 1.4, 2, oscuro(CUELGA.musgo, 0.12)); } else poligono(g, [[q - 2.6, b + T - 0.6], [q + 2.6, b + T - 0.6], [q + 0.3, b + T + h * 0.8]], tm.r === 'nieve' ? 'rgba(225,246,255,0.85)' : som); } });
         todos((x, y, a, b) => {
             const u = !hay(x, y - 1), d = !hay(x, y + 1), i = !hay(x - 1, y), e = !hay(x + 1, y);
             if (d) { rect(g, a, b + T - 5, T, 5, alfa(som, 0.65)); rect(g, a, b + T - 1.6, T, 1.6, N); } if (e) { rect(g, a + T - 3.4, b, 3.4, T, alfa(som, 0.5)); rect(g, a + T - 1.5, b, 1.5, T, N); } if (i) { rect(g, a + 1.5, b, 2, T, alfa(luz, 0.6)); rect(g, a, b, 1.5, T, N); }
@@ -6138,5 +6199,174 @@ window.__pb = {
 };
 })();
 </script>
+<!-- ==== COMPAÑÍA ==== -->
+<!-- No se edita aquí: _fuentes/menu-estandar/compania.* y meter-compania.js -->
+<style>
+/* Jugar con alguien: una ventana propia dentro del menú, igual en todos los juegos */
+#pMenu .comp-abrir { display: block; width: 100%; margin: 10px 0 0; padding: 11px 12px; color: var(--texto); }
+#pMenu .comp-abrir span { display: block; margin-top: 2px; font-size: 0.8em; color: var(--apagado); }
+#pMenu .comp-abrir + fieldset, #pMenu .comp-abrir + button { margin-top: 12px; }
+.comp-fuera { display: none !important; }
+/* z-index por debajo de las capas (10 la más baja) y de la sala: tapa el menú y nada más */
+.comp-ventana { position: fixed; inset: 0; z-index: 8; display: flex; justify-content: center; align-items: center; background: var(--fondo);
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-right, 0px) + 10px) calc(env(safe-area-inset-bottom, 0px) + 12px) calc(env(safe-area-inset-left, 0px) + 10px); }
+.comp-ventana[hidden], .comp-ventana [hidden] { display: none !important; }
+.comp-caja { display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: 100%; min-height: 0; border: 2px solid var(--acento); border-radius: 16px; background: var(--panel); overflow: hidden; }
+.comp-cab { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--borde); }
+.comp-cab h2 { flex: 1; min-width: 0; margin: 0; font-size: 1rem; letter-spacing: 1px; text-align: left; color: var(--texto); outline: none; }
+.comp-cab button { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 2px solid var(--borde); border-radius: 10px; background: transparent; color: var(--texto); font: inherit; font-size: 1.1rem; cursor: pointer; touch-action: manipulation; }
+.comp-cuerpo { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 12px 10px 2px; -webkit-overflow-scrolling: touch; }
+.comp-cuerpo fieldset { margin: 0 0 12px; }
+.comp-cuerpo .comp-como { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px; margin: 0 0 14px; }
+.comp-cuerpo .comp-como .opcion { min-width: 0; width: 100%; }
+.comp-nota { margin: 0 2px 12px; font-size: 0.78rem; line-height: 1.5; color: var(--apagado); text-align: center; }
+.comp-partida > .est-nota, .comp-aviso > * { margin: 0 2px 14px !important; font-size: 0.75rem; line-height: 1.5; text-align: center; }
+.comp-partida > .est-nota { color: var(--apagado); }
+.comp-partida > div { margin-bottom: 14px; }
+.comp-pie { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--borde); }
+.comp-pie .principal { margin-top: 0; }
+.comp-pie .fila-btns { margin-top: 0; }
+.comp-pie .fila-btns + .fila-btns, .comp-pie .principal + .fila-btns { margin-top: 8px; }
+@media (max-height: 480px) {
+    .comp-ventana { padding-top: calc(env(safe-area-inset-top, 0px) + 6px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+    .comp-caja { max-width: 760px; }
+    .comp-cab { padding: 3px 4px 3px 12px; }
+    .comp-cab button { width: 40px; height: 40px; }
+    .comp-pie { padding: 6px; }
+    .comp-pie .principal { padding: 10px; }
+}
+</style>
+<script>
+/* JUGAR CON ALGUIEN: la misma ventana en todos los juegos.
+   No cambia cómo juega cada uno: mueve a la ventana los trozos de menú que ya
+   tenía (nombre, reglas, CREAR y UNIRME), con sus ids y sus escuchas, y los
+   devuelve a su sitio al cerrar. Hay dos clases de juego:
+   - con `grupo`: el menú elegía 1 jugador, 2 u otro móvil. Las opciones de
+     compañía (`con`) salen del menú y se eligen en la ventana; al cerrarla se
+     vuelve a la de uno solo. Elegir una por código también la abre (la invitación),
+     y al volver de una partida sigue abierta.
+   - sin `grupo`: el duelo tenía su propio recuadro en el menú.
+   Va dentro de #pMenu: al empezar a jugar se va sola con él. */
+const COMPANIA = {
+    montar(cfg) {
+        const $ = (id) => document.getElementById(id), menu = $('pMenu'), jugar = $(cfg.jugar || 'btnJugar');
+        const grupo = cfg.grupo ? $(cfg.grupo) : null, con = Object.keys(cfg.con || {});
+        const opcion = (v) => grupo.querySelector('.opcion[data-v="' + v + '"]');
+        const elegida = () => { const b = grupo && grupo.querySelector('.opcion[aria-pressed="true"]'); return b ? b.dataset.v : null; };
+        let abierta = false, dentro = false, solo = cfg.solo && cfg.solo[0], ultima = elegida();
+
+        /* ---------- el botón del menú y la ventana ---------- */
+        const boton = document.createElement('button');
+        boton.type = 'button'; boton.id = 'btnCompania'; boton.className = 'secundario comp-abrir';
+        boton.innerHTML = '👥 JUGAR CON ALGUIEN<span></span>';      // textos fijos del juego
+        boton.querySelector('span').textContent = cfg.sub;
+        jugar.after(boton);
+        const v = document.createElement('div');
+        v.className = 'comp-ventana'; v.id = 'ventanaCompania'; v.hidden = true;
+        v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-labelledby', 'compTitulo');
+        v.innerHTML = '<div class="comp-caja"><div class="comp-cab"><h2 id="compTitulo" tabindex="-1">👥 JUGAR CON ALGUIEN</h2><button type="button" id="btnCompaniaCerrar" aria-label="Volver al menú">✕</button></div>' +
+            '<div class="comp-cuerpo"><div class="comp-como" role="group" aria-label="Cómo jugáis"></div><div class="comp-aviso"></div><div class="comp-partida"></div></div><div class="comp-pie"></div></div>';
+        menu.appendChild(v);
+        const como = v.querySelector('.comp-como'), aviso = v.querySelector('.comp-aviso'), partida = v.querySelector('.comp-partida'), pie = v.querySelector('.comp-pie');
+
+        /* ---------- lo que se muda ---------- */
+        const caja = (id) => { const e = $(id); if (!e) throw new Error('compañía: falta #' + id); return cfg.sueltos && cfg.sueltos.includes(id) ? e : e.closest('fieldset') || e; };
+        const mudar = [];
+        const apunta = (el, a) => { if (!mudar.some(m => m.el === el)) mudar.push({ el, a, marca: null }); };
+        apunta($('invitacion') || document.createComment(''), partida);
+        /* por qué está apagado EN ESTE MÓVIL: pegado a los botones y antes de elegir */
+        if (cfg.aviso) apunta($(cfg.aviso), aviso);
+        (cfg.mueve || []).forEach(id => apunta(caja(id), partida));
+        if (grupo) apunta(jugar, pie);
+        (cfg.pie || []).forEach(id => apunta($(id).closest('.fila-btns') || $(id), pie));
+        if ($('btnCrear')) apunta($('btnCrear').closest('.fila-btns'), pie);
+        if (!grupo) ['btnCrear', 'btnUnirme'].forEach(id => { $(id).className = 'principal'; });      // en la ventana son lo principal
+        const invitado = () => { const i = $('invitacion'); return !!i && i.style.display !== 'none'; };
+        function entrar() {
+            if (dentro) return; dentro = true;
+            for (const m of mudar) { if (!m.el.parentNode) continue; m.marca = document.createComment('comp'); m.el.replaceWith(m.marca); m.a.appendChild(m.el); }
+        }
+        function salir() {
+            if (!dentro) return; dentro = false;
+            for (const m of mudar) if (m.marca) { m.marca.replaceWith(m.el); m.marca = null; }
+        }
+
+        /* ---------- las opciones ---------- */
+        const copias = {};
+        if (grupo) {
+            for (const k of con) {
+                const o = opcion(k), b = document.createElement('button');
+                o.classList.add('comp-fuera');      // el original sigue mandando: la copia lo pulsa
+                b.type = 'button'; b.className = 'opcion'; b.dataset.comp = k;
+                b.innerHTML = '<span class="rotulo"></span><span class="sub"></span>';
+                b.addEventListener('click', () => { if (!o.disabled) o.click(); });
+                como.appendChild(b); copias[k] = b;
+            }
+            const quedan = [...grupo.querySelectorAll('.opcion')].filter(o => !o.classList.contains('comp-fuera'));
+            /* con una sola opción no hay nada que elegir: se quita el recuadro */
+            if (quedan.length < 2) (grupo.closest('fieldset') || grupo).classList.add('comp-fuera');
+        }
+        como.hidden = con.length < 2;
+
+        /* sin grupo, el recuadro del duelo estaba siempre en el menú: solo se ve en la ventana */
+        const duelo = grupo ? null : $('nombreRed').closest('fieldset');
+        const nota = document.createElement('p'); nota.className = 'comp-nota'; nota.hidden = true;
+        nota.textContent = (/de 2 a 4/.test(cfg.sub) ? 'Uno crea la partida y los demás se unen, de uno en uno.' : 'Uno crea la partida y el otro se une.') + ' Con wifi: juntos o cada uno en su casa.';
+        partida.appendChild(nota);
+
+        function pintar() {
+            const e = elegida(), acompanado = grupo ? con.includes(e) : abierta;
+            if (grupo && !acompanado && e) solo = e;
+            /* se abre al ELEGIR compañía, no por estar elegida: con una partida a dos
+               guardada (Bubble Bobble) la de uno está apagada y no habría forma de cerrar */
+            if (acompanado && e !== ultima) abierta = true;
+            ultima = e;
+            const estaba = !v.hidden;
+            if (abierta) entrar(); else salir();
+            v.hidden = !abierta;
+            if (duelo) duelo.classList.toggle('comp-fuera', !abierta);
+            nota.hidden = e !== 'red' || invitado();
+            partida.hidden = !acompanado;
+            pie.classList.toggle('comp-fuera', !acompanado);
+            /* JUGAR y lo suyo no pintan nada cuando toca CREAR o UNIRME */
+            if (grupo && $('btnCrear')) for (const el of [jugar].concat((cfg.pie || []).map(id => $(id).closest('.fila-btns') || $(id)))) el.classList.toggle('comp-fuera', e === 'red');
+            for (const k of con) {
+                const o = opcion(k), b = copias[k], sub = o.querySelector('.sub');
+                b.disabled = o.disabled; b.setAttribute('aria-pressed', String(k === e));
+                b.firstChild.textContent = cfg.con[k];
+                b.lastChild.textContent = cfg.subs && cfg.subs[k] || (sub ? sub.textContent : '');
+            }
+            if (abierta && !estaba) { v.querySelector('.comp-cuerpo').scrollTop = 0; if (menu.classList.contains('activa')) v.querySelector('h2').focus({ preventScroll: true }); }
+        }
+        function abrir() {
+            abierta = true;
+            /* con una sola manera de jugar no se pregunta cuál */
+            if (con.length === 1 && !opcion(con[0]).disabled) opcion(con[0]).click();
+            pintar();
+        }
+        function cerrar() {
+            abierta = false;
+            if (grupo && con.includes(elegida())) opcion(solo).click();
+            pintar(); boton.focus({ preventScroll: true });
+        }
+        boton.addEventListener('click', abrir);
+        v.querySelector('#btnCompaniaCerrar').addEventListener('click', cerrar);
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Escape' || !abierta || !menu.classList.contains('activa') || document.querySelector('.capa.activa, .sala-capa:not([hidden]), .enl-capa:not([hidden])')) return;
+            ev.preventDefault(); cerrar();
+        });
+        /* cambios que hace el juego por su cuenta: desactivar 2 jugadores al girar,
+           elegir otro móvil al llegar con una invitación */
+        if (grupo) new MutationObserver(pintar).observe(grupo, { subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'disabled'], childList: true, characterData: true });
+        /* Se entra siempre por el menú: solo una invitación abre la ventana */
+        if (invitado()) abierta = true;
+        else if (grupo && con.includes(elegida())) opcion(solo).click();
+        pintar();
+        return { abrir, cerrar };
+    }
+};
+COMPANIA.montar({"sub":"cada uno en su móvil","mueve":["grpDuelo"]});
+</script>
+<!-- ==== FIN COMPAÑÍA ==== -->
 </body>
 </html>
