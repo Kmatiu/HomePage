@@ -3337,8 +3337,6 @@ body.sala-avisa #pJuego, body.sala-avisa .capa.activa { padding-bottom: calc(env
      empieza el doble más alto que haya salido, y está obligado a ponerlo:
      a cuatro es siempre el seis doble. A dos, si no hay dobles, la ficha
      más alta.
-   Para mayores (a dos): cada, cuántas fichas se dan; hasta, el número más alto;
-     robaUna, se roba una sola y, si no vale, se pasa.
    poner(e, j, f, lado)   lado: 0 izquierda, 1 derecha
    robar(e, j)            solo si no puede poner y queda montón
    pasar(e, j)            solo si no puede ni poner ni robar
@@ -3374,11 +3372,11 @@ function primera(manos) {
     return mejor;
 }
 function crear(op) {
-    const n = op.n === 2 ? 2 : 4, r = azar(op.semilla), hasta = op.hasta || 6, cada = op.cada || 7, todas = barajar(F.map((_, k) => k).filter(k => F[k][1] <= hasta), r);
-    const manos = Array.from({ length: n }, (_, j) => todas.slice(j * cada, (j + 1) * cada));
+    const n = op.n === 2 ? 2 : 4, r = azar(op.semilla), todas = barajar(F.map((_, k) => k), r);
+    const manos = Array.from({ length: n }, (_, j) => todas.slice(j * 7, j * 7 + 7));
     const e = {
-        n, parejas: n === 4 && !!op.parejas, robar: n === 2 && !!op.robar, robaUna: !!op.robaUna, desempate: op.desempate === 'mano' ? 'mano' : 'nula',
-        manos, monton: todas.slice(n * cada), cadena: [], ext: [-1, -1], turno: 0, sale: 0, forzada: -1,
+        n, parejas: n === 4 && !!op.parejas, robar: n === 2 && !!op.robar, desempate: op.desempate === 'mano' ? 'mano' : 'nula',
+        manos, monton: todas.slice(n * 7), cadena: [], ext: [-1, -1], turno: 0, sale: 0, forzada: -1,
         jugadas: [], seguidos: 0, fase: 'jugar', fin: null
     };
     if (op.sale == null) { const p = primera(manos); e.turno = p.j; e.forzada = p.f; } else e.turno = op.sale;
@@ -3394,8 +3392,7 @@ function caben(mano, ext, forzada) {
     return l;
 }
 const puede = (e, j) => caben(e.manos[j], e.ext, e.forzada);
-const acabaDeRobar = (e, j) => { const u = e.jugadas[e.jugadas.length - 1]; return !!u && u.j === j && u.que === 'roba'; };
-const puedeRobar = (e, j) => e.robar && e.monton.length > 0 && !puede(e, j).length && !(e.robaUna && acabaDeRobar(e, j));
+const puedeRobar = (e, j) => e.robar && e.monton.length > 0 && !puede(e, j).length;
 
 function toca(e, j) { if (e.fase !== 'jugar') throw new Error('la mano ha acabado'); if (e.turno !== j) throw new Error('no le toca'); }
 function poner(e, j, f, lado) {
@@ -4413,9 +4410,10 @@ function colocarCadena(quieta) {
         const c = V.cadena[k]; let el = ui.puestas.get(c.f); const nueva = !el;
         if (nueva) { el = document.createElement('div'); el.className = 'ficha'; el.dataset.f = c.f; el.setAttribute('role', 'img'); el.setAttribute('aria-label', etiqueta(c.f)); mesa.appendChild(el); ui.puestas.set(c.f, el); }
         const x = a.x + enc.dx + p.x * enc.u, y = a.y + enc.dy + p.y * enc.u, w = (p.h ? 2 : 1) * enc.u - 1, h = (p.h ? 1 : 2) * enc.u - 1, clave = '' + p.a + p.b + p.h;
+        const gira = !nueva && el.classList.contains('tumbada') !== p.h;      // de tumbada a de pie, sin transición: se estiraba por el camino
         if (el.dataset.c !== clave) { el.dataset.c = clave; el.style.backgroundImage = url(Arte.ficha(p.a, p.b, p.h)); el.classList.toggle('tumbada', p.h); }
         if (nueva && !quieta && ui.origen) { const o = ui.origen, pri = p.a === D.F[c.f][0]; situar(el, o.x, o.y, w, h, p.h ? (pri ? 90 : -90) : (pri ? 0 : 180), o.w / enc.u, true); el.style.zIndex = 50; }
-        situar(el, x, y, w, h, 0, 1, quieta || (nueva && !ui.origen)); if (!nueva) el.style.zIndex = 10;
+        situar(el, x, y, w, h, 0, 1, quieta || gira || (nueva && !ui.origen)); if (!nueva) el.style.zIndex = 10;
         el.classList.toggle('ultima', !!ultima && ultima.f === c.f); el.style.setProperty('--quien', color(c.j));
     });
     ui.origen = null;
