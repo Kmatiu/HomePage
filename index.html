@@ -674,8 +674,57 @@
 
 <footer>
     Añade esta página a tu pantalla de inicio para jugar a pantalla completa.
-    <div style="margin-top:6px; opacity:0.6;">portada v150</div>
+    <div style="margin-top:6px; opacity:0.6;">portada v151</div>
 </footer>
+
+<script>
+/* ------------------------------------------------------------------
+   CONTADOR ANÓNIMO DE DISPOSITIVOS
+   Manda un código al azar a una hoja de cálculo, que apunta la hora.
+   No va nada más: ni a qué se juega, ni récords, ni nombres.
+   Va aparte de lo demás: si falla, la portada ni se entera.
+   ------------------------------------------------------------------ */
+(function () {
+    'use strict';
+    var DIRECCION = 'https://script.google.com/macros/s/AKfycbydiHVGHGUBzLZFr_VUvMTPYTcbF-LyJeTnvC6y32zhibfGw1LOa0TZnuty-hvN93M_/exec'; /* la da Google al publicar el receptor */
+    var SITIO = 'kmatiu.github.io';           /* las pruebas en el PC no cuentan */
+    var CADA = 60 * 60 * 1000;                /* volver de un juego recarga la portada */
+    if (!DIRECCION || location.hostname !== SITIO) return;
+
+    var guarda;
+    try {
+        guarda = window.localStorage;
+        guarda.setItem('portal-contador-prueba', '1');
+        guarda.removeItem('portal-contador-prueba');
+    } catch (e) { return; }                   /* sin memoria sería un dispositivo nuevo cada vez */
+
+    function contar() {
+        try {
+            var antes = Number(guarda.getItem('portal-contador-vez')) || 0;
+            var ahora = Date.now();
+            /* antes > ahora: el reloj del móvil se atrasó; sin esto no volvería a contar */
+            if (antes <= ahora && ahora - antes < CADA) return;
+            var codigo = guarda.getItem('portal-contador');
+            if (!/^[0-9a-f]{16}$/.test(codigo || '')) {
+                codigo = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(8)), function (n) {
+                    return ('0' + n.toString(16)).slice(-2);
+                }).join('');
+                guarda.setItem('portal-contador', codigo);
+            }
+            fetch(DIRECCION, {
+                method: 'POST', mode: 'no-cors', credentials: 'omit',
+                referrerPolicy: 'no-referrer', keepalive: true, body: codigo
+            }).then(function () {
+                guarda.setItem('portal-contador-vez', String(ahora));
+            }).catch(function () { /* sin red: se apunta la próxima vez */ });
+        } catch (e) { /* contar nunca estorba */ }
+    }
+
+    contar();
+    /* La app de la pantalla de inicio puede quedarse abierta días. */
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) contar(); });
+})();
+</script>
 
 <script>
 (function () {
