@@ -618,6 +618,10 @@
         <h2 class="seccion" id="tituloFav">⭐ Favoritos</h2>
         <div class="rejilla" id="rejillaFav"></div>
     </div>
+    <div id="ultimos" hidden>
+        <h2 class="seccion" id="tituloUlt">🕘 Últimos que has abierto</h2>
+        <div class="rejilla" id="rejillaUlt"></div>
+    </div>
     <h2 class="etq" id="etqCuantos">¿Cuántos sois?</h2>
     <div class="puertas" id="puertas" role="group" aria-labelledby="etqCuantos"></div>
     <div class="filtros" id="filtros" role="group" aria-label="Cómo queréis jugar" hidden></div>
@@ -697,7 +701,7 @@
 
 <footer>
     Añade esta página a tu pantalla de inicio para jugar a pantalla completa.
-    <div style="margin-top:6px; opacity:0.6;">portada v153</div>
+    <div style="margin-top:6px; opacity:0.6;">portada v154</div>
 </footer>
 
 <script>
@@ -1373,6 +1377,31 @@
         favoritos.forEach(function (archivo) { r.appendChild(tarjeta(juegoDe(archivo))); });
         $('favoritos').hidden = !favoritos.length;
     }
+    /* ---------- Los dos últimos que se han abierto (1-1-2027) ----------
+       Para volver a ese juego nuevo del que no te acuerdas del nombre. Se apunta al salir hacia él, venga el
+       toque de donde venga: la ficha, los retos, los de mayores o el aviso de novedades. */
+    var ULTIMOS = 2;
+    function ultimos() { var l = leerJSON('portal.ultimos'); return (Array.isArray(l) ? l : []).filter(function (a, i) { return juegoDe(a) && l.indexOf(a) === i; }); }
+    function pintarUltimos() {
+        var r = $('rejillaUlt'), l = ultimos().slice(0, ULTIMOS);
+        r.textContent = '';
+        l.forEach(function (archivo) { r.appendChild(tarjeta(juegoDe(archivo), { grupo: true })); });
+        $('ultimos').hidden = !l.length;
+    }
+    function apuntarUltimo(a) {
+        var archivo = a.getAttribute('href').split(/[?#]/)[0];
+        if (!juegoDe(archivo)) return;
+        /* Se guardan algunos más de los que se ven, por si uno desaparece del catálogo */
+        guardar('portal.ultimos', JSON.stringify([archivo].concat(ultimos().filter(function (x) { return x !== archivo; })).slice(0, 6)));
+    }
+    document.addEventListener('click', function (ev) {
+        var a = ev.target.closest && ev.target.closest('a[href]');
+        /* La tarjeta que solo abre la ficha no cuenta; los botones de la ficha, que también paran el enlace, se apuntan ellos */
+        if (a && !ev.defaultPrevented) apuntarUltimo(a);
+    });
+    /* Al volver con «atrás» la página puede salir de la caché sin volver a ejecutarse */
+    window.addEventListener('pageshow', pintarUltimos);
+
     function alternarFavorito(archivo) {
         var i = favoritos.indexOf(archivo);
         if (i >= 0) favoritos.splice(i, 1);
@@ -1716,6 +1745,7 @@
         a.addEventListener('click', function (ev) {
             if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button || sinHistorial) return;
             ev.preventDefault();
+            apuntarUltimo(a);
             location.replace(a.href);
         });
     });
@@ -1910,7 +1940,7 @@
     var PRIMERA_VEZ = '2026-11-16 00:00';
     var MAX_NOV = 5;
     /* Los cambios de la propia portada, igual que los de un juego */
-    var PORTADA = { icono: '📬', titulo: '¿Te has terminado un juego?', cambio: '2026-12-26 11:30', nota: 'Ahora puedes pedir más: al superar el último nivel sale un botón que abre tu correo con la petición ya escrita. Está en once juegos, de Candy Crush a Expediente abierto.' };
+    var PORTADA = { icono: '🕘', titulo: 'Tus últimos juegos', cambio: '2027-01-01 11:36', nota: 'Debajo de Favoritos salen los dos últimos que has abierto, para volver a ellos sin buscarlos.' };
     var visto = leer('portal.visto') || PRIMERA_VEZ;
     var ultima = visto;
     var novedades = [];
