@@ -1619,6 +1619,32 @@ const Mesa = (op) => {
 if (typeof module === 'object' && module.exports) module.exports = EstilosMesa;
 
 /* ==========================================================
+   LA «N» QUE SE COME EL IPHONE
+   Mónica, la voz de España que trae el iPhone, no dice la n que va, dentro de una palabra, delante de c fuerte, q, g o j:
+   «cico», «tego», «naraja», «blaco». Oído en un iPhone el 1-1-2027, a cualquier velocidad; entre palabras («en casa»,
+   «un gato») la dice bien. Con la n doble se oye bien, y si un día arreglan la voz seguirá sonando igual.
+   Los números van en cifra y la voz los lee: «5» también es «cico». Los que llevan cinco o cincuenta se pasan a letra; el
+   resto de la cifra se deja, para que la voz siga diciendo «una» o «doscientas» según lo que venga detrás.
+   La usan los juegos para mayores y Aprende conmigo. Solo cambia lo que se dice, nunca lo que se ve.
+   ========================================================== */
+const EneMonica = (() => {
+    const UNI = ['', '1', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'], DEC = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+    /* La mejorada, que se descarga aparte, no se ha oído: se deja como está */
+    const comeEnes = (v) => !!v && /^m[óo]nica/i.test(v.name || '') && !/premium|enhanced|mejorad/i.test(v.name + ' ' + v.voiceURI);
+    const cinco = (r) => r % 10 === 5 && r !== 15 || r >= 50 && r < 60; // quince no es de esas
+    const dos = (r) => r === 5 ? 'cinco' : r === 25 ? 'veinticinco' : DEC[Math.floor(r / 10)] + (r % 10 ? ' y ' + UNI[r % 10] : '');
+    const tres = (n) => { const h = Math.floor(n / 100), r = n % 100; return !cinco(r) ? String(n) : (h ? (h === 1 ? 'ciento' : h * 100) + ' ' : '') + dos(r); };
+    function numero(t) {
+        const n = +t.replace(/\./g, ''), m = Math.floor(n / 1000), r = n % 1000; if (n > 999999 || !cinco(r % 100) && !cinco(m % 100)) return t;
+        return [m ? (m === 1 ? 'mil' : tres(m) + ' mil') : '', r ? tres(r) : ''].filter(Boolean).join(' ');
+    }
+    /* Ni decimales con coma, ni horas con dos puntos, ni «5.º»: eso lo lee mejor la voz */
+    const cifras = (t) => t.replace(/\d+(?:[.,:]\d+)*/g, (x, i) => /^(\d+|\d{1,3}(\.\d{3})+)$/.test(x) && !/^\.?[ºª]/.test(t.slice(i + x.length)) ? numero(x) : x);
+    const arreglar = (texto, voz) => comeEnes(voz) ? cifras(String(texto)).replace(/n(?=c(?![eiéíh])|[qkgj])/gi, n => n + n) : texto;
+    return { arreglar, comeEnes };
+})();
+
+/* ==========================================================
    SONIDO DE LOS JUEGOS PARA MAYORES
    Con la edad se pierden primero los agudos: aquí las notas que importan
    están entre 200 y 1.100 Hz. Todo suave, sin golpes, y nada de zumbidos de
@@ -1890,7 +1916,8 @@ const Mayores = (() => {
                 /* cancel antes de hablar: si no, las frases se encolan y la
                    voz va contando lo de hace tres toques */
                 speechSynthesis.cancel();
-                const u = new SpeechSynthesisUtterance(texto);
+                /* La voz del iPhone se come algunas enes: ver comun/ene-monica.js */
+                const u = new SpeechSynthesisUtterance(EneMonica.arreglar(texto, vozElegida));
                 u.lang = 'es-ES';
                 if (vozElegida) u.voice = vozElegida;
                 u.rate = 0.9;
