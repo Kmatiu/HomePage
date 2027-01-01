@@ -1032,7 +1032,19 @@ body { color-scheme: light; -webkit-text-size-adjust: 100%; text-size-adjust: 10
     const esEspanola = (v) => /^es([-_]|$)/i.test(v.lang || '');
     const española = (voces) => [...voces].filter(v => esEspanola(v) && !esBroma(v)).map((v, i) => [(region(v) === 'ES' ? 40 : 0) + (ROBOT.test(v.name) ? -20 : 0) + (/^(mónica|monica|marisol|jorge|helena|laura|pablo|elvira|álvaro|alvaro)\b/i.test(v.name.replace(/^(microsoft|google) /i, '')) ? 15 : 0) + (BUENA.test(v.name + ' ' + v.voiceURI) ? 10 : 0) + (v.localService ? 2 : 0), i, v]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(x => x[2])[0] || null;
 
-    const api = { española, esEspanola, ordenar, elegir, acento, region, esInglesa };
+    /* Mónica, la voz de España que trae el iPhone, se come la n que va delante de c fuerte, q, g o j: «cicuenta» por
+       «cincuenta» (oído en un iPhone el 1-1-2027; las demás enes las dice bien, a cualquier velocidad). También entre
+       palabras: «un gato». Esas palabras las dice otra voz. La de México vale si no hay z ni c suave, que allí suenan
+       como s; y si no hay otra, se le escribe la n doble a Mónica: suena peor, pero suena. */
+    const GARGANTA = 'n(?=[^a-záéíóúüñ]*(?:c(?![eiéíh])|[qkgjxw]|hu))', SUAVE = /z|c[eiéí]/i;
+    const comeEnes = (v) => /^m[óo]nica/i.test(v.name) && !/premium|enhanced|mejorad/i.test(v.name + ' ' + v.voiceURI);
+    function dictar(voces, texto) {
+        const v = española(voces); if (!v || !comeEnes(v) || !new RegExp(GARGANTA, 'i').test(texto)) return { voz: v, texto };
+        const otra = española(voces.filter(x => !comeEnes(x) && !ROBOT.test(x.name)));
+        return otra && (region(otra) === 'ES' || !SUAVE.test(texto)) ? { voz: otra, texto } : { voz: v, texto: texto.replace(new RegExp(GARGANTA, 'gi'), 'nn') };
+    }
+
+    const api = { dictar, española, esEspanola, ordenar, elegir, acento, region, esInglesa };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.Voces = api;
 })(typeof self !== 'undefined' ? self : this);
 
@@ -1120,7 +1132,7 @@ const Voz = (() => {
         o = o || {}; if (!hay() || !texto) return; clearTimeout(espera);
         const ya = () => { try {
             const s = speechSynthesis; if (s.speaking || s.pending) s.cancel(); // solo si hablaba: cancelar y hablar seguido se come frases en iPhone
-            const u = new SpeechSynthesisUtterance(texto.replace(/\u2019/g, "'")), v = o.es ? Voces.española(lista()) : Voces.elegir(lista(), acento);
+            const e = o.es ? Voces.dictar(lista(), texto) : { voz: Voces.elegir(lista(), acento), texto }, u = new SpeechSynthesisUtterance(e.texto.replace(/\u2019/g, "'")), v = e.voz;
             u.lang = v ? v.lang : o.es ? 'es-ES' : 'en-' + acento; if (v) u.voice = v; u.rate = o.lento ? 0.65 : o.es ? 0.85 : 0.95; viva = u; s.resume(); s.speak(u);
         } catch (e) {} };
         if (o.tras) espera = setTimeout(ya, o.tras); else ya();
@@ -3473,8 +3485,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EVITA;
         verbal: ['En verbos, la tilde cambia quién y cuándo: canto (yo, ahora), cantó (él, ayer).', 'Ayer mi madre {cantó} una nana.|canto,cánto~Yo {canto} en la ducha.|cantó,cánto~El tren {llegó} tarde.|llego,llégo~Yo siempre {llego} el primero.|llegó,llégo~Anoche {soñé} contigo.|soñe,sóñe~Mañana {vendrá} mi tío.|vendra,véndra~Él {terminó} los deberes ayer.|termino,término~Ahora mismo {termino}.|terminó,término']
     };
 
-    /* FRASES: la palabra entre corchetes se cambia por la mala. Solo se estropea una cada vez */
-    const FRASES = `Mi [vecino|becino] tiene un [caballo|cavallo] [blanco|vlanco].
+    /* FRASES: la palabra entre corchetes se cambia por la mala. Solo se estropea una cada vez.
+       Ninguna junta una n delante de c, q, g o j («cinco», «un gato») con una z o una c suave: en el iPhone no hay
+       voz que diga bien las dos cosas (ver Voces.dictar). Lo mira verificar/voz.js */
+    const FRASES = `Mi [vecino|becino] tiene dos [caballos|cavallos] [viejos|biejos].
 El [viernes|biernes] [había|abía] mucha [gente|jente] en la plaza.
 La [abuela|avuela] hace un [bizcocho|vizcocho] [buenísimo|vuenísimo].
 Los [niños|ninos] [jugaban|jugavan] en la [playa|plalla].
@@ -3495,7 +3509,7 @@ Se [cayó|calló] el [jarrón|jarron] de la [abuela|avuela].
 El [autobús|autobus] sale a las [nueve|nuebe].
 [Siempre|Sienpre] [desayuno|desalluno] leche con [galletas|gayetas].
 El [cartero|carrtero] trajo un [sobre|sovre] amarillo.
-Me duele la [cabeza|caveza] y tengo [fiebre|fievre].
+Me duele la [cabeza|caveza] por la [fiebre|fievre].
 El [jefe|gefe] nos dio la [enhorabuena|enorabuena].
 La [lección|leción] de hoy es muy [fácil|facil].
 El [viaje|viage] en [avión|abión] duró dos horas.
@@ -3517,12 +3531,12 @@ La [nube|nuve] [tapó|tapo] el sol un momento.
 Los [jóvenes|jovenes] cantaban en la [calle|caye].
 Quiero [dos|doz] entradas para el [concierto|conzierto].
 El [almacén|almacen] está [lleno|yeno] de cajas.
-Mi hija [estudia|estúdia] [inglés|ingles] y [francés|frances].
-El [extranjero|estranjero] preguntó por la [estación|estacion].
+Mi hija [estudia|estúdia] [alemán|aleman] y [francés|frances].
+El [extranjero|estranjero] preguntó por el [autobús|autobus].
 No [olvides|olbides] [echar|hechar] sal al agua.
 La [tortuga|tortúga] es muy [lenta|lénta] y muy [tranquila|trankila].
 El [periódico|periodico] trae una [noticia|notizia] buena.
-El [panadero|panadéro] se levanta a las [cinco|zinco].
+El [panadero|panadéro] [hace|haze] el pan a las seis.
 Las [voces|vozes] se oían [desde|dezde] la calle.
 He [comprado|conprado] un [cuchillo|cuchiyo] nuevo.
 El [camión|camion] [llevaba|llebaba] naranjas.
