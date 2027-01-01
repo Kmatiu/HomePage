@@ -440,6 +440,28 @@
     .mayores .ico { font-size: 1.9rem; line-height: 1; }
     .mayores .txt { flex: 1 1 auto; min-width: 0; }
     .mayores small { display: block; font-weight: 400; font-size: 0.88rem; }
+    /* ---------- El recado: una franja con un mensaje que pasa (1-1-2027) ----------
+       El texto va dos veces seguidas y la pista se corre justo la mitad: al
+       acabar, la segunda copia está donde empezó la primera y no hay salto. */
+    .recado {
+        display: block; width: 100%; min-height: 48px; margin: 0 0 14px; padding: 0; overflow: hidden; text-align: left;
+        border: 1px solid var(--acento); border-radius: 14px; background: rgba(0, 255, 200, 0.08); color: var(--texto);
+        font-size: 1.06rem; font-weight: 500; line-height: 1.35;
+        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+    }
+    .recado[hidden] { display: none; }
+    .recado .pasa { display: flex; width: max-content; min-width: 200%; animation: recado 25s linear 1.5s infinite; }
+    .recado .pasa span { flex: 1 0 50%; padding: 0 48px 0 14px; white-space: nowrap; }
+    .recado.quieto .pasa, .recado:focus-visible .pasa { animation-play-state: paused; }
+    @media (hover: hover) { .recado:hover .pasa { animation-play-state: paused; } }
+    .recado:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+    @keyframes recado { to { transform: translateX(-50%); } }
+    /* Sin animaciones: el mensaje entero, quieto y en varias líneas */
+    @media (prefers-reduced-motion: reduce) {
+        .recado .pasa { display: block; width: auto; min-width: 0; animation: none; }
+        .recado .pasa span { display: block; padding: 10px 14px; white-space: normal; }
+        .recado .pasa span + span { display: none; }
+    }
     .etq { color: var(--apagado); font-size: 0.94rem; margin: 0 0 8px; font-weight: 400; }
     .puertas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
     .puerta {
@@ -591,6 +613,7 @@
         <span class="insignia" id="nuevoMayores" hidden>NUEVO</span>
         <span aria-hidden="true">▸</span>
     </button>
+    <button type="button" class="recado" id="recado" hidden><span class="pasa" id="recadoPasa"></span></button>
     <div id="favoritos" hidden>
         <h2 class="seccion" id="tituloFav">⭐ Favoritos</h2>
         <div class="rejilla" id="rejillaFav"></div>
@@ -674,7 +697,7 @@
 
 <footer>
     Añade esta página a tu pantalla de inicio para jugar a pantalla completa.
-    <div style="margin-top:6px; opacity:0.6;">portada v152</div>
+    <div style="margin-top:6px; opacity:0.6;">portada v153</div>
 </footer>
 
 <script>
@@ -1555,6 +1578,50 @@
     window.addEventListener('pageshow', pintarVista);
     $('irMayores').addEventListener('click', function () { ir({ mayores: true }); });
     $('volverMayores').addEventListener('click', volver);
+
+    /* ---------- El recado ----------
+       Para cambiarlo basta con esto. «hasta» es el último día que se ve, para
+       que no siga un «Feliz Año» en febrero; «juego» es la ficha que abre al
+       tocarlo. Sin nada que decir: var RECADO = null; */
+    var RECADO = {
+        texto: '🥳 ¡Feliz Año Nuevo! Para celebrarlo, estrenamos Aprende conmigo: inglés, matemáticas, música y ajedrez, con lecciones cortas y un camaleón que te acompaña. ¡Toca aquí y pruébalo! 🦎',
+        hasta: '2027-01-06',
+        juego: 'webs/aprende-conmigo.html'
+    };
+    function pintarRecado() {
+        var d = new Date(), dos = function (n) { return (n < 10 ? '0' : '') + n; };
+        /* Con la fecha del móvil y no con toISOString, que va en hora de Londres */
+        var hoy = d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate());
+        $('recado').hidden = !RECADO || hoy > RECADO.hasta;
+    }
+    if (RECADO) (function () {
+        var caja = $('recado'), pasa = $('recadoPasa'), desde = 0, largo = false;
+        for (var i = 0; i < 2; i++) {
+            var s = document.createElement('span');
+            s.textContent = RECADO.texto;
+            if (i) s.setAttribute('aria-hidden', 'true');   // la copia no se lee dos veces
+            pasa.appendChild(s);
+        }
+        /* El tiempo sale de las letras y no del ancho: si se entra por la lista
+           de mayores, la franja está oculta y mediría cero */
+        pasa.style.animationDuration = Math.max(12, Math.round(RECADO.texto.length * 0.15)) + 's';
+        caja.addEventListener('pointerdown', function () { desde = Date.now(); largo = false; caja.classList.add('quieto'); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
+            caja.addEventListener(t, function () {
+                if (desde) largo = Date.now() - desde > 500;
+                desde = 0; caja.classList.remove('quieto');
+            });
+        });
+        caja.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+        caja.addEventListener('click', function () {
+            /* Quien lo ha sujetado para leer no quería abrir nada */
+            if (largo) { largo = false; return; }
+            var j = juegoDe(RECADO.juego);
+            if (j) abrirFicha(j);
+        });
+    })();
+    pintarRecado();
+    window.addEventListener('pageshow', pintarRecado);
 
     /* ---------- Ficha del juego ---------- */
     function abrirFicha(j) { ir({ mayores: !!vista().mayores, ficha: j.archivo }); }
