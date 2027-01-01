@@ -1035,7 +1035,7 @@ body {
                 <li><b>Dificultad:</b> fácil (60 s), normal (45 s) y difícil (30 s). En cifras cambia cuántas cuentas hacen falta; en letras, lo cómodas que son las letras. Se pida lo que se pida, siempre hay una palabra de 7 letras (6 en difícil) y siempre hay forma de llegar al exacto.</li>
                 <li><b>Los récords</b> son cuatro: cifras, letras, mixta y racha. En normal los puntos valen × 1,5 y en difícil, × 2.</li>
                 <li><b>Del día:</b> unas cifras y unas letras iguales para todos (normal, 45 s). Un intento de cada al día.</li>
-                <li><b>Varios móviles</b> (de 2 a 4): lo mismo a la vez, con su marcador. En cifras, el exacto da 10 y, si nadie llega, 7 a quien más se acerque. En letras, las elegís por turnos y la palabra más larga se lleva sus puntos (si hay empate, todos los que empatan). Si a alguien se le corta, los demás seguís y puede volver.</li>
+                <li><b>Varios móviles</b> (de 2 a 4): lo mismo a la vez, con su marcador. En cifras, el exacto da 10 (si llegáis varios, se los lleva <b>el más rápido</b>) y, si nadie llega, 7 a quien más se acerque. En letras, las elegís por turnos y la palabra más larga se lleva sus puntos (si hay empate, todos los que empatan). Si a alguien se le corta, los demás seguís y puede volver.</li>
                 <li><b>Cada uno en su casa</b> también se puede, si los dos tenéis la wifi de casa (con datos móviles no conecta): quien crea el duelo pulsa <b>ESTAMOS LEJOS</b> en la pantalla del código y se lo manda por WhatsApp; el otro lo abre, pulsa <b>UNIRME</b> y le devuelve el suyo.</li>
             </ul>
             <h3>ORDENADOR</h3>
@@ -5495,7 +5495,8 @@ function entrarDiaPortal() {
 /* ==========================================================
    DUELO ENTRE VARIOS MÓVILES (de dos a cuatro, con la sala: enlace/sala.js)
    Quien crea hace el reto y lo manda; todos lo juegan a la vez con su reloj.
-   Cifras: el exacto, 10; si nadie llega, 7 para los más cercanos. Letras: las
+   Cifras: el exacto, 10 (si llegan varios, solo para el más rápido); si nadie
+   llega, 7 para los más cercanos. Letras: las
    mismas tiras del panel; elige uno por ronda (por turnos) y cada petición
    viaja a los demás. La palabra más larga se lleva sus letras en puntos; si
    empatan, todos los que empatan. Cada móvil comprueba las palabras de los
@@ -5588,8 +5589,10 @@ const duelo = (() => {
             red.r[red.yo] = { palabra: u.palabra, v: u.v };
             sala.enviar({ tipo: 'fin', ronda: red.ronda, palabra: u.palabra });
         } else {
-            const x = red.r[red.yo] = { v: u.valor, d: u.distancia, pasos: partida.r.historia.map((h) => [h.a, h.op, h.b, h.v]) };
-            sala.enviar({ tipo: 'fin', ronda: red.ronda, v: x.v, d: x.d, pasos: x.pasos });
+            /* El tiempo es el del reloj de este móvil, que arranca al ver el objetivo:
+               así no cuenta lo que tarde la conexión. En centésimas, como se enseña */
+            const x = red.r[red.yo] = { v: u.valor, d: u.distancia, t: Math.round((partida.segundos * 1000 - partida.resto) / 10), pasos: partida.r.historia.map((h) => [h.a, h.op, h.b, h.v]) };
+            sala.enviar({ tipo: 'fin', ronda: red.ronda, v: x.v, d: x.d, t: x.t, pasos: x.pasos });
         }
         cerrarSiEstan();
         mostrar();
@@ -5599,7 +5602,11 @@ const duelo = (() => {
         const p = red.nombres.map(() => 0);
         if (partida.tipo === 'letras') { const mejor = Math.max(0, ...quien.map((k) => red.r[k].v.puntos)); quien.forEach((k) => { if (mejor && red.r[k].v.puntos === mejor) p[k] = mejor; }); return p; }
         const cerca = Math.min(...quien.map((k) => red.r[k].d));
-        quien.forEach((k) => { if (red.r[k].d === cerca) p[k] = cerca === 0 ? 10 : 7; });
+        let ganan = quien.filter((k) => red.r[k].d === cerca);
+        /* Varios exactos: el más rápido. Si alguno no manda su tiempo (tiene aún
+           la versión de antes), empatan como siempre */
+        if (cerca === 0 && ganan.every((k) => red.r[k].t != null)) { const menos = Math.min(...ganan.map((k) => red.r[k].t)); ganan = ganan.filter((k) => red.r[k].t === menos); }
+        ganan.forEach((k) => { p[k] = cerca === 0 ? 10 : 7; });
         return p;
     }
     /* Solo quien creó la partida: están las de todos los que siguen conectados */
@@ -5619,7 +5626,7 @@ const duelo = (() => {
         mostrar();
     }
     const cuenta = (v) => (v.ok ? MAYUS(v.mostrar) + ' (' + v.n + ')' : v.mostrar ? MAYUS(v.mostrar) + ' (no vale)' : 'nada');
-    const cuentaDe = (k) => (!red.r[k] ? '—' : partida.tipo === 'letras' ? cuenta(red.r[k].v) : red.r[k].v + (red.r[k].d ? ' (a ' + red.r[k].d + ')' : ' ✓'));
+    const cuentaDe = (k) => (!red.r[k] ? '—' : partida.tipo === 'letras' ? cuenta(red.r[k].v) : red.r[k].v + (red.r[k].d ? ' (a ' + red.r[k].d + ')' : ' ✓' + (red.r[k].t != null ? ' en ' + (red.r[k].t / 100).toFixed(2).replace('.', ',') + ' s' : '')));
     function mostrar() {
         const letras = partida.tipo === 'letras', u = red.r[red.yo], n = red.nombres.length;
         const sigue = $('btnRondaSigue');
@@ -5651,7 +5658,8 @@ const duelo = (() => {
             const yo = ganan.includes(red.yo);
             $('rondaTitulo').textContent = !ganan.length || (ganan.length === quien.length && quien.length > 1) ? '🤝 ¡IGUALADOS!' : ganan.length === 1 ? (yo ? '🏆 ¡TE LA LLEVAS!' : '🥈 SE LA LLEVA ' + red.nombres[ganan[0]].toUpperCase()) : (yo ? '🏆 EMPATAS EN CABEZA' : '🥈 SE LA LLEVAN ' + lista(ganan).toUpperCase());
             $('rondaSolTit').style.display = '';
-            const obj = letras ? '' : 'Objetivo ' + partida.reto.objetivo;
+            const veloz = !letras && ganan.length === 1 && quien.filter((k) => red.r[k] && !red.r[k].d).length > 1;
+            const obj = letras ? '' : 'Objetivo ' + partida.reto.objetivo + (veloz ? ' · ⚡ Gana el más rápido' : '');
             if (n === 2) {
                 const o = 1 - red.yo;
                 $('rondaDetalle').textContent = (obj ? obj + ' · ' : '') + 'Tú: ' + cuentaDe(red.yo) + ' +' + puntos[red.yo] + ' · ' + red.nombres[o] + ': ' + cuentaDe(o) + ' +' + puntos[o] + ' · Marcador ' + red.marcador[red.yo] + '–' + red.marcador[o];
@@ -5700,7 +5708,8 @@ const duelo = (() => {
         }
         const v = m.v, d = m.d, pasos = pasosValidos(m.pasos);
         if (!Number.isInteger(v) || v <= 0 || !Number.isInteger(d) || d < 0 || d !== Math.abs(v - partida.reto.objetivo) || !pasos) return null;
-        return { v, d, pasos };
+        const t = Number.isInteger(m.t) && m.t >= 0 && m.t <= partida.segundos * 100 ? m.t : null;
+        return { v, d, t, pasos };
     }
     const paraMandar = () => red.nombres.map((_, k) => { const x = red.r[k]; return !x ? null : partida.tipo === 'letras' ? { palabra: x.palabra } : x; });
     function retoDe(m) {
