@@ -162,8 +162,12 @@
 [tabindex="-1"]:focus-visible { outline: none; }
 
 /* Con el teclado abierto queda la mitad de la pantalla: solo la frase, el campo y el botón */
-.ll.teclado .barra, .ll.teclado .cara, .ll.teclado .persona, .ll.teclado .globo::before, .ll.teclado .orden { display: none; }
-.ll.teclado .cuerpo { padding-top: 10px; gap: 8px; } .ll.teclado .pie { padding-block: 6px 8px; } .ll.teclado textarea { height: calc(var(--u) * 2.9); } .ll.teclado .altavoces button { min-height: 48px; }
+.ll.teclado .barra, .ll.teclado .cara, .ll.teclado .persona, .ll.teclado .globo::before, .ll.teclado:not(.con-orden) .orden { display: none; }
+.ll.teclado .cuerpo { flex: 0 1 auto; padding-top: calc(env(safe-area-inset-top, 0px) + 10px); gap: 8px; } .ll.teclado .pie { padding-block: 8px; } .ll.teclado textarea { height: calc(var(--u) * 2.9); }
+/* Todo junto y arriba: si algo no cabe, se desplaza la frase por dentro, pero nunca se va de la vista */
+.ll.teclado .preg { flex: 0 1 auto; min-height: calc(var(--u) * 2.4); overflow-y: auto; } .ll.teclado .abajo { margin: 0; flex: none; } .ll.teclado.j1 .enlaces { display: none; } .ll.teclado.con-orden .orden { font-size: var(--u); }
+.ll.teclado.j1 .globo { padding-block: 5px; font-size: var(--u); } .ll.teclado.j2 .globo, .ll.teclado.j3 .globo { font-size: calc(var(--u) * .88); line-height: 1.14; } .ll.teclado.j2 textarea { height: calc(var(--u) * 2.7); } .ll.teclado.j3 textarea { height: max(46px, calc(var(--u) * 1.9)); } .ll.teclado.j3 .grande { min-height: 46px; padding-block: 4px; }
+.ll.teclado.j4 { display: flex; overflow: hidden; } .ll.teclado .altavoces button { min-height: 48px; }
 
 /* Si no cabe, se aprieta por pasos (Pantallas.ajustar mide y pone la clase).
    Se quita lo que está repetido, nunca la pregunta por contestar ni una ficha:
@@ -199,8 +203,9 @@
 @container pantalla (min-width: 640px) and (min-height: 561px) { .ll { max-width: 640px; margin-inline: auto; } }
 
 /* En horizontal, dos columnas: a un lado se lee y al otro se toca. Con grid,
-   si se coloca uno se colocan todos (trampa ya pagada en este proyecto). */
-@container pantalla (min-aspect-ratio: 1/1) and (max-height: 560px) {
+   si se coloca uno se colocan todos (trampa ya pagada en este proyecto). Y el ancho mínimo: de pie y con el
+   teclado abierto queda más ancho que alto, y se ponía en dos columnas. */
+@container pantalla (min-aspect-ratio: 1/1) and (max-height: 560px) and (min-width: 500px) {
     .ll:not(.j4):not(.hojas) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
     .ll .barra { grid-area: 1 / 1; }
     .ll:not(.j4) .cuerpo { display: contents; }
@@ -261,7 +266,7 @@
 .ll.j4 .tabl { min-height: min(calc(100cqw - 28px), 80cqh); } .ll.j4 .golpe { width: 100%; }
 
 @container pantalla (min-width: 640px) and (min-height: 561px) { .ll .materias { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ll .carta b { font-size: calc(var(--u) * 1.1); } .ll .carta .marca { width: calc(var(--u) * 2.3); height: calc(var(--u) * 2.3); } }
-@container pantalla (min-aspect-ratio: 1/1) and (max-height: 560px) {
+@container pantalla (min-aspect-ratio: 1/1) and (max-height: 560px) and (min-width: 500px) {
     .ll .materias { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ll .carta b { font-size: calc(var(--u) * 1.1); } .ll .saludo .muñeco { flex-basis: 110px; } .ll.fallo .pares { display: none; }
     .ll { --alto-tabl: min(48cqw, calc(100cqh - 150px)); --alto-dib: calc(var(--u) * 6); } .ll.j1 { --alto-tabl: min(48cqw, calc(100cqh - 170px)); --alto-dib: calc(var(--u) * 5); } .ll.j2 { --alto-tabl: min(48cqw, calc(100cqh - 190px)); --alto-dib: calc(var(--u) * 4); } .ll.j3 { --alto-tabl: min(48cqw, calc(100cqh - 205px)); --alto-dib: calc(var(--u) * 3); }
     .ll:not(.j4) .teclas, .ll:not(.j4) .cuadri { grid-area: 1 / 2 / 3 / 3; margin: 12px 14px 0; align-self: center; } .ll:not(.j4) .cuadri { width: min(calc(100% - 28px), calc(100cqh - 100px)); justify-self: center; } .ll.con-num:not(.j4) .teclas button { min-height: 46px; }
@@ -3382,23 +3387,35 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EVITA;
     function sobra() {
         const c = ll.getBoundingClientRect(), r = $$(PARTES, ll).map(e => e.getBoundingClientRect()).filter(q => q.height), fotos = $$('.foto .dibujo', ll).filter(e => e.getClientRects().length);
         if (fotos.length && fotos[0].getBoundingClientRect().height < 56) return true;
+        const pr = ll.classList.contains('teclado') && $('.preg', ll); if (pr && pr.scrollHeight > pr.clientHeight + 1) return true; // escribiendo, la frase entera a la vista
         const banda = $('.banda', ll); if (banda && banda.scrollHeight > banda.clientHeight + 1) return true;
         const tb = $('.tabl', ll); if (tb && tb.getClientRects().length && Math.min(tb.clientHeight, tb.clientWidth) < Math.min(270, marco.clientWidth - 40) && !ll.matches('.fallo, .acierto')) return true;
         if ($$('.globo span, .nueva div, .opcion, .par, .foto, .cuenta', ll).some(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > c.right)) return true; // una palabra larga que no entra a lo ancho
         return r.some(q => q.bottom > c.bottom + 0.5 || q.top < c.top - 0.5) || r.some((a, i) => r.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
     }
     /* Sin animaciones al medir: la banda entra desde abajo y a medio subir parecía que no cabía */
-    function ajustar() { if (!ll || !$('.cuerpo', ll)) return; ll.classList.remove('j1', 'j2', 'j3', 'j4'); ll.classList.add('midiendo'); for (let p = 1; p <= 4 && sobra(); p++) ll.classList.add('j' + p); ll.classList.remove('midiendo'); if (ll.classList.contains('j4')) { const v = $('textarea', ll) || $('.banda', ll); if (v) v.scrollIntoView({ block: 'nearest' }); } }
+    function ajustar() { if (!ll || !$('.cuerpo', ll)) return; ll.classList.remove('j1', 'j2', 'j3', 'j4'); ll.classList.add('midiendo'); for (let p = 1; p <= 4 && sobra(); p++) ll.classList.add('j' + p); ll.classList.remove('midiendo'); if (ll.classList.contains('j4') && !ll.classList.contains('teclado')) { const v = $('textarea', ll) || $('.banda', ll); if (v) v.scrollIntoView({ block: 'nearest' }); } }
     new ResizeObserver(() => { ajustar(); }).observe(marco);
 
     /* El teclado del iPhone no encoge la página: tapa. Se sigue la parte que de verdad se ve */
-    const vv = window.visualViewport;
+    const vv = window.visualViewport, conDedo = () => matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    /* En unos Android la página encoge sola al abrir el teclado: se recuerda cuánto medía para no partirla dos veces */
+    let entera = [innerWidth, innerHeight]; const mitad = () => Math.round(innerWidth === entera[0] && innerHeight < entera[1] * 0.8 ? innerHeight : innerHeight * (innerWidth > innerHeight ? 0.44 : 0.52));
     function teclado() {
-        const campo = document.activeElement && document.activeElement.tagName === 'TEXTAREA' && !document.activeElement.readOnly, abierto = !!vv && !!campo && vv.scale < 1.05 && vv.height < window.innerHeight * 0.8 || !!campo && marco.clientHeight < 330 && marco.clientWidth < 500;
-        marco.style.height = abierto && vv ? vv.height + 'px' : ''; marco.style.transform = abierto && vv && vv.offsetTop ? 'translateY(' + vv.offsetTop + 'px)' : '';
-        if (ll && $('.cuerpo', ll)) { ll.classList.toggle('teclado', abierto); ajustar(); }
+        const campo = document.activeElement && document.activeElement.tagName === 'TEXTAREA' && !document.activeElement.readOnly, mide = !!vv && !!campo && vv.scale < 1.05 && vv.height < window.innerHeight * 0.8;
+        /* Dentro de otra página (el HTML abierto en el chat) el móvil no dice cuánto tapa el teclado: entonces se
+           calcula la mitad. Fiarse solo de la medida dejaba la frase fuera de la vista (1-1-2027) */
+        const arriba = !!campo && (mide || conDedo() || marco.clientHeight < 330 && marco.clientWidth < 500); if (!campo) entera = [innerWidth, innerHeight];
+        marco.style.height = !arriba ? '' : mide ? vv.height + 'px' : conDedo() ? mitad() + 'px' : ''; marco.style.transform = mide && vv.offsetTop ? 'translateY(' + vv.offsetTop + 'px)' : '';
+        if (ll && $('.cuerpo', ll)) { ll.classList.toggle('teclado', arriba && !corregido); ajustar(); }
     }
-    if (vv) { vv.addEventListener('resize', teclado); vv.addEventListener('scroll', teclado); }
+    /* Se colocan arriba la frase, el recuadro y el botón ANTES de que se abra el teclado. Así el iPhone ve el recuadro
+       a la vista y no desplaza la página; si se hace después, ya la ha subido y se ha llevado la frase */
+    marco.addEventListener('mousedown', (ev) => {
+        const c = ev.target.closest('#campo'); if (!c || c.readOnly || document.activeElement === c || !conDedo()) return;
+        ev.preventDefault(); ll.classList.add('teclado'); entera = [innerWidth, innerHeight]; marco.style.height = mitad() + 'px'; ajustar(); c.focus({ preventScroll: true });
+    });
+    addEventListener('resize', teclado); if (vv) { vv.addEventListener('resize', teclado); vv.addEventListener('scroll', teclado); }
     addEventListener('focusin', () => setTimeout(teclado, 60)); addEventListener('focusout', () => setTimeout(teclado, 60));
 
     /* ---------- el camino ---------- */
