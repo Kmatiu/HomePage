@@ -674,7 +674,7 @@
 
 <footer>
     Añade esta página a tu pantalla de inicio para jugar a pantalla completa.
-    <div style="margin-top:6px; opacity:0.6;">portada v151</div>
+    <div style="margin-top:6px; opacity:0.6;">portada v152</div>
 </footer>
 
 <script>
@@ -750,6 +750,8 @@
                                      «Nueva versión» con la nota
          red: true                  se puede jugar cada uno en su móvil
                                      (cuántos, en FICHAS)
+         mayores: true              sale en su sección y, además, en la lista
+                                     de «Para los mayores», con un solo archivo
        Solo hace falta ponerlos en lo que se añada o cambie desde ahora (los
        de antes no llevan nada). Fecha y hora en texto: se comparan como
        texto, así que siempre con ceros (09:05, no 9:5). El reloj del móvil no
@@ -961,7 +963,10 @@
           alta: '2026-12-28 17:30' },
         { grupo: 'Para los mayores',
           archivo: 'webs/mayores-domino.html', nombre: 'Dominó',         icono: '⚄', logo: '1',
-          alta: '2026-12-28 17:30' }
+          alta: '2026-12-28 17:30' },
+        { grupo: 'Palabras y memoria',
+          archivo: 'webs/aprende-conmigo.html', nombre: 'Aprende conmigo', icono: '🦎', logo: '1', mayores: true,
+          alta: '2027-01-01 01:27' }
     ];
 
     /* CÓMO SE JUEGA CADA UNO (24-12). De aquí salen los filtros de «¿Cuántos
@@ -975,6 +980,7 @@
          cuento    historieta corta e inventada (hasta 215 letras), que sale encima
                    de JUGAR. Solo donde hay personaje o aventura. Es opcional */
     var FICHAS = {
+        'webs/aprende-conmigo.html': { cuento: 'Lengualarga es un camaleón con la lengua más larga de la selva. Un día, en vez de una mosca, cazó una palabra, y le supo mejor. Desde entonces caza todo lo que se puede aprender, y prefiere hacerlo en compañía.', que: 'Inglés, matemáticas, música y ajedrez desde cero, en lecciones de unos cuatro minutos. Cien unidades de cada cosa, sin reloj y sin perder vidas: lo que falles vuelve a salir hasta que lo caces.' },
         'webs/pelusas.html': { modo: 'juntos', moviles: 4, uno: 4, vez: true, cuento: 'Las pelusas vivían tan felices en el hueco de un roble hasta que una mañana el bosque echó a andar. Delante hay zarzas, péndulos y una fábrica que se come los árboles. Detrás ya no queda nada: hay que aletear.', que: 'Mantén el dedo y suben; suelta y bajan. Cien niveles en cinco bosques, con tres estrellas en cada uno, y un nivel nuevo cada día. En equipo hasta cuatro, en la misma pantalla o cada uno en su móvil.' },
         'webs/huerta.html': { cuento: 'Espantapájaros embrujados, robots averiados y bichos piratas se han aliado para robar la cosecha. No contaban con que el tomate tiene tirachinas, la berenjena boxea y las gallinas están de muy mal humor.', que: 'Planta hortalizas para frenar a los que bajan por cinco surcos. Cien niveles en diez sitios, de la huerta de día a la mina, la feria y el eclipse, con veinticuatro defensores y diez jefes. Tres estrellas en cada nivel.' },
         'webs/abe.html': { cuento: 'Abe friega la mayor fábrica de latas del planeta. Una noche lee la etiqueta de la próxima y reconoce la cara: es la suya. No es valiente, pero sabe correr, y se sabe el nombre de todos sus compañeros.', que: 'Una aventura de puzles con principio y final: 70 pantallas, viñetas entre capítulos, tres dificultades y tres finales según a cuántos salves. Se juega con el móvil tumbado.' },
@@ -1054,6 +1060,7 @@
         'webs/aero.html': { n: 6, v: 'b3bd1f8a' },
         'webs/ahorcado.html': { n: 6, v: 'd82c26b7' },
         'webs/ajedrez.html': { n: 6, v: '736fb7b9' },
+        'webs/aprende-conmigo.html': { n: 6, v: 'a6f1736d' },
         'webs/arkanoid.html': { n: 6, v: 'a44e7e40' },
         'webs/brisca.html': { n: 6, v: '26bdfab3' },
         'webs/caballeros.html': { n: 6, v: '67d3702c', a: 1 },
@@ -1259,6 +1266,8 @@
     function juegoDe(archivo) { return JUEGOS.filter(function (x) { return x.archivo === archivo; })[0]; }
     function retoDe(archivo) { return RETOS.filter(function (r) { return r.archivo === archivo; })[0]; }
     function esMayores(j) { return j.grupo === MAYORES; }
+    /* Los suyos y los que, siendo de otra sección, también van en su lista */
+    function enMayores(j) { return esMayores(j) || !!j.mayores; }
     function fichaDe(j) { return FICHAS[j.archivo] || {}; }
     function maximo(j) { var f = fichaDe(j); return Math.max(1, f.moviles || 0, f.uno || 0); }
     function comoSeJuega(j) {
@@ -1321,7 +1330,7 @@
         }
         a.appendChild(ico);
         a.appendChild(txt);
-        if (!opc.reto && !esMayores(j)) {
+        if (!opc.reto && !opc.directo && !esMayores(j)) {
             a.setAttribute('aria-haspopup', 'dialog');
             a.addEventListener('click', function (ev) {
                 // con Ctrl, Mayús o el botón central, lo de siempre: otra pestaña
@@ -1490,10 +1499,10 @@
        Un toque entra al juego, sin ficha: quien la usa no quiere un paso más.
        La ⓘ de la derecha abre la ficha, para quien le ayuda. */
     function pintarMayores() {
-        var l = JUEGOS_AZ.filter(esMayores), r = $('rejillaMayores');
+        var l = JUEGOS_AZ.filter(enMayores), r = $('rejillaMayores');
         r.textContent = '';
         l.forEach(function (j) {
-            var t = tarjeta(j), b = crear('button', 'masinfo', 'ⓘ');
+            var t = tarjeta(j, { directo: true }), b = crear('button', 'masinfo', 'ⓘ');
             b.type = 'button';
             b.setAttribute('aria-label', 'Más información de ' + j.nombre);
             b.addEventListener('click', function () { abrirFicha(j); });
@@ -1577,7 +1586,7 @@
         document.documentElement.classList.add('con-ficha');
         $('principal').inert = true;
         $('fichaCaja').scrollTop = 0;
-        desplegar(esMayores(j));      // de los mayores se viene con la ⓘ: ya abierta
+        desplegar(esMayores(j) || !!vista().mayores);      // de los mayores se viene con la ⓘ: ya abierta
         $('cerrarFicha').focus({ preventScroll: true });
     }
     function pintarInfo(j) {
@@ -1878,7 +1887,7 @@
             d.appendChild(varios ? crear('div', 'icono', '👵') : ponIcono(crear('div', 'icono'), n.x));
             d.appendChild(crear('div', 'etiqueta', n.nuevo ? 'NUEVO JUEGO' : n.juegos.length ? 'NUEVA VERSIÓN' : 'NOVEDAD'));
             d.appendChild(crear('div', 'nombre', varios ? MAYORES + ' (' + n.juegos.length + ' juegos)' : n.x.nombre || n.x.titulo));
-            if (n.nota || n.nuevo) d.appendChild(crear('div', 'nota', n.nota || ('En ' + n.x.grupo)));
+            if (n.nota || n.nuevo) d.appendChild(crear('div', 'nota', n.nota || ('En ' + n.x.grupo + (n.x.mayores ? ' y en ' + MAYORES : ''))));
             if (n.juegos.length === 1) {
                 var a = crear('a', 'jugar', '▶ JUGAR');
                 a.href = n.x.archivo;
