@@ -405,6 +405,26 @@ body { background: var(--fondo) linear-gradient(180deg, #fffcf6, #fdf1df) fixed;
    fila del tablero */
 #acciones .boton { margin: 6px 0 0; min-height: 52px; font-size: 21px; }
 
+/* Tumbado (2-1-2027): el tablero a un lado y el teclado al otro. Uno encima
+   de otro, el teclado y PROBAR se llevaban todo el alto y el tablero quedaba
+   en 0 px: se escribía a ciegas. El tema y la pista, en px: con A+ al máximo
+   no dejaban sitio ni para una fila. A los lados se suma el hueco de la
+   cámara, que tumbado cae ahí. */
+@media (orientation: landscape) and (max-height: 520px) {
+    #juego.activa {
+        display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 14px;
+        max-width: 60rem; padding: 4px calc(env(safe-area-inset-right, 0px) + 8px) calc(env(safe-area-inset-bottom, 0px) + 6px) calc(env(safe-area-inset-left, 0px) + 8px);
+    }
+    .tema { grid-column: 1; grid-row: 1; } .tema .texto { font-size: 18px; }
+    #zonaTablero { grid-column: 1; grid-row: 2; }
+    #pista { grid-column: 1; grid-row: 3; margin: 2px 0 0; font-size: 16px; }
+    #teclado { grid-column: 2; grid-row: 1 / -1; align-self: start; }
+    #acciones { grid-column: 2; grid-row: 1 / -1; align-self: end; }
+    /* PISTA en un renglón: en dos, PROBAR crecía hasta tocar el teclado */
+    #acciones .boton { min-height: 46px; margin-top: 4px; padding: 2px 6px; font-size: 18px; white-space: nowrap; }
+    .tecla { font-size: min(1.15rem, 3vw); }
+}
+
 .leyenda { display: grid; gap: 0.45rem; margin: 0.4rem 0 1rem; }
 .leyenda div { display: flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; }
 .leyenda .casilla { --tam: 2.6rem; flex: 0 0 auto; }
@@ -2325,6 +2345,8 @@ const TEMAS = {
     'el tiempo': 'Tiene que ver con el tiempo o el calendario', 'música': 'Tiene que ver con la música',
     'cómo es': 'Dice cómo es algo o alguien', 'acciones': 'Es algo que se hace (un verbo)', 'casa y cosas': 'Es algo de la casa'
 };
+/* Lo que puede salir en la pista: se le guarda el alto del más largo */
+const AVISOS = ['Palabra 1 de 3: 5 letras.', 'Faltan letras: son 5.', 'No la conozco. Prueba otra.', '2 bien puestas y 2 en otro sitio.', '¡Muy bien! Era ÁRBOL.', 'Era ÁRBOL. ¡La próxima sale!'];
 const NOMBRE = { v: 'bien puesta', a: 'en otro sitio', g: 'no está' };
 
 const M = Mayores.iniciar({ id: 'cinco', nivelMaximo: 1 });
@@ -2414,11 +2436,14 @@ function medir() {
     const minimo = 2.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     let porAlto = Math.max(minimo, (H - 2 * 6) / 3);
     for (let k = filas; k >= 3; k--) { const t = (H - (k - 1) * 6) / k; if (t >= minimo) { porAlto = t; break; } }
-    const tam = Math.floor(Math.max(30, Math.min(80, porAncho, porAlto)));
+    /* Nunca más alta que el hueco: tumbado y con A+, la fila que se escribe
+       salía cortada */
+    const tam = Math.floor(Math.max(30, Math.min(80, porAncho, porAlto, H)));
     $('tablero').style.setProperty('--tam', tam + 'px');
     verUltima();
 }
-window.addEventListener('resize', medir);
+/* Al girar el móvil cambia el ancho de la pista, y con él los renglones */
+window.addEventListener('resize', () => { if (partida.P) M.reservar($('pista'), AVISOS); medir(); });
 M.alCambiarLetra(medir);
 
 /* ---------- partida ---------- */
@@ -2450,7 +2475,7 @@ function nuevaRonda() {
     $('btnProbar').hidden = false;
     $('teclado').hidden = false;
     $('pista').textContent = 'Palabra ' + partida.ronda + ' de ' + RONDAS + ': ' + n + ' letras.';
-    M.reservar($('pista'), ['Palabra 1 de 3: 5 letras.', 'Faltan letras: son 5.', 'No la conozco. Prueba otra.', '2 bien puestas y 2 en otro sitio.', '¡Muy bien! Era ÁRBOL.', 'Era ÁRBOL. ¡La próxima sale!']);
+    M.reservar($('pista'), AVISOS);
     medir();
     pintarEscrito();
     M.decir(TEMAS[cat] + '. ' + n + ' letras.');
